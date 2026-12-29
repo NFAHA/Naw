@@ -19,6 +19,7 @@ export function getDefaultSave(): SaveData {
     vehicleColors,
     vehicleDamage: {},
     completedMissions: [],
+    ownedHouse: false,
     characterStyle: {
       outfitId: 'crown_black',
       hatId: 'none',
@@ -33,6 +34,7 @@ export function getDefaultSave(): SaveData {
       showTouchControls: true,
       invertStickY: false,
       padSensitivity: 1,
+      showWeapon: true,
       audio: {
         masterVolume: 0.78,
         sfxVolume: 0.7,
@@ -62,6 +64,7 @@ export function loadSave(): SaveData {
       vehicleColors: { ...def.vehicleColors, ...(parsed.vehicleColors ?? {}) },
       vehicleDamage: { ...(parsed.vehicleDamage ?? {}) },
       completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
+      ownedHouse: parsed.ownedHouse === true,
       characterStyle: {
         ...def.characterStyle,
         ...(parsed.characterStyle ?? {}),

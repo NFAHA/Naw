@@ -137,7 +137,7 @@ export interface BusinessDef {
   signAccent: string;
   wallColor: string;
   hasInterior: boolean;
-  interiorTheme?: 'shawarma' | 'coffee' | 'saudi' | 'garage' | 'bank' | 'grocery' | 'modern';
+  interiorTheme?: 'shawarma' | 'coffee' | 'saudi' | 'garage' | 'bank' | 'grocery' | 'pharmacy' | 'modern';
   tagline: string;
 }
 
@@ -182,7 +182,7 @@ export interface MissionDef {
   requireNight?: boolean;
   requireOnFoot?: boolean;
   requireInsideBusiness?: string;
-  requireAction?: 'bank_visit' | 'rob_store' | 'escape_heat';
+  requireAction?: 'bank_visit' | 'rob_store' | 'escape_heat' | 'take_milk' | 'buy_house' | 'sleep_home';
   interiorTask?: InteriorTaskDef;
 }
 
@@ -222,11 +222,12 @@ export interface GameSettings {
   showTouchControls: boolean;
   invertStickY: boolean; // عكس عصا يد التحكم (قدام/ورا)
   padSensitivity: number; // حساسية يد سوني 0.5..1.5
+  showWeapon: boolean; // إظهار الخيزرانة/الشبشب وزر اضرب
   audio: AudioSettings;
 }
 
 export interface InteractPrompt {
-  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task';
+  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task' | 'take_milk' | 'buy_house' | 'sleep_bed' | 'neighbor';
   label: string;
   sublabel?: string;
   targetId: string;
@@ -258,6 +259,7 @@ export interface SaveData {
   vehicleColors: Record<string, string>;
   vehicleDamage?: Record<string, number>; // 0..100 per vehicle
   completedMissions: string[];
+  ownedHouse?: boolean; // اشترى بيت حي البحيرة
   characterStyle: CharacterStyle;
   settings: GameSettings;
 }
@@ -291,6 +293,8 @@ export interface HudSnapshot {
   playerHp: number;
   vehicleDamage: number; // 0..100 for current/selected car
   weapon: WeaponId;
+  weaponVisible: boolean;
+  ownedHouse: boolean;
   hitCount: number;
   wantedTimer: number;
   storeRobbedCooldown: number;

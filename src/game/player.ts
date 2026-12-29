@@ -12,7 +12,7 @@ export interface PlayerCharacter {
   ) => void;
   setSeatedScale: (scale: number) => void;
   applyStyle: (style: CharacterStyle) => void;
-  setWeapon: (weapon: WeaponId) => void;
+  setWeapon: (weapon: WeaponId | null) => void;
   swingWeapon: () => void;
 }
 
@@ -436,8 +436,8 @@ export function buildPlayerCharacter(
       seatedScale = scale;
     },
     applyStyle,
-    setWeapon: (weapon: WeaponId) => {
-      currentWeapon = weapon;
+    setWeapon: (weapon: WeaponId | null) => {
+      if (weapon) currentWeapon = weapon;
       caneGroup.visible = weapon === 'cane';
       slipperGroup.visible = weapon === 'slipper';
     },

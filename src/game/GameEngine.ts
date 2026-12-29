@@ -36,7 +36,7 @@ import { buildVehicleModel, VehicleVisual } from './vehicles';
 import { VoiceChat } from './voice';
 import { createWeatherSystem, WeatherSystem, WEATHER_LABELS } from './weather';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
-import { BUSINESSES, getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
+import { BUSINESSES, getDistrictName, HOME, isOnDrivableSurface, MILK_POINT, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
 
 interface LiveVehicle {
   spec: VehicleSpec;
@@ -120,6 +120,10 @@ export class GameEngine {
   private lastCrimeAt = -100;
   private crimeDecayAccum = 0;
   private weapon: WeaponId = 'cane';
+  private neighbors: Array<{
+    name: string; phrase: string; char: PlayerCharacter;
+    x: number; z: number; yaw: number; tx: number; tz: number; wait: number; greetCd: number;
+  }> = [];
   private hitCount = 0;
   private lastSwingAt = -10;
   private policeVehicles: LiveVehicle[] = [];
@@ -300,7 +304,8 @@ export class GameEngine {
     // Player character with customizable outfits, hats & hair!
     this.player = buildPlayerCharacter(this.textures.contactShadow, this.textures.crownBack);
     this.player.applyStyle(this.save.characterStyle);
-    this.player.setWeapon(this.weapon);
+    this.player.setWeapon(this.save.settings.showWeapon ? this.weapon : null);
+    this.initNeighbors();
     this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
     this.player.root.rotation.y = this.playerYaw;
     this.scene.add(this.player.root);
@@ -447,6 +452,8 @@ export class GameEngine {
         this.toggleHeadlights();
       } else if (code === 'KeyH' && this.activeVehicle) {
         this.audio.playHorn();
+      } else if (code === 'KeyH' || code === 'Digit3') {
+        this.toggleWeaponVisible();
       } else if (code === 'Digit1') {
         this.selectWeapon('cane');
       } else if (code === 'Digit2') {
@@ -853,6 +860,9 @@ export class GameEngine {
       audio: partial.audio ? { ...this.save.settings.audio, ...partial.audio } : this.save.settings.audio,
     };
     this.audio.applySettings(this.save.settings.audio);
+    if (partial.showWeapon !== undefined) {
+      this.player.setWeapon(partial.showWeapon ? this.weapon : null);
+    }
     this.applyQualityPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
     persistSave(this.save);
@@ -1122,6 +1132,114 @@ export class GameEngine {
     this.pushSnapshot();
   }
 
+  // ---------- حي البحيرة: neighbors, house, sleep, milk ----------
+  private initNeighbors(): void {
+    const defs: Array<{ name: string; phrase: string; x: number; z: number; style: CharacterStyle }> = [
+      { name: 'أبو فهد', phrase: 'هلا بالجار! تعال اشرب قهوة عندي ☕', x: 562, z: 428, style: { outfitId: 'saudi_thobe', hatId: 'shemagh', hairStyle: 'short', hairColor: '#1a1a1a' } },
+      { name: 'أم سارة', phrase: 'أهلًا! البحيرة اليوم تجنن، تمشّى حولها 🌊', x: 640, z: 420, style: { outfitId: 'emerald_ksa', hatId: 'ghutra', hairStyle: 'wavy', hairColor: '#3b2410' } },
+      { name: 'خالد', phrase: 'يا هلا! كراجك واسع، سيارتك بتدخل مرتاحة 🚗', x: 596, z: 416, style: { outfitId: 'royal_navy', hatId: 'cap_black', hairStyle: 'spiky', hairColor: '#111111' } },
+      { name: 'نورة', phrase: 'صباح الخير يا جارنا الجديد! 🏡', x: 618, z: 478, style: { outfitId: 'crimson_drift', hatId: 'cap_gold', hairStyle: 'wavy', hairColor: '#5b3a1a' } },
+    ];
+    for (const d of defs) {
+      const char = buildPlayerCharacter(this.textures.contactShadow);
+      char.applyStyle(d.style);
+      char.setWeapon(null);
+      char.root.position.set(d.x, 0, d.z);
+      this.scene.add(char.root);
+      this.neighbors.push({ name: d.name, phrase: d.phrase, char, x: d.x, z: d.z, yaw: 0, tx: d.x, tz: d.z, wait: Math.random() * 3, greetCd: 0 });
+    }
+  }
+
+  private updateNeighbors(dt: number): void {
+    // Neighbors stroll around the lake/street/houses, pause, greet the player.
+    const spots: Array<[number, number]> = [
+      [578, 392], [612, 391], [646, 392], [566, 414], [600, 414], [648, 414],
+      [560, 432], [668, 432], [612, 476], [586, 428], [640, 428],
+    ];
+    for (const n of this.neighbors) {
+      if (n.greetCd > 0) n.greetCd -= dt;
+      const dx = n.tx - n.x;
+      const dz = n.tz - n.z;
+      const dist = Math.hypot(dx, dz);
+      let speed = 0;
+      if (n.wait > 0) {
+        n.wait -= dt;
+      } else if (dist < 0.6) {
+        const s = spots[Math.floor(Math.random() * spots.length)];
+        n.tx = s[0] + (Math.random() - 0.5) * 6;
+        n.tz = s[1] + (Math.random() - 0.5) * 3;
+        n.wait = 1.5 + Math.random() * 3.5;
+      } else {
+        speed = 2.1;
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - n.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        n.yaw += THREE.MathUtils.clamp(diff, -3.2 * dt, 3.2 * dt);
+        const nx = n.x + Math.sin(n.yaw) * speed * dt;
+        const nz = n.z + Math.cos(n.yaw) * speed * dt;
+        const res = this.resolveCollisions(nx, nz, 0.5);
+        n.x = res.x;
+        n.z = res.z;
+      }
+      // Face the player when he is close
+      const pdx = this.playerX - n.x;
+      const pdz = this.playerZ - n.z;
+      if (!this.activeVehicle && Math.hypot(pdx, pdz) < 4.5) {
+        n.yaw = Math.atan2(pdx, pdz);
+        speed = 0;
+      }
+      n.char.root.position.set(n.x, 0, n.z);
+      n.char.root.rotation.y = n.yaw;
+      n.char.updateAnimation(dt, speed, false, true, false);
+    }
+  }
+
+  private completeLifeMission(action: 'take_milk' | 'buy_house' | 'sleep_home'): void {
+    const mission = MISSIONS.find((m) => m.requireAction === action);
+    if (!mission || this.save.completedMissions.includes(mission.id)) return;
+    this.save.completedMissions.push(mission.id);
+    this.save.coins += mission.reward;
+    this.awardXp(450);
+    this.missionCompleteCard = { title: mission.title, reward: mission.reward, xp: 450 };
+    if (this.customWaypoint && this.customWaypoint.kind === 'mission') this.customWaypoint = null;
+  }
+
+  private buyHouse(): void {
+    if (this.save.ownedHouse) return;
+    if (this.save.coins < HOME.price) {
+      this.audio.playHorn();
+      this.showToast('فلوسك ما تكفي 🏠', `البيت بـ${HOME.price.toLocaleString()} عملة، معك ${this.save.coins.toLocaleString()}`, 'info');
+      return;
+    }
+    this.save.coins -= HOME.price;
+    this.save.ownedHouse = true;
+    this.completeLifeMission('buy_house');
+    persistSave(this.save);
+    this.audio.playMissionComplete();
+    this.showToast('مبروك! صار عندك بيت 🏡', 'ادخل ونام بالسرير، ووقف سياراتك بالكراج الملتصق', 'gold');
+  }
+
+  private sleepInBed(): void {
+    // Sleep -> wake next morning, full health, heat cleared
+    this.hourOfDay = 7.0;
+    this.save.settings.manualHour = 7.0;
+    this.save.settings.timeMode = 'auto';
+    this.playerHp = 100;
+    this.clearWanted('sleep');
+    this.completeLifeMission('sleep_home');
+    persistSave(this.save);
+    this.audio.playMissionComplete();
+    this.showToast('صحيت الصباح ☀️', 'نمت زين وصحتك كاملة، يوم جديد في حي البحيرة', 'gold');
+  }
+
+  private takeMilk(): void {
+    this.completeLifeMission('take_milk');
+    persistSave(this.save);
+    this.audio.playMissionComplete();
+    this.showToast('خذيت الحليب 🥛', 'من ثلاجة السوبرماركت، بالعافية!', 'gold');
+  }
+
   public triggerInteract(): void {
     if (this.screen !== 'playing') return;
     this.audio.unlock();
@@ -1162,6 +1280,20 @@ export class GameEngine {
     } else if (this.interactPrompt.type === 'fuel') {
       this.showToast('محطة البنزين ⛽', 'عبّيت التانكي! جاهز تمشي.', 'success');
       this.audio.playMissionComplete();
+    } else if (this.interactPrompt.type === 'take_milk') {
+      this.takeMilk();
+    } else if (this.interactPrompt.type === 'buy_house') {
+      this.buyHouse();
+    } else if (this.interactPrompt.type === 'sleep_bed') {
+      this.sleepInBed();
+    } else if (this.interactPrompt.type === 'neighbor') {
+      const n = this.neighbors.find((nb) => nb.name === this.interactPrompt!.targetId);
+      if (n && n.greetCd <= 0) {
+        n.greetCd = 20;
+        this.awardXp(60);
+        this.audio.playButtonClick();
+        this.showToast(`👋 ${n.name}`, n.phrase, 'success');
+      }
     } else if (this.interactPrompt.type === 'interior_task') {
       this.puzzleOpen = true;
       this.audio.playButtonClick();
@@ -1324,6 +1456,7 @@ export class GameEngine {
       if (edge(4)) this.prevRadioStation(); // L1
       if (edge(5)) this.nextRadioStation(); // R1
       if (edge(9)) this.setScreen('paused'); // Options
+      if (edge(11)) this.toggleWeaponVisible(); // R3 إخفاء/إظهار السلاح
       if (edge(14)) this.selectWeapon('cane');
       if (edge(15)) this.selectWeapon('slipper');
     } else if (this.screen === 'paused' && edge(9)) {
@@ -1375,9 +1508,20 @@ export class GameEngine {
     v.speed *= 0.25;
   }
 
+  public toggleWeaponVisible(): void {
+    const show = !this.save.settings.showWeapon;
+    this.save.settings.showWeapon = show;
+    this.player.setWeapon(show ? this.weapon : null);
+    persistSave(this.save);
+    this.audio.playButtonClick();
+    this.showToast(show ? 'طلعت الخيزرانة 🎋' : 'خفيت السلاح 🙈', show ? 'زر اضرب رجع' : 'الشاشة صارت أنظف، بدون زحمة', 'info');
+    this.pushSnapshot();
+  }
+
   public selectWeapon(weapon: WeaponId): void {
     this.audio.unlock();
     this.weapon = weapon;
+    this.save.settings.showWeapon = true;
     this.player.setWeapon(weapon);
     this.audio.playButtonClick();
     this.showToast(weapon === 'cane' ? 'خيزرانة 🎋' : 'شبشب 🩴', 'اضغط «اضرب» عشان تضرب الناس', 'info');
@@ -1385,7 +1529,7 @@ export class GameEngine {
   }
 
   public swingWeapon(): void {
-    if (this.screen !== 'playing' || this.activeVehicle) return;
+    if (this.screen !== 'playing' || this.activeVehicle || !this.save.settings.showWeapon) return;
     if (this.elapsed - this.lastSwingAt < 0.42) return;
     this.lastSwingAt = this.elapsed;
     this.swingSeq++;
@@ -1467,7 +1611,7 @@ export class GameEngine {
     this.ensurePoliceForStars();
   }
 
-  private clearWanted(reason: 'escaped' | 'respawn'): void {
+  private clearWanted(reason: 'escaped' | 'respawn' | 'sleep'): void {
     this.crimePoints = 0;
     this.wantedLevel = 0;
     this.wantedTimer = 0;
@@ -2152,6 +2296,8 @@ export class GameEngine {
       }
     );
 
+    this.updateNeighbors(dt);
+
     // Update nearby interact prompt
     this.updateInteractPrompt();
 
@@ -2219,6 +2365,18 @@ export class GameEngine {
       return;
     }
 
+    // At the milk fridge inside the supermarket: physically take the milk
+    if (this.insideBusinessName === 'سوبرماركت الرياض' &&
+        Math.hypot(this.playerX - MILK_POINT.x, this.playerZ - MILK_POINT.z) < 3.6) {
+      this.interactPrompt = {
+        type: 'take_milk',
+        label: 'اخذ الحليب 🥛',
+        sublabel: 'من ثلاجة الحليب',
+        targetId: 'milk',
+      };
+      return;
+    }
+
     // Inside Riyadh Fresh Market (Grocery Store): offer Rob Register interaction!
     if (this.insideBusinessName === 'سوبرماركت الرياض') {
       this.interactPrompt = {
@@ -2228,6 +2386,37 @@ export class GameEngine {
         targetId: 'fresh_market',
       };
       return;
+    }
+
+    // حي البحيرة: buy the house / sleep in your bed / greet a neighbor
+    if (!this.save.ownedHouse && Math.hypot(this.playerX - HOME.doorX, this.playerZ - HOME.doorZ) < 6) {
+      this.interactPrompt = {
+        type: 'buy_house',
+        label: `اشتري البيت 🏠 ${HOME.price.toLocaleString()}`,
+        sublabel: 'بيت + كراج سيارات ملتصق + جيران وبحيرة',
+        targetId: 'home',
+      };
+      return;
+    }
+    if (this.save.ownedHouse && Math.hypot(this.playerX - HOME.bedX, this.playerZ - HOME.bedZ) < 4.2) {
+      this.interactPrompt = {
+        type: 'sleep_bed',
+        label: 'نام 🛏️',
+        sublabel: 'اصحى الصباح بصحّة كاملة',
+        targetId: 'bed',
+      };
+      return;
+    }
+    for (const n of this.neighbors) {
+      if (Math.hypot(this.playerX - n.x, this.playerZ - n.z) < 3.6) {
+        this.interactPrompt = {
+          type: 'neighbor',
+          label: `سلّم على ${n.name} 👋`,
+          sublabel: 'جارك في حي البحيرة',
+          targetId: n.name,
+        };
+        return;
+      }
     }
 
     // Check nearest vehicle
@@ -2289,7 +2478,7 @@ export class GameEngine {
     if (!mission) return;
     // Interior-task missions complete only by solving the task INSIDE.
     if (mission.interiorTask) return;
-    if (mission.requireAction === 'bank_visit' || mission.requireAction === 'rob_store') return;
+    if (mission.requireAction && mission.requireAction !== 'escape_heat') return; // action missions complete only by doing the action
 
     const dist = Math.hypot(this.playerX - mission.targetX, this.playerZ - mission.targetZ);
     if (dist <= mission.targetRadius) {
@@ -2547,6 +2736,8 @@ export class GameEngine {
       playerHp: Math.round(this.playerHp),
       vehicleDamage: this.vehicleDamageOf(this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId),
       weapon: this.weapon,
+      weaponVisible: this.save.settings.showWeapon,
+      ownedHouse: !!this.save.ownedHouse,
       hitCount: this.hitCount,
       wantedTimer: Math.ceil(this.wantedTimer),
       storeRobbedCooldown: Math.ceil(this.storeRobbedCooldown),

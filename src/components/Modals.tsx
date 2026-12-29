@@ -13,7 +13,7 @@ import {
   WaypointTarget,
 } from '../game/types';
 import { PAINT_SWATCHES, VEHICLE_SPECS } from '../game/vehicleSpecs';
-import { BUSINESSES, LANDMARKS, PARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from '../game/worldData';
+import { BUSINESSES, HOME, LAKE, LANDMARKS, PARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from '../game/worldData';
 import { entrancePoint } from '../game/navigation';
 
 /* ==================== GARAGE ==================== */
@@ -693,6 +693,31 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                 </button>
               </div>
             ))}
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">بيتك وحي البحيرة 🏡</div>
+            {[
+              { id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت للبيع 🏠', sub: snap.ownedHouse ? 'نام واصحى · كراج سياراتك' : `${HOME.price.toLocaleString()} عملة · كراج ملتصق`, x: HOME.doorX, z: HOME.doorZ },
+              { id: 'lake', name: 'بحيرة الحي 🌊', sub: 'أشجار وجيران وتمشية', x: LAKE.x, z: 392 },
+            ].map((d) => (
+              <div key={d.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-emerald-400/25">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">{d.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{d.sub}</div>
+                </div>
+                <button
+                  onClick={() => { onSetWaypoint({ id: d.id, name: d.name, x: d.x, z: d.z, kind: 'custom' }); onClose(); }}
+                  title="حدد الوجهة"
+                  className="p-1.5 rounded bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400 hover:text-[#070f1e] cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => onFastTravel(d.x, d.z, d.name)}
+                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
+                >
+                  روح
+                </button>
+              </div>
+            ))}
             <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">مواقف 🅿️</div>
             {PARKING_LOTS.map((lot) => (
               <div key={lot.name} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
@@ -868,6 +893,19 @@ export function SettingsModal({
                 }`}
               >
                 {settings.invertStickY ? 'مشغّل' : 'مطفأ'}
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-300">إظهار الخيزرانة والشبشب 🎋</span>
+              <button
+                onClick={() => onUpdate({ showWeapon: !(settings.showWeapon ?? true) })}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  (settings.showWeapon ?? true)
+                    ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                    : 'bg-[#0d182d] text-slate-300 border-white/15'
+                }`}
+              >
+                {(settings.showWeapon ?? true) ? 'مشغّل' : 'مخفي 🙈'}
               </button>
             </div>
             <div className="flex items-center justify-between gap-3">

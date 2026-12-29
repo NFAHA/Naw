@@ -3,6 +3,8 @@ import { TextureBundle, createSignTexture } from './textures';
 import { BusinessDef, ColliderBox, ColliderCircle, LandmarkDef } from './types';
 import {
   BUSINESSES,
+  HOME,
+  LAKE,
   INTERSECTIONS,
   LANDMARKS,
   PARKS,
@@ -573,6 +575,266 @@ export function buildRiyadhCity(
   // Rock), العلا (AlUla mesas + Hegra facade), الدرعية (Diriyah mud-brick
   // old town), a Najdi fort oasis, and Najdi houses in empty mid blocks.
   populateSaudiHeritage(scene, najdiMat, collidersBox, collidersCircle, isSoftwareGl);
+
+  // 7c. حي البحيرة — purchasable house + attached garage + lake + neighbors
+  {
+    const H_ = HOME;
+    const matCacheH = new Map<string, THREE.MeshStandardMaterial>();
+    const HM = (color: string, rough = 0.75, metal = 0, emissive = '', ei = 0) => {
+      const key = `${color}|${rough}|${metal}|${emissive}|${ei}`;
+      let m = matCacheH.get(key);
+      if (!m) {
+        m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...(emissive ? { emissive, emissiveIntensity: ei } : {}) });
+        matCacheH.set(key, m);
+      }
+      return m;
+    };
+    const hbox = (w: number, h: number, d: number, color: string, x: number, y: number, z: number,
+      o: { rough?: number; metal?: number; emissive?: string; ei?: number; collide?: boolean; vehicleOnly?: boolean } = {}) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), HM(color, o.rough ?? 0.75, o.metal ?? 0, o.emissive ?? '', o.ei ?? 0));
+      mesh.position.set(x, y, z);
+      mesh.castShadow = !isSoftwareGl && h > 2;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      if (o.collide) collidersBox.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, maxY: y + h / 2, isBuilding: true, vehicleOnly: o.vehicleOnly });
+      return mesh;
+    };
+    const hcyl = (r: number, h: number, color: string, x: number, y: number, z: number, seg = 12) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), HM(color, 0.7));
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      return mesh;
+    };
+    const hsign = (title: string, sub: string, bg: string, accent: string, w: number, h: number, x: number, y: number, z: number, ry = 0) => {
+      const tex = createSignTexture(title, sub, bg, accent);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+        new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.55, side: THREE.DoubleSide, roughness: 0.4 }));
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = ry;
+      scene.add(mesh);
+      return mesh;
+    };
+    const tree = (x: number, z: number, s = 1) => {
+      hcyl(0.28 * s, 2.6 * s, '#6b4632', x, 1.3 * s, z, 8);
+      const greens = ['#16a34a', '#22c55e', '#15803d'];
+      for (let i = 0; i < 3; i++) {
+        const ballM = new THREE.Mesh(new THREE.SphereGeometry((1.7 - i * 0.35) * s, 12, 10), HM(greens[i], 0.9));
+        ballM.position.set(x + (i - 1) * 0.7 * s, (3.4 + i * 0.85) * s, z + (i % 2 ? 0.5 : -0.4) * s);
+        ballM.castShadow = !isSoftwareGl;
+        scene.add(ballM);
+      }
+      collidersCircle.push({ x, z, r: 0.55 * s, maxY: 6 * s });
+    };
+    const palm = (x: number, z: number, s = 1) => {
+      const trunk = hcyl(0.24 * s, 5.2 * s, '#8a6a48', x, 2.6 * s, z, 8);
+      trunk.rotation.z = 0.08;
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(2.3 * s, 1.1 * s, 9), HM('#1f9d55', 0.9));
+      crown.position.set(x + 0.4 * s, 5.6 * s, z);
+      crown.scale.y = 0.55;
+      scene.add(crown);
+      collidersCircle.push({ x, z, r: 0.5 * s, maxY: 6 * s });
+    };
+
+    // Green neighborhood ground + lake park
+    const grass1 = new THREE.Mesh(new THREE.BoxGeometry(156, 0.12, 122), grassMat);
+    grass1.position.set(612, 0.0, 446);
+    grass1.receiveShadow = true;
+    const grass2 = new THREE.Mesh(new THREE.BoxGeometry(140, 0.12, 46), grassMat);
+    grass2.position.set(612, 0.0, 372);
+    grass2.receiveShadow = true;
+    scene.add(grass1, grass2);
+
+    // Neighborhood street (from outer east boulevard) + sidewalks + dashes
+    const street = new THREE.Mesh(new THREE.BoxGeometry(146, 0.14, 14), asphaltPlainMat);
+    street.position.set(591, 0.05, 403);
+    street.receiveShadow = true;
+    scene.add(street);
+    for (const sz of [394.6, 411.4]) {
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(146, 0.22, 2.6), sidewalkMat);
+      sw.position.set(591, 0.08, sz);
+      scene.add(sw);
+    }
+    for (let x = 528; x < 660; x += 8) hbox(3.4, 0.06, 0.42, '#f8fafc', x, 0.15, 403, { emissive: '#ffffff', ei: 0.25 });
+    // Driveway apron into the attached garage
+    const drive = new THREE.Mesh(new THREE.BoxGeometry(23, 0.14, 40), asphaltPlainMat);
+    drive.position.set(627, 0.05, 428);
+    drive.receiveShadow = true;
+    scene.add(drive);
+    // Entrance sign + street lamps
+    hbox(0.5, 6.4, 0.5, '#7c4a2d', 546, 3.2, 395.5, { collide: true });
+    hbox(0.5, 6.4, 0.5, '#7c4a2d', 546, 3.2, 410.5, { collide: true });
+    hsign('حي البحيرة 🏡', 'بيوت · بحيرة · جيران', '#052e22', '#4ade80', 11, 2.6, 546, 7.0, 403, -Math.PI / 2);
+    for (const lx of [560, 600, 640]) {
+      hcyl(0.14, 5.6, '#334155', lx, 2.8, 394.6, 8);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), lampBulbMat);
+      bulb.position.set(lx, 5.85, 394.6);
+      scene.add(bulb);
+      collidersCircle.push({ x: lx, z: 394.6, r: 0.4, maxY: 6 });
+    }
+
+    // ===== Lake (بحيرة) with sand rim, rocks, reeds, benches =====
+    const rim = new THREE.Mesh(new THREE.CircleGeometry(1, 40), HM('#e7d3a1', 0.95));
+    rim.rotation.x = -Math.PI / 2;
+    rim.scale.set(LAKE.rx + 5, LAKE.rz + 4, 1);
+    rim.position.set(LAKE.x, 0.1, LAKE.z);
+    scene.add(rim);
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: '#1d7fd1', emissive: '#0b4f86', emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.35,
+      transparent: true, opacity: 0.92,
+    });
+    const water = new THREE.Mesh(new THREE.CircleGeometry(1, 44), waterMat);
+    water.rotation.x = -Math.PI / 2;
+    water.scale.set(LAKE.rx, LAKE.rz, 1);
+    water.position.set(LAKE.x, 0.17, LAKE.z);
+    scene.add(water);
+    animatedObjects.push((elapsed) => {
+      waterMat.emissiveIntensity = 0.5 + Math.sin(elapsed * 1.6) * 0.16;
+      water.position.y = 0.17 + Math.sin(elapsed * 0.9) * 0.02;
+    });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const rx2 = LAKE.x + Math.cos(a) * (LAKE.rx + 2.5);
+      const rz2 = LAKE.z + Math.sin(a) * (LAKE.rz + 2);
+      if (i % 2 === 0) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.9 + (i % 3) * 0.35), HM('#9a8f7d', 0.95));
+        rock.position.set(rx2, 0.55, rz2);
+        rock.rotation.set(i, i * 2, 0);
+        scene.add(rock);
+        collidersCircle.push({ x: rx2, z: rz2, r: 1.0, maxY: 2 });
+      } else {
+        const reed = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.0, 7), HM('#2f9e44', 0.9));
+        reed.position.set(rx2, 1.0, rz2);
+        scene.add(reed);
+      }
+    }
+    for (const bx of [578, 612, 646]) {
+      hbox(3.2, 0.16, 0.95, '#8a5a33', bx, 0.72, 392.5, { collide: true });
+      hbox(3.2, 0.8, 0.14, '#8a5a33', bx, 1.15, 393.05);
+      hbox(0.18, 0.7, 0.8, '#3f3f46', bx - 1.35, 0.36, 392.5, { metal: 0.6 });
+      hbox(0.18, 0.7, 0.8, '#3f3f46', bx + 1.35, 0.36, 392.5, { metal: 0.6 });
+    }
+    hsign('بحيرة الحي 🌊', 'مكان هادي للتمشية', '#082f49', '#38bdf8', 8.5, 2.0, 612, 3.4, 391.5);
+    tree(552, 362, 1.25); tree(672, 362, 1.25); tree(566, 388, 1.05); tree(658, 388, 1.05);
+    palm(580, 356, 1.1); palm(644, 356, 1.1); palm(612, 352.5, 1.0);
+
+    // ===== Player house (walk-in interior, door on north side) =====
+    const hx = H_.x, hz = H_.z, HW = 26, HD = 18, HH = 7;
+    const floorH = new THREE.Mesh(new THREE.BoxGeometry(HW, 0.18, HD), HM('#d8c3a5', 0.6));
+    floorH.position.set(hx, 0.09, hz);
+    floorH.receiveShadow = true;
+    scene.add(floorH);
+    const wallC = '#f3e9d7';
+    hbox(HW, HH, 0.6, wallC, hx, HH / 2, hz + HD / 2 - 0.3, { collide: true }); // south
+    hbox(0.6, HH, HD, wallC, hx - HW / 2 + 0.3, HH / 2, hz, { collide: true }); // west
+    hbox(0.6, HH, HD, wallC, hx + HW / 2 - 0.3, HH / 2, hz, { collide: true }); // east
+    const segW = (HW - 4.6) / 2;
+    hbox(segW, HH, 0.6, wallC, hx - (2.3 + segW / 2), HH / 2, hz - HD / 2 + 0.3, { collide: true }); // north L
+    hbox(segW, HH, 0.6, wallC, hx + (2.3 + segW / 2), HH / 2, hz - HD / 2 + 0.3, { collide: true }); // north R
+    hbox(4.8, HH - 3.8, 0.6, wallC, hx, 3.8 + (HH - 3.8) / 2, hz - HD / 2 + 0.3); // lintel
+    hbox(HW + 1.2, 0.55, HD + 1.2, '#b45309', hx, HH + 0.28, hz); // roof
+    hbox(HW + 1.6, 0.4, HD + 1.6, '#92400e', hx, HH + 0.72, hz);
+    // Lit windows (night glow) + door + sign
+    const winMatH = registerNightMat(new THREE.MeshStandardMaterial({
+      color: '#20344d', emissive: '#ffca7a', emissiveIntensity: 0.5, roughness: 0.2, metalness: 0.3,
+    }), 0.35, 1.9);
+    for (const wx of [hx - 8.5, hx + 8.5]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(4.6, 3.0, 0.18), winMatH);
+      win.position.set(wx, 3.4, hz - HD / 2 - 0.05);
+      scene.add(win);
+      const win2 = win.clone();
+      win2.position.z = hz + HD / 2 + 0.05;
+      scene.add(win2);
+    }
+    hbox(4.2, 3.7, 0.16, '#7c4a2d', hx - 2.15, 1.95, hz - HD / 2 + 0.1); // door leaf (open look)
+    hsign('بيت حي البحيرة 🏡', 'كراج ملتصق · عند البحيرة', '#3b2410', '#facc15', 10.5, 2.4, hx, HH - 0.9, hz - HD / 2 - 0.45);
+    // Car can never enter the house itself (garage next door is for cars)
+    collidersBox.push({ minX: hx - HW / 2, maxX: hx + HW / 2, minZ: hz - HD / 2, maxZ: hz + HD / 2, maxY: HH, isBuilding: true, vehicleOnly: true });
+    // Interior: bed, sofa+TV, kitchen, dining, wardrobe, rug, lamps
+    hbox(3.4, 0.55, 5.2, '#7c4a2d', H_.bedX, 0.45, H_.bedZ, { collide: true }); // bed frame
+    hbox(3.1, 0.42, 4.9, '#f8fafc', H_.bedX, 0.92, H_.bedZ); // mattress
+    hbox(3.15, 0.3, 3.1, '#2563eb', H_.bedX, 1.12, H_.bedZ + 0.75); // blanket
+    hbox(1.9, 0.32, 0.95, '#ffffff', H_.bedX, 1.22, H_.bedZ - 1.85); // pillow
+    hbox(3.4, 1.7, 0.28, '#5b3a29', H_.bedX, 1.15, H_.bedZ - 2.62); // headboard
+    hsign('سريرك 🛏️', 'نام واصحى الصباح', '#172554', '#93c5fd', 4.6, 1.1, H_.bedX, 3.6, hz + HD / 2 - 0.75, Math.PI);
+    hbox(1.15, 0.95, 1.0, '#8a5a33', H_.bedX + 2.6, 0.62, H_.bedZ - 2.0, { collide: true }); // nightstand
+    const bedLamp = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), lampBulbMat);
+    bedLamp.position.set(H_.bedX + 2.6, 1.55, H_.bedZ - 2.0);
+    scene.add(bedLamp);
+    hbox(2.6, 5.2, 1.1, '#6b4632', hx - HW / 2 + 1.6, 2.75, hz - 4.5, { collide: true }); // wardrobe
+    hbox(7.5, 0.1, 5.5, '#7a1f24', hx + 3.5, 0.24, hz + 1.5, { rough: 0.95 }); // rug
+    hbox(5.6, 1.05, 1.7, '#14532d', hx + 3.5, 0.72, hz + 4.6, { collide: true }); // sofa
+    hbox(5.6, 1.25, 0.4, '#166534', hx + 3.5, 1.45, hz + 5.35);
+    hbox(4.6, 2.5, 0.16, '#0ea5e9', hx + 3.5, 2.7, hz - 1.6, { emissive: '#38bdf8', ei: 0.85 }); // TV
+    hbox(5.0, 0.75, 1.0, '#4a2518', hx + 3.5, 0.55, hz - 1.5, { collide: true }); // TV stand
+    hbox(6.4, 1.15, 1.5, '#e5e7eb', hx + 8.6, 0.72, hz + HD / 2 - 1.35, { collide: true }); // kitchen counter
+    hbox(1.7, 3.4, 1.5, '#cbd5e1', hx + 11.2, 1.85, hz + 3.4, { metal: 0.5, rough: 0.3, collide: true }); // fridge
+    const dining = hcyl(1.35, 0.12, '#8a5a33', hx - 6.5, 1.02, hz - 4.2, 18);
+    dining.castShadow = false;
+    hcyl(0.14, 0.95, '#5b3a29', hx - 6.5, 0.55, hz - 4.2, 10);
+    collidersCircle.push({ x: hx - 6.5, z: hz - 4.2, r: 1.35, maxY: 1.4 });
+    const ceilH = new THREE.Mesh(new THREE.BoxGeometry(9, 0.14, 6),
+      registerNightMat(new THREE.MeshStandardMaterial({ color: '#fff5df', emissive: '#ffcf86', emissiveIntensity: 1.2 }), 0.9, 2.2));
+    ceilH.position.set(hx, HH - 0.45, hz);
+    scene.add(ceilH);
+    // Front garden hedges + path + trees
+    hbox(1.1, 0.14, 13, '#d8c3a5', hx, 0.12, hz - HD / 2 - 6.5);
+    for (const gx of [hx - 8.5, hx + 8.5]) {
+      hbox(8.5, 1.0, 1.1, '#1f7a3d', gx, 0.62, hz - HD / 2 - 3.2, { collide: true, rough: 0.95 });
+    }
+    tree(hx - 16, hz - 8, 1.15);
+    palm(hx + 15, hz + 13.5, 1.05);
+
+    // ===== Attached garage (كراج تحت/ملتصق) — drive in from the north =====
+    const gx = H_.garageX, gz = H_.garageZ, GW = 26, GD = 20, GH = 6.2;
+    const gfloor = new THREE.Mesh(new THREE.BoxGeometry(GW, 0.16, GD), asphaltPlainMat);
+    gfloor.position.set(gx, 0.08, gz);
+    gfloor.receiveShadow = true;
+    scene.add(gfloor);
+    hbox(GW, GH, 0.6, '#e8ddc9', gx, GH / 2, gz + GD / 2 - 0.3, { collide: true }); // back
+    hbox(0.6, GH, GD, '#e8ddc9', gx + GW / 2 - 0.3, GH / 2, gz, { collide: true }); // east
+    hbox(0.6, GH, GD, '#e8ddc9', gx - GW / 2 + 0.3, GH / 2, gz, { collide: true }); // west (shared side)
+    hbox(GW, 1.7, 0.5, '#cbd5e1', gx, GH - 0.85, gz - GD / 2 + 0.25, { metal: 0.6, rough: 0.35 }); // raised roller door
+    for (let i = 0; i < 4; i++) hbox(GW - 1, 0.14, 0.56, '#94a3b8', gx, GH - 1.55 + i * 0.42, gz - GD / 2 + 0.25, { metal: 0.7 });
+    hbox(GW + 1.2, 0.55, GD + 1.2, '#92400e', gx, GH + 0.28, gz); // roof
+    hsign('كراج سياراتك 🚗', 'وقف سياراتك هنا', '#111827', '#facc15', 9.5, 2.2, gx, GH - 0.4, gz - GD / 2 - 0.45);
+    // Parking bay lines (2 bays) + tool cabinet + shelves + tires
+    for (const bx of [gx - 6.2, gx, gx + 6.2]) hbox(0.32, 0.05, 13, '#facc15', bx, 0.19, gz + 1.5, { emissive: '#facc15', ei: 0.3 });
+    hbox(12.7, 0.05, 0.32, '#facc15', gx, 0.19, gz + 8, { emissive: '#facc15', ei: 0.3 });
+    hbox(2.0, 2.4, 1.0, '#b91c1c', gx + GW / 2 - 1.7, 1.35, gz + 6.5, { metal: 0.4, rough: 0.4, collide: true });
+    hbox(7.5, 2.3, 0.95, '#e5e7eb', gx - 4.5, 1.3, gz + GD / 2 - 1.25, { collide: true });
+    for (let i = 0; i < 8; i++) {
+      hbox(0.72, 0.5, 0.6, ['#f59e0b', '#3b82f6', '#ef4444', '#22c55e'][i % 4], gx - 7.6 + i * 0.92, 1.95, gz + GD / 2 - 1.25);
+    }
+    for (let i = 0; i < 3; i++) {
+      const tire = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.25, 10, 20), HM('#18181b', 0.9));
+      tire.rotation.x = Math.PI / 2;
+      tire.position.set(gx - GW / 2 + 1.8, 0.45 + i * 0.52, gz + 6.8);
+      scene.add(tire);
+    }
+    collidersCircle.push({ x: gx - GW / 2 + 1.8, z: gz + 6.8, r: 0.85, maxY: 2 });
+
+    // ===== Neighbor villas (بيوت الجيران) =====
+    const villa = (vx: number, vz: number, wall: string, roofC: string, label: string) => {
+      hbox(22, 7.5, 16, wall, vx, 3.75, vz, { collide: true });
+      hbox(23.4, 0.6, 17.4, roofC, vx, 7.8, vz);
+      hbox(15, 3.2, 11, wall, vx, 9.6, vz);
+      hbox(16.2, 0.5, 12.2, roofC, vx, 11.4, vz);
+      for (const wx of [vx - 6.5, vx + 6.5]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.8, 0.18), winMatH);
+        win.position.set(wx, 3.6, vz - 8.05);
+        scene.add(win);
+      }
+      hbox(3.4, 4.4, 0.2, '#5b3a29', vx, 2.2, vz - 8.05);
+      hsign(label, '', '#2a1a08', '#facc15', 7.5, 1.7, vx, 6.4, vz - 8.35);
+      for (const gx2 of [vx - 7.5, vx + 7.5]) hbox(6.5, 0.95, 1.0, '#1f7a3d', gx2, 0.6, vz - 11.5, { collide: true, rough: 0.95 });
+      tree(vx - 14.5, vz - 6, 1.05);
+      palm(vx + 14.5, vz - 5, 1.0);
+    };
+    villa(558, 448, '#efe3cc', '#a16207', 'بيت أبو فهد');
+    villa(668, 448, '#e3ecf5', '#7c4a2d', 'بيت أم سارة');
+    villa(612, 492, '#f5e6da', '#92400e', 'بيت خالد ونورة');
+    tree(545, 420, 1.1); tree(682, 420, 1.1); palm(545, 478, 1.05); palm(682, 478, 1.05);
+  }
 
   // 8. Instanced Date Palm Trees lining highways, parks & boulevards!
   populatePalms(scene, collidersCircle, isSoftwareGl);
@@ -1412,6 +1674,197 @@ function buildBusiness(
     parapet.position.y = H + 0.28;
     g.add(parapet);
 
+    // ===== Detailed interior dressing helpers (تفاصيل داخلية) =====
+    // Props are simple geometry with cached materials; the hundreds of
+    // small products (boxes/cans/bottles/fruit) go into 3 InstancedMeshes
+    // so a full supermarket costs ~3 draw calls, iPhone-safe.
+    const propColliders: Array<{ x: number; z: number; hw: number; hd: number }> = [];
+    const matCache = new Map<string, THREE.MeshStandardMaterial>();
+    const M = (color: string, rough = 0.7, metal = 0, emissive = '', ei = 0) => {
+      const key = `${color}|${rough}|${metal}|${emissive}|${ei}`;
+      let m = matCache.get(key);
+      if (!m) {
+        m = new THREE.MeshStandardMaterial({
+          color, roughness: rough, metalness: metal,
+          ...(emissive ? { emissive, emissiveIntensity: ei } : {}),
+        });
+        matCache.set(key, m);
+      }
+      return m;
+    };
+    interface PBox { x: number; y: number; z: number; w: number; h: number; d: number; c: string }
+    const prodBoxes: PBox[] = [];
+    const prodCyls: PBox[] = [];
+    const prodBalls: PBox[] = [];
+    // Deterministic pseudo-random so shelves look stocked the same every load
+    let seed = 7;
+    for (const ch of biz.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const pick = <T,>(arr: T[]): T => arr[Math.floor(rnd() * arr.length)];
+    const box = (
+      w: number, h: number, d: number, color: string,
+      x: number, y: number, z: number,
+      o: { rough?: number; metal?: number; emissive?: string; ei?: number; ry?: number; rx?: number; collide?: boolean } = {}
+    ) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(color, o.rough ?? 0.7, o.metal ?? 0, o.emissive ?? '', o.ei ?? 0));
+      mesh.position.set(x, y, z);
+      if (o.ry) mesh.rotation.y = o.ry;
+      if (o.rx) mesh.rotation.x = o.rx;
+      g.add(mesh);
+      if (o.collide) propColliders.push({ x, z, hw: w / 2, hd: d / 2 });
+      return mesh;
+    };
+    const cyl = (
+      r: number, h: number, color: string, x: number, y: number, z: number,
+      o: { rough?: number; metal?: number; emissive?: string; ei?: number; seg?: number; rx?: number; rz?: number } = {}
+    ) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, o.seg ?? 12), M(color, o.rough ?? 0.6, o.metal ?? 0, o.emissive ?? '', o.ei ?? 0));
+      mesh.position.set(x, y, z);
+      if (o.rx) mesh.rotation.x = o.rx;
+      if (o.rz) mesh.rotation.z = o.rz;
+      g.add(mesh);
+      return mesh;
+    };
+    const ball = (r: number, color: string, x: number, y: number, z: number, emissive = '', ei = 0) => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), M(color, 0.55, 0, emissive, ei));
+      mesh.position.set(x, y, z);
+      g.add(mesh);
+      return mesh;
+    };
+    const signPlane = (title: string, sub: string, bg: string, accent: string, w: number, h: number, x: number, y: number, z: number, ry = 0) => {
+      const tex = createSignTexture(title, sub, bg, accent);
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.55, side: THREE.DoubleSide, roughness: 0.4 })
+      );
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = ry;
+      g.add(mesh);
+      return mesh;
+    };
+    const PRODUCT_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#ec4899', '#a855f7', '#facc15', '#14b8a6', '#f97316', '#e2e8f0'];
+    // One row of mixed products along Z (for gondola shelves) or X (wall shelves)
+    const productRow = (cx: number, cy: number, cz: number, len: number, alongZ: boolean, palette = PRODUCT_COLORS) => {
+      const n = Math.max(3, Math.floor(len / 0.52));
+      for (let i = 0; i < n; i++) {
+        if (rnd() < 0.08) continue; // occasional gap, like a real shelf
+        const off = -len / 2 + (i + 0.5) * (len / n);
+        const px = alongZ ? cx : cx + off;
+        const pz = alongZ ? cz + off : cz;
+        const kind = rnd();
+        const c = pick(palette);
+        if (kind < 0.55) {
+          const h = 0.34 + rnd() * 0.22;
+          prodBoxes.push({ x: px, y: cy + h / 2, z: pz, w: 0.34, h, d: 0.3, c });
+        } else if (kind < 0.8) {
+          prodCyls.push({ x: px, y: cy + 0.19, z: pz, w: 0.15, h: 0.38, d: 0.15, c }); // bottle
+          prodCyls.push({ x: px, y: cy + 0.42, z: pz, w: 0.07, h: 0.1, d: 0.07, c: '#f8fafc' }); // cap
+        } else {
+          prodCyls.push({ x: px, y: cy + 0.14, z: pz, w: 0.17, h: 0.28, d: 0.17, c }); // can
+        }
+      }
+    };
+    // Double-sided gondola shelf unit running along Z, with Arabic end sign
+    const gondola = (x: number, z: number, len: number, label: string, accent: string, palette = PRODUCT_COLORS) => {
+      box(1.25, 0.28, len, '#334155', x, 0.3, z, { collide: true });
+      box(0.1, 2.05, len, '#e5e7eb', x, 1.25, z, { rough: 0.5 });
+      for (const ly of [0.48, 0.98, 1.48, 1.98]) {
+        box(1.2, 0.07, len, '#f1f5f9', x, ly, z, { rough: 0.45 });
+        box(0.05, 0.09, len, '#facc15', x - 0.62, ly + 0.02, z, { emissive: '#facc15', ei: 0.25 }); // price strip
+        box(0.05, 0.09, len, '#facc15', x + 0.62, ly + 0.02, z, { emissive: '#facc15', ei: 0.25 });
+        productRow(x - 0.33, ly + 0.04, z, len - 0.5, true, palette);
+        productRow(x + 0.33, ly + 0.04, z, len - 0.5, true, palette);
+      }
+      box(1.3, 0.16, len, accent, x, 2.38, z, { emissive: accent, ei: 0.35 });
+      signPlane(label, '', '#0f2e1f', accent, 2.1, 0.62, x, 2.95, z + len / 2 - 0.4);
+      cyl(0.035, 0.55, '#94a3b8', x - 0.8, 3.35, z + len / 2 - 0.4, { metal: 0.8 });
+      cyl(0.035, 0.55, '#94a3b8', x + 0.8, 3.35, z + len / 2 - 0.4, { metal: 0.8 });
+    };
+    // Wall shelf along X (back wall) or Z (side wall, facing inward)
+    const wallShelf = (x: number, z: number, len: number, alongZ: boolean, palette = PRODUCT_COLORS) => {
+      if (alongZ) box(0.85, 2.3, len, '#e5e7eb', x, 1.3, z, { rough: 0.5, collide: true });
+      else box(len, 2.3, 0.85, '#e5e7eb', x, 1.3, z, { rough: 0.5, collide: true });
+      for (const ly of [0.5, 1.0, 1.5, 2.0]) {
+        if (alongZ) {
+          box(0.95, 0.07, len, '#f8fafc', x, ly, z, { rough: 0.45 });
+          productRow(x, ly + 0.04, z, len - 0.5, true, palette);
+        } else {
+          box(len, 0.07, 0.95, '#f8fafc', x, ly, z, { rough: 0.45 });
+          productRow(x, ly + 0.04, z, len - 0.5, false, palette);
+        }
+      }
+    };
+    const chair = (x: number, z: number, ry: number, color = '#7c4a2d') => {
+      box(0.62, 0.09, 0.6, color, x, 0.62, z, { ry });
+      const bx = x - Math.sin(ry) * 0.3, bz = z - Math.cos(ry) * 0.3;
+      box(0.62, 0.75, 0.09, color, bx, 1.05, bz, { ry });
+      box(0.09, 0.6, 0.09, '#3f3f46', x - 0.24, 0.3, z - 0.24, { metal: 0.6 });
+      box(0.09, 0.6, 0.09, '#3f3f46', x + 0.24, 0.3, z - 0.24, { metal: 0.6 });
+      box(0.09, 0.6, 0.09, '#3f3f46', x - 0.24, 0.3, z + 0.24, { metal: 0.6 });
+      box(0.09, 0.6, 0.09, '#3f3f46', x + 0.24, 0.3, z + 0.24, { metal: 0.6 });
+    };
+    const tableSet = (x: number, z: number, topColor = '#d4a64a') => {
+      cyl(0.85, 0.09, topColor, x, 0.95, z, { rough: 0.35 });
+      cyl(0.09, 0.9, '#3f3f46', x, 0.48, z, { metal: 0.7 });
+      propColliders.push({ x, z, hw: 0.85, hd: 0.85 });
+      chair(x - 1.25, z, Math.PI / 2);
+      chair(x + 1.25, z, -Math.PI / 2);
+      chair(x, z + 1.25, Math.PI);
+      prodCyls.push({ x: x + 0.25, y: 1.09, z, w: 0.11, h: 0.2, d: 0.11, c: '#ef4444' });
+      prodCyls.push({ x: x - 0.3, y: 1.09, z: z + 0.2, w: 0.11, h: 0.2, d: 0.11, c: '#3b82f6' });
+    };
+    const plant = (x: number, z: number, s = 1) => {
+      cyl(0.34 * s, 0.55 * s, '#9a3412', x, 0.42 * s, z, { seg: 10 });
+      cyl(0.05, 0.7 * s, '#365314', x, 0.95 * s, z);
+      ball(0.5 * s, '#16a34a', x, 1.55 * s, z);
+      ball(0.36 * s, '#22c55e', x + 0.3 * s, 1.3 * s, z + 0.15);
+      ball(0.32 * s, '#15803d', x - 0.3 * s, 1.35 * s, z - 0.12);
+      propColliders.push({ x, z, hw: 0.4 * s, hd: 0.4 * s });
+    };
+    const hangingLamp = (x: number, z: number) => {
+      cyl(0.03, H - 3.4, '#27272a', x, (H + 3.4) / 2, z);
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.5, 14, 1, true), M('#1c1917', 0.5, 0.4));
+      shade.position.set(x, 3.35, z);
+      g.add(shade);
+      ball(0.17, '#ffe9b8', x, 3.18, z, '#ffca7a', 2.2);
+    };
+    const checkout = (x: number, z: number, accent: string) => {
+      box(3.4, 1.0, 1.25, '#14532d', x, 0.62, z, { collide: true });
+      box(2.2, 0.1, 1.0, '#27272a', x - 0.4, 1.16, z, { rough: 0.35 }); // belt
+      box(0.85, 0.65, 0.65, '#f8fafc', x + 1.25, 1.45, z, { rough: 0.4 }); // register
+      box(0.7, 0.5, 0.07, '#0ea5e9', x + 1.25, 1.95, z - 0.15, { emissive: '#38bdf8', ei: 1.1, rx: -0.25 }); // screen
+      box(3.4, 0.35, 0.08, accent, x, 2.5, z, { emissive: accent, ei: 0.5 });
+      signPlane('الكاشير', '', '#052e16', accent, 2.2, 0.6, x, 2.95, z);
+      prodBoxes.push({ x: x - 0.9, y: 1.38, z, w: 0.4, h: 0.34, d: 0.35, c: '#f59e0b' });
+      prodCyls.push({ x: x - 0.25, y: 1.4, z: z + 0.2, w: 0.15, h: 0.38, d: 0.15, c: '#ef4444' });
+      prodBoxes.push({ x: x + 0.35, y: 1.36, z: z - 0.2, w: 0.36, h: 0.3, d: 0.3, c: '#22c55e' });
+    };
+    const fridge = (x: number, z: number, w: number, label: string) => {
+      box(w, 3.0, 1.05, '#0f2a3d', x, 1.62, z, { rough: 0.3, metal: 0.3, collide: true });
+      box(w - 0.35, 2.35, 0.1, '#bfe9ff', x, 1.55, z + 0.5, { emissive: '#7dd3fc', ei: 0.85, rough: 0.15 });
+      for (const ly of [0.75, 1.3, 1.85, 2.4]) {
+        productRow(x, ly, z + 0.42, w - 0.8, false, ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#f8fafc', '#fb923c']);
+      }
+      signPlane(label, '', '#082f49', '#38bdf8', Math.min(3.2, w), 0.55, x, 3.35, z + 0.55);
+    };
+    const produceCrate = (x: number, z: number, fruit: string) => {
+      box(1.7, 0.75, 1.25, '#92400e', x, 0.5, z, { collide: true });
+      box(1.8, 0.12, 1.35, '#b45309', x, 0.92, z);
+      for (let i = 0; i < 14; i++) {
+        prodBalls.push({
+          x: x - 0.65 + rnd() * 1.3, y: 1.05 + (i > 9 ? 0.22 : 0), z: z - 0.42 + rnd() * 0.84,
+          w: 0.17, h: 0.17, d: 0.17, c: fruit,
+        });
+      }
+    };
+    // Interior wall trim + extra ceiling light strips (all themes)
+    box(W - 1.2, 0.5, 0.12, biz.signAccent, 0, 3.05, -D * 0.5 + 0.62, { emissive: biz.signAccent, ei: 0.3 });
+    for (const lz of [-D * 0.28, D * 0.28]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(W * 0.6, 0.12, 0.7), ceilMat);
+      strip.position.set(0, H - 0.5, lz);
+      g.add(strip);
+    }
+
     // Detailed interior props by theme!
     if (biz.interiorTheme === 'shawarma') {
       // Service counter
@@ -1435,13 +1888,58 @@ function buildBusiness(
         const tbl = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 1.3), new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.4 }));
         tbl.position.set(tx, 0.48, D * 0.12);
         g.add(tbl);
+        propColliders.push({ x: tx, z: D * 0.12, hw: 1.1, hd: 0.65 });
+        chair(tx - 1.7, D * 0.12, Math.PI / 2);
+        chair(tx + 1.7, D * 0.12, -Math.PI / 2);
       }
+      propColliders.push({ x: 0, z: -D * 0.24, hw: W * 0.31, hd: 0.7 });
+      // Glass display on the counter with colourful food trays
+      box(W * 0.4, 0.62, 0.85, '#cfe8ff', -1.8, 1.48, -D * 0.24, { emissive: '#93c5fd', ei: 0.35, rough: 0.15 });
+      for (let i = 0; i < 6; i++) {
+        prodBoxes.push({ x: -4.6 + i * 1.15, y: 1.32, z: -D * 0.24, w: 0.85, h: 0.22, d: 0.6, c: pick(['#f59e0b', '#22c55e', '#ef4444', '#facc15']) });
+      }
+      // Register + drinks fridge + extra round tables + lamps + plants
+      box(0.8, 0.6, 0.6, '#f8fafc', W * 0.24, 1.45, -D * 0.24);
+      box(0.62, 0.45, 0.07, '#0ea5e9', W * 0.24, 1.92, -D * 0.24 - 0.12, { emissive: '#38bdf8', ei: 1.0, rx: -0.25 });
+      fridge(-W * 0.5 + 2.3, -D * 0.5 + 1.15, 3.6, 'مشروبات');
+      fridge(W * 0.5 - 2.3, -D * 0.5 + 1.15, 3.6, 'عصائر');
+      tableSet(-W * 0.34, D * 0.34);
+      tableSet(W * 0.34, D * 0.34);
+      hangingLamp(-4.5, D * 0.15);
+      hangingLamp(4.5, D * 0.15);
+      hangingLamp(0, -D * 0.05);
+      plant(-W * 0.5 + 1.1, D * 0.5 - 1.2);
+      plant(W * 0.5 - 1.1, D * 0.5 - 1.2);
+      signPlane('شاورما على الفحم', 'صاج طازج', '#3b1503', '#f59e0b', 5.2, 1.3, -W * 0.5 + 0.75, 3.6, -1, Math.PI / 2);
+      signPlane('أهلًا وسهلًا', '', '#3b1503', '#facc15', 4.4, 1.1, W * 0.5 - 0.75, 3.6, -1, -Math.PI / 2);
     } else if (biz.interiorTheme === 'coffee') {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(W * 0.58, 1.15, 1.3), new THREE.MeshStandardMaterial({ color: '#3b281c', roughness: 0.55 }));
       bar.position.set(0, 0.6, -D * 0.22);
       const espresso = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), new THREE.MeshStandardMaterial({ color: '#b5b8bf', metalness: 0.85, roughness: 0.2 }));
       espresso.position.set(0, 1.55, -D * 0.22);
       g.add(bar, espresso);
+      propColliders.push({ x: 0, z: -D * 0.22, hw: W * 0.29, hd: 0.65 });
+      // Pastry display case with cakes, cup stacks, bean jars on back shelves
+      box(2.6, 0.85, 0.95, '#ffe9c9', -W * 0.3, 0.62, -D * 0.22, { emissive: '#fbbf24', ei: 0.3, rough: 0.2, collide: true });
+      for (let i = 0; i < 5; i++) {
+        prodBoxes.push({ x: -W * 0.3 - 0.9 + i * 0.45, y: 1.12, z: -D * 0.22, w: 0.34, h: 0.24, d: 0.5, c: pick(['#ec4899', '#f59e0b', '#a16207', '#f8fafc']) });
+      }
+      for (let i = 0; i < 4; i++) {
+        prodCyls.push({ x: 1.6 + i * 0.42, y: 1.32, z: -D * 0.22, w: 0.13, h: 0.3, d: 0.13, c: '#f8fafc' });
+      }
+      wallShelf(0, -D * 0.5 + 0.95, W * 0.62, false, ['#92400e', '#78350f', '#f59e0b', '#f8fafc']);
+      signPlane('قهوة الدرعية', 'قهوة مختصة', '#2a1608', '#d4a64a', 5.4, 1.35, 0, 4.3, -D * 0.5 + 0.75);
+      // Café tables, sofa corner, lamps, plants
+      tableSet(-W * 0.33, D * 0.16, '#8a5a33');
+      tableSet(W * 0.33, D * 0.16, '#8a5a33');
+      tableSet(-2.7, D * 0.36, '#8a5a33');
+      box(3.4, 0.85, 1.15, '#5b3a29', -W * 0.5 + 2.1, 0.62, -D * 0.32, { collide: true });
+      box(3.4, 0.95, 0.3, '#6b4632', -W * 0.5 + 2.1, 1.25, -D * 0.32 - 0.5);
+      hangingLamp(-3.6, D * 0.1);
+      hangingLamp(3.6, D * 0.1);
+      hangingLamp(0, -D * 0.02);
+      plant(W * 0.5 - 1.1, D * 0.5 - 1.2);
+      plant(-W * 0.5 + 1.1, D * 0.5 - 1.2);
     } else if (biz.interiorTheme === 'saudi') {
       // Woven crimson Najdi carpet & golden low majlis cushions
       const rug = new THREE.Mesh(new THREE.BoxGeometry(W * 0.62, 0.08, D * 0.48), new THREE.MeshStandardMaterial({ color: '#7a1f24', roughness: 0.92 }));
@@ -1451,7 +1949,39 @@ function buildBusiness(
         const cushion = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.48, 1.2), new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.82 }));
         cushion.position.set(cx, 0.44, -D * 0.32);
         g.add(cushion);
+        propColliders.push({ x: cx, z: -D * 0.32, hw: 1.1, hd: 0.6 });
       }
+      // Majlis sofas along both walls, low tables with dallah + cups
+      for (const sx of [-W * 0.5 + 1.5, W * 0.5 - 1.5]) {
+        box(1.5, 0.8, 6.5, '#7a1f24', sx, 0.58, -D * 0.05, { collide: true });
+        box(0.35, 1.15, 6.5, '#8f2a30', sx + (sx < 0 ? -0.62 : 0.62), 1.05, -D * 0.05);
+        for (let i = 0; i < 4; i++) {
+          box(1.15, 0.22, 1.15, i % 2 ? '#d4a64a' : '#f5ead2', sx, 1.08, -D * 0.05 - 2.4 + i * 1.6, { ry: 0.3 });
+        }
+      }
+      for (const tz of [-D * 0.18, D * 0.14]) {
+        cyl(1.05, 0.1, '#8a5a33', 0, 0.55, tz, { rough: 0.4 });
+        cyl(0.12, 0.5, '#5b3a29', 0, 0.3, tz);
+        propColliders.push({ x: 0, z: tz, hw: 1.0, hd: 1.0 });
+        cyl(0.22, 0.55, '#d4a64a', 0.25, 0.88, tz, { metal: 0.9, rough: 0.25 }); // dallah
+        cyl(0.05, 0.4, '#d4a64a', 0.52, 1.0, tz, { metal: 0.9, rz: 0.7 });
+        for (let i = 0; i < 4; i++) {
+          prodCyls.push({ x: -0.45 + i * 0.3, y: 0.68, z: tz + 0.45, w: 0.09, h: 0.14, d: 0.09, c: '#f8fafc' });
+        }
+        prodBalls.push({ x: -0.2, y: 0.72, z: tz - 0.4, w: 0.3, h: 0.18, d: 0.3, c: '#92400e' }); // dates bowl
+      }
+      // Serving counter + hanging lanterns + wall signs
+      box(5.2, 1.05, 1.25, '#4a2518', 0, 0.66, -D * 0.5 + 1.5, { collide: true });
+      for (let i = 0; i < 5; i++) {
+        prodBoxes.push({ x: -1.9 + i * 0.95, y: 1.32, z: -D * 0.5 + 1.5, w: 0.7, h: 0.24, d: 0.7, c: pick(['#f59e0b', '#b45309', '#22c55e']) });
+      }
+      for (const lx of [-4, 0, 4]) {
+        cyl(0.03, H - 3.6, '#27272a', lx, (H + 3.6) / 2, 0);
+        cyl(0.34, 0.62, '#d4a64a', lx, 3.3, 0, { emissive: '#f59e0b', ei: 1.4, metal: 0.7, seg: 8 });
+      }
+      signPlane('مطبخ نجد التراثي', 'أكلات شعبية', '#2a0f0f', '#d4a64a', 6.2, 1.5, 0, 4.5, -D * 0.5 + 0.75);
+      plant(-W * 0.5 + 1.1, D * 0.5 - 1.2);
+      plant(W * 0.5 - 1.1, D * 0.5 - 1.2);
     } else if (biz.interiorTheme === 'garage') {
       // Showroom glowing gold turntable circle
       const pad = new THREE.Mesh(
@@ -1466,6 +1996,35 @@ function buildBusiness(
       rim.rotation.x = Math.PI / 2;
       rim.position.set(0, 0.3, -0.5);
       g.add(pad, rim);
+      // Tool cabinets, tire stacks, workbench, parts shelves, cones
+      for (const cx of [-W * 0.5 + 1.6, W * 0.5 - 1.6]) {
+        box(1.9, 2.3, 0.95, '#b91c1c', cx, 1.3, -D * 0.28, { rough: 0.4, metal: 0.4, collide: true });
+        for (let i = 0; i < 4; i++) box(1.6, 0.09, 0.06, '#e5e7eb', cx, 0.65 + i * 0.48, -D * 0.28 + 0.5, { metal: 0.8 });
+      }
+      for (const tx of [-W * 0.36, W * 0.36]) {
+        for (let i = 0; i < 3; i++) {
+          const tire = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.24, 10, 20), M('#18181b', 0.9));
+          tire.rotation.x = Math.PI / 2;
+          tire.position.set(tx, 0.42 + i * 0.5, D * 0.3);
+          g.add(tire);
+        }
+        propColliders.push({ x: tx, z: D * 0.3, hw: 0.8, hd: 0.8 });
+      }
+      box(4.6, 1.0, 1.2, '#374151', 0, 0.66, -D * 0.5 + 1.4, { collide: true });
+      for (let i = 0; i < 6; i++) {
+        prodBoxes.push({ x: -1.9 + i * 0.76, y: 1.34, z: -D * 0.5 + 1.4, w: 0.5, h: 0.36, d: 0.6, c: pick(['#f59e0b', '#3b82f6', '#ef4444', '#94a3b8']) });
+      }
+      wallShelf(-W * 0.5 + 1.0, D * 0.05, 7, true, ['#f59e0b', '#94a3b8', '#ef4444', '#3b82f6']);
+      wallShelf(W * 0.5 - 1.0, D * 0.05, 7, true, ['#22c55e', '#facc15', '#94a3b8', '#f97316']);
+      for (const cx of [-3.4, 3.4]) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 14), M('#f97316', 0.6));
+        cone.position.set(cx, 0.62, D * 0.36);
+        g.add(cone);
+        box(0.7, 0.1, 0.7, '#ea580c', cx, 0.2, D * 0.36);
+      }
+      signPlane('قراج أبيكس', 'صيانة وتعديل', '#111827', '#facc15', 6.4, 1.55, 0, 4.6, -D * 0.5 + 0.75);
+      hangingLamp(-4.5, 0);
+      hangingLamp(4.5, 0);
     } else if (biz.interiorTheme === 'bank') {
       // Walk-in Bank Interior: marble counter, gold teller barrier, ATM wall, round steel vault door!
       const desk = new THREE.Mesh(new THREE.BoxGeometry(W * 0.66, 1.2, 1.3), new THREE.MeshStandardMaterial({ color: '#0c2340', roughness: 0.35, metalness: 0.25 }));
@@ -1489,32 +2048,127 @@ function buildBusiness(
       const atm2 = atm1.clone();
       atm2.position.x = -W * 0.34 + 1.5;
       g.add(desk, goldTop, barrier, vault, atm1, atm2);
-    } else if (biz.interiorTheme === 'grocery') {
-      // Walk-in Grocery Store (Riyadh Fresh Market): checkout register + glowing shelves + drinks cooler!
-      const counter = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.05, 1.4), new THREE.MeshStandardMaterial({ color: '#0e3b2e', roughness: 0.45 }));
-      counter.position.set(0, 0.54, D * 0.16);
-      const registerMat = new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#f59e0b', emissiveIntensity: 0.85, roughness: 0.25 });
-      const registerBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.7), registerMat);
-      registerBox.position.set(0, 1.4, D * 0.16);
-      // Glowing produce & snack aisle shelves
-      const shelfColors = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6'];
-      for (let i = 0; i < 4; i++) {
-        const sx = -W * 0.34 + i * 4.5;
-        if (Math.abs(sx) < 2.2) continue;
-        const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 6.2), new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.55 }));
-        shelf.position.set(sx, 1.1, -D * 0.14);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.32, 6.0), new THREE.MeshStandardMaterial({ color: shelfColors[i], emissive: shelfColors[i], emissiveIntensity: 0.28 }));
-        strip.position.set(sx, 2.2, -D * 0.14);
-        g.add(shelf, strip);
+      propColliders.push({ x: 0, z: -D * 0.22, hw: W * 0.33, hd: 0.65 });
+      propColliders.push({ x: -W * 0.34 + 0.75, z: D * 0.12, hw: 1.3, hd: 0.35 });
+      // Teller stations: monitors, chairs, paper stacks behind the counter
+      for (const tx of [-4.4, 0, 4.4]) {
+        box(1.15, 0.75, 0.08, '#0ea5e9', tx, 1.95, -D * 0.22 - 0.35, { emissive: '#38bdf8', ei: 0.9, rx: -0.12 });
+        box(0.12, 0.45, 0.12, '#334155', tx, 1.5, -D * 0.22 - 0.35, { metal: 0.7 });
+        chair(tx, -D * 0.22 - 1.35, 0, '#1e3a5f');
+        prodBoxes.push({ x: tx + 0.85, y: 1.42, z: -D * 0.22, w: 0.55, h: 0.16, d: 0.7, c: '#f8fafc' });
+        prodBoxes.push({ x: tx - 0.85, y: 1.4, z: -D * 0.22, w: 0.45, h: 0.12, d: 0.45, c: '#22c55e' });
       }
-      // Illuminated drinks cooler along back wall
-      const cooler = new THREE.Mesh(
-        new THREE.BoxGeometry(W * 0.7, 3.0, 1.1),
-        new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#7dd3fc', emissiveIntensity: 0.55, roughness: 0.2 })
-      );
-      cooler.position.set(0, 1.5, -D * 0.5 + 1.2);
-      g.add(counter, registerBox, cooler);
+      // Waiting chairs + side desks with monitors (خدمة العملاء)
+      for (let i = 0; i < 4; i++) chair(W * 0.5 - 1.6, -2.4 + i * 1.7, -Math.PI / 2, '#1e3a5f');
+      propColliders.push({ x: W * 0.5 - 1.6, z: 0.15, hw: 0.45, hd: 3.2 });
+      for (const dz2 of [-3.2, 0.6]) {
+        box(1.5, 0.95, 2.6, '#0c2340', -W * 0.5 + 1.55, 0.64, dz2, { collide: true });
+        box(0.08, 0.7, 1.05, '#0ea5e9', -W * 0.5 + 1.35, 1.62, dz2, { emissive: '#38bdf8', ei: 0.9 });
+        chair(-W * 0.5 + 2.9, dz2, -Math.PI / 2, '#1e3a5f');
+      }
+      // Queue rope posts in front of the counter
+      for (const qx of [-4.4, -1.5, 1.5, 4.4]) {
+        cyl(0.3, 0.08, '#d4a64a', qx, 0.2, D * 0.08, { metal: 0.9 });
+        cyl(0.05, 0.95, '#d4a64a', qx, 0.68, D * 0.08, { metal: 0.9 });
+        ball(0.11, '#facc15', qx, 1.22, D * 0.08, '#f59e0b', 0.4);
+      }
+      for (const qx of [-2.95, 0, 2.95]) box(2.9, 0.09, 0.09, '#991b1b', qx, 1.08, D * 0.08, { rough: 0.85 });
+      propColliders.push({ x: 0, z: D * 0.08, hw: 4.6, hd: 0.16 });
+      // Wall clock, Arabic signs, plants, carpet runner to the counter
+      const clock = cyl(0.85, 0.12, '#f8fafc', 5.8, 4.6, -D * 0.5 + 0.72, { rx: Math.PI / 2 });
+      clock.scale.set(1, 1, 1);
+      box(0.08, 0.6, 0.06, '#111827', 5.8, 4.85, -D * 0.5 + 0.82);
+      box(0.5, 0.08, 0.06, '#111827', 6.02, 4.6, -D * 0.5 + 0.82);
+      signPlane('بنك الرياض', 'خدمة العملاء', '#0c2340', '#d4a64a', 6.4, 1.55, -4.6, 4.7, -D * 0.5 + 0.75);
+      signPlane('صراف آلي', '٢٤ ساعة', '#082f49', '#38bdf8', 3.6, 1.05, -W * 0.34 + 0.75, 3.3, D * 0.12 - 0.6);
+      box(3.2, 0.07, D * 0.62, '#7a1f24', 0, 0.2, D * 0.12, { rough: 0.95 });
+      plant(W * 0.5 - 1.1, D * 0.5 - 1.2, 1.2);
+      plant(-W * 0.5 + 1.1, D * 0.5 - 1.2, 1.2);
+      hangingLamp(-4.5, D * 0.18);
+      hangingLamp(4.5, D * 0.18);
+    } else if (biz.interiorTheme === 'grocery') {
+      // SUPERMARKET (سوبرماركت الرياض): stocked gondola aisles you walk
+      // between, fridges, produce crates, two checkouts, Arabic aisle signs.
+      gondola(-7.6, -1.6, 8.4, 'حلويات وبسكويت', '#ec4899');
+      gondola(-3.9, -1.6, 8.4, 'معلبات وأرز', '#f59e0b');
+      gondola(3.9, -1.6, 8.4, 'ألبان وأجبان', '#38bdf8', ['#f8fafc', '#38bdf8', '#facc15', '#f472b6']);
+      gondola(7.6, -1.6, 8.4, 'مشروبات وعصائر', '#22c55e');
+      // Side wall shelves + back-wall fridges/freezers
+      wallShelf(-W * 0.5 + 1.0, -1.6, 8.4, true);
+      wallShelf(W * 0.5 - 1.0, -1.6, 8.4, true);
+      fridge(-5.6, -D * 0.5 + 1.15, 6.4, 'ثلاجة الحليب');
+      // Glowing milk carton you physically take (مهمة اخذ الحليب)
+      box(0.55, 0.85, 0.55, '#f8fafc', -5.6, 1.55, -D * 0.5 + 2.05, { emissive: '#bae6fd', ei: 0.9, rough: 0.3 });
+      box(0.57, 0.3, 0.57, '#0284c7', -5.6, 1.72, -D * 0.5 + 2.05, { emissive: '#38bdf8', ei: 0.7 });
+      signPlane('حليب 🥛', 'اخذني', '#082f49', '#38bdf8', 2.0, 0.6, -5.6, 2.55, -D * 0.5 + 2.1);
+      fridge(1.8, -D * 0.5 + 1.15, 6.4, 'مشروبات باردة');
+      box(4.6, 1.15, 1.6, '#e0f2fe', 7.6, 0.72, -D * 0.5 + 1.6, { emissive: '#7dd3fc', ei: 0.4, rough: 0.25, collide: true }); // freezer chest
+      signPlane('مجمدات', '', '#082f49', '#7dd3fc', 2.6, 0.6, 7.6, 1.85, -D * 0.5 + 2.45);
+      for (let i = 0; i < 8; i++) {
+        prodBoxes.push({ x: 5.9 + (i % 4) * 1.1, y: 1.42, z: -D * 0.5 + 1.35 + Math.floor(i / 4) * 0.6, w: 0.8, h: 0.26, d: 0.45, c: pick(['#f8fafc', '#fda4af', '#a5f3fc']) });
+      }
+      // Produce crates near the entrance + bread shelf
+      produceCrate(-6.2, D * 0.36, '#f97316');
+      produceCrate(-4.2, D * 0.36, '#ef4444');
+      produceCrate(4.2, D * 0.36, '#84cc16');
+      produceCrate(6.2, D * 0.36, '#facc15');
+      signPlane('خضار وفواكه طازجة', '', '#052e16', '#4ade80', 4.6, 0.95, -5.2, 2.6, D * 0.36 + 0.4);
+      signPlane('خضار وفواكه طازجة', '', '#052e16', '#4ade80', 4.6, 0.95, 5.2, 2.6, D * 0.36 + 0.4);
+      // Two checkout counters flanking the central aisle + trolleys
+      checkout(-5.4, D * 0.5 - 2.6, '#4ade80');
+      checkout(5.4, D * 0.5 - 2.6, '#4ade80');
+      for (const tx of [-8.6, 8.6]) {
+        box(1.15, 0.75, 1.7, '#94a3b8', tx, 0.85, D * 0.5 - 2.2, { metal: 0.75, rough: 0.35, collide: true });
+        box(1.25, 0.1, 0.18, '#dc2626', tx, 1.35, D * 0.5 - 3.05);
+        for (const [wx, wz] of [[-0.45, -0.65], [0.45, -0.65], [-0.45, 0.65], [0.45, 0.65]] as const) {
+          cyl(0.14, 0.1, '#27272a', tx + wx, 0.2, D * 0.5 - 2.2 + wz, { rz: Math.PI / 2 });
+        }
+        prodBoxes.push({ x: tx, y: 1.35, z: D * 0.5 - 2.2, w: 0.7, h: 0.4, d: 0.9, c: '#f59e0b' });
+      }
+      signPlane('سوبرماركت الرياض', 'كل شيء عندنا', '#052e16', '#4ade80', 7.2, 1.7, 0, 4.9, -D * 0.5 + 0.75);
+      plant(-W * 0.5 + 1.1, D * 0.5 - 1.2);
+      plant(W * 0.5 - 1.1, D * 0.5 - 1.2);
+    } else if (biz.interiorTheme === 'pharmacy') {
+      // PHARMACY (صيدلية كير بلس): medicine gondolas, back-wall shelves,
+      // glowing green cross, counter, waiting chairs, small fridge.
+      const MEDS = ['#f8fafc', '#bbf7d0', '#bfdbfe', '#fde68a', '#fecdd3', '#e2e8f0'];
+      gondola(-3.4, -1.4, 7.6, 'أدوية وفيتامينات', '#34d399', MEDS);
+      gondola(3.4, -1.4, 7.6, 'عناية بالبشرة', '#38bdf8', MEDS);
+      wallShelf(-W * 0.5 + 1.0, -1.4, 7.6, true, MEDS);
+      wallShelf(W * 0.5 - 1.0, -1.4, 7.6, true, MEDS);
+      wallShelf(-3.6, -D * 0.5 + 0.95, 7.5, false, MEDS);
+      fridge(4.6, -D * 0.5 + 1.15, 4.6, 'أدوية باردة');
+      // Glowing green cross on the back wall
+      box(0.65, 2.1, 0.18, '#22c55e', 0.2, 4.35, -D * 0.5 + 0.72, { emissive: '#22c55e', ei: 1.6 });
+      box(2.1, 0.65, 0.18, '#22c55e', 0.2, 4.35, -D * 0.5 + 0.72, { emissive: '#22c55e', ei: 1.6 });
+      signPlane('صيدلية كير بلس', 'مفتوحة ٢٤ ساعة', '#052e22', '#34d399', 6.0, 1.45, -4.4, 4.55, -D * 0.5 + 0.75);
+      checkout(4.6, D * 0.5 - 2.5, '#34d399');
+      for (let i = 0; i < 3; i++) chair(-5.6 + i * 1.7, D * 0.5 - 2.4, Math.PI, '#0f766e');
+      propColliders.push({ x: -3.9, z: D * 0.5 - 2.4, hw: 2.4, hd: 0.45 });
+      plant(-W * 0.5 + 1.1, D * 0.5 - 1.2);
+      hangingLamp(-3.4, D * 0.12);
+      hangingLamp(3.4, D * 0.12);
     }
+
+    // Flush instanced products (one draw call per shape for the whole shop)
+    const flush = (items: PBox[], geo: THREE.BufferGeometry) => {
+      if (!items.length) return;
+      const inst = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.55 }), items.length);
+      const m4 = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const col = new THREE.Color();
+      items.forEach((p, i) => {
+        m4.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(p.w, p.h, p.d));
+        inst.setMatrixAt(i, m4);
+        inst.setColorAt(i, col.set(p.c));
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      g.add(inst);
+    };
+    flush(prodBoxes, new THREE.BoxGeometry(1, 1, 1));
+    flush(prodCyls, new THREE.CylinderGeometry(0.5, 0.5, 1, 10));
+    flush(prodBalls, new THREE.SphereGeometry(0.5, 10, 8));
 
     // Add outer perimeter wall colliders leaving doorway open so player can walk right in!
     const cos = Math.cos(biz.rotation);
@@ -1547,6 +2201,14 @@ function buildBusiness(
       } else {
         collidersBox.push({ minX: c.x - 0.6, maxX: c.x + 0.6, minZ: c.z - segLen * 0.5, maxZ: c.z + segLen * 0.5, maxY: H, isBuilding: true });
       }
+    }
+    // Interior prop colliders (shelves/counters/tables): player walks
+    // BETWEEN aisles, never through the furniture.
+    for (const p of propColliders) {
+      const c = toWorld(p.x, p.z);
+      const hw = isFlippedZ ? p.hw : p.hd;
+      const hd = isFlippedZ ? p.hd : p.hw;
+      collidersBox.push({ minX: c.x - hw, maxX: c.x + hw, minZ: c.z - hd, maxZ: c.z + hd, maxY: 2.6, isBuilding: true });
     }
     // VEHICLE-ONLY full footprint: the player walks in through the door,
     // but a car can NEVER enter the building.

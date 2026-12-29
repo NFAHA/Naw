@@ -212,7 +212,8 @@ export const BUSINESSES: BusinessDef[] = [
     signColor: '#0c2b22',
     signAccent: '#34d399',
     wallColor: '#dde6ea',
-    hasInterior: false,
+    hasInterior: true,
+    interiorTheme: 'pharmacy',
     tagline: 'مفتوحة ٢٤ ساعة',
   },
   {
@@ -459,6 +460,9 @@ export const DRIVABLE_ZONES: Array<{ minX: number; maxX: number; minZ: number; m
   { minX: 78, maxX: 90, minZ: 520, maxZ: 591 },
   { minX: -120, maxX: -48, minZ: -633, maxZ: -591 },
   { minX: -90, maxX: -78, minZ: -591, maxZ: -520 },
+  // حي البحيرة street + driveway into the attached home garage
+  { minX: 520, maxX: 664, minZ: 396, maxZ: 410 },
+  { minX: 617, maxX: 639, minZ: 404, maxZ: 458 },
 ];
 
 // Parked cars positioned cleanly INSIDE road curb lanes (never on pedestrian sidewalks!)
@@ -494,6 +498,19 @@ export const SPAWN_CARS: Array<{
   { vehicleId: 'korsair_gt', x: 612, z: 74, yaw: Math.PI / 2 },
   { vehicleId: 'patrol_titan', x: -612, z: -94, yaw: Math.PI / 2 },
 ];
+
+// ===== حي البحيرة: purchasable house, attached garage, lake, neighbors =====
+export const HOME = {
+  x: 600, z: 448, // house center (26 x 18, door on north side)
+  doorX: 600, doorZ: 436.5,
+  bedX: 590.5, bedZ: 453,
+  garageX: 626, garageZ: 448, // attached garage east of the house
+  price: 15000,
+  name: 'بيت حي البحيرة',
+};
+export const LAKE = { x: 612, z: 372, rx: 48, rz: 17, name: 'بحيرة الحي' };
+// Milk fridge inside سوبرماركت الرياض (world point in front of ثلاجة الحليب)
+export const MILK_POINT = { x: 41.5, z: -75.6 }; // aisle in front of ثلاجة الحليب
 
 export const PLAYER_SPAWN = {
   x: 19.6,
@@ -599,6 +616,7 @@ export function getDistrictName(x: number, z: number): string {
   if (Math.hypot(x - 88, z - 250) < 105) return 'حي المصمك القديم';
   if (Math.hypot(x - -88, z - 250) < 115) return 'حي المربع التراثي';
   if (Math.hypot(x - 252, z - 82) < 110) return 'حي قصر الحكم';
+  if (x > 520 && z > 320 && z < 520) return 'حي البحيرة 🏡';
   if (x < 0 && z < 0) return 'العليا الغربية';
   if (x >= 0 && z < 0) return 'العليا الشرقية';
   if (Math.abs(x) < 28) return 'طريق الملك فهد';

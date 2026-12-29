@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { HudSnapshot } from '../game/types';
-import { BUSINESSES, LANDMARKS, PARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from '../game/worldData';
+import { BUSINESSES, HOME, LAKE, LANDMARKS, PARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from '../game/worldData';
 
 interface MiniMapProps {
   snap: HudSnapshot;
@@ -64,6 +64,19 @@ export function MiniMap({ snap, onClick }: MiniMapProps) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, hs.r * scale, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // حي البحيرة: lake + your house marker
+    {
+      const lp = project(LAKE.x, LAKE.z);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.75)';
+      ctx.beginPath();
+      ctx.ellipse(lp.x, lp.y, LAKE.rx * scale, LAKE.rz * scale * tiltY, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const hp = project(HOME.x, HOME.z);
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🏡', hp.x, hp.y + 4);
     }
 
     // Parking lots (مواقف) with gold P marker

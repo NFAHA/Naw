@@ -415,13 +415,24 @@ export default function App() {
             {/* Inside Business Badge */}
             {snap.insideBusinessName && (
               <div className="bg-[#21150a]/92 border border-[#facc15]/60 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#fde047]">
-                Inside: {snap.insideBusinessName}
+                داخل: {snap.insideBusinessName}
               </div>
             )}
           </div>
 
+          {/* Weapon hidden: one small button to bring it back (بدون زحمة) */}
+          {!snap.isDriving && !snap.weaponVisible && (
+            <button
+              onClick={() => engine?.toggleWeaponVisible()}
+              aria-label="إظهار الخيزرانة"
+              className="hud-weapon-show pointer-events-auto fixed right-[max(0.65rem,env(safe-area-inset-right))] top-1/2 -translate-y-1/2 z-30 w-12 h-12 rounded-full bg-[#0a101d]/88 border border-white/25 text-xl shadow-xl cursor-pointer transition active:scale-90"
+              title="إظهار الخيزرانة والشبشب"
+            >
+              🎋
+            </button>
+          )}
           {/* خيزرانة / شبشب side selector + اضرب button (on foot only) */}
-          {!snap.isDriving && (
+          {!snap.isDriving && snap.weaponVisible && (
             <div className="hud-weapon pointer-events-auto fixed right-[max(0.65rem,env(safe-area-inset-right))] top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2">
               <div className="hud-weapon-btns flex flex-col gap-1.5 bg-[#0a101d]/88 border border-white/20 rounded-2xl p-1.5 shadow-xl">
                 <button
@@ -453,6 +464,13 @@ export default function App() {
                 className="hud-hit-btn w-[74px] h-[74px] rounded-full bg-red-600 hover:bg-red-500 border-4 border-red-300/70 text-white font-display font-bold text-lg shadow-[0_10px_28px_rgba(220,38,38,0.55)] cursor-pointer transition active:scale-90"
               >
                 اضرب
+              </button>
+              <button
+                onClick={() => engine?.toggleWeaponVisible()}
+                aria-label="إخفاء السلاح"
+                className="px-3 py-1.5 rounded-full bg-[#0a101d]/88 border border-white/20 text-white text-xs font-display font-bold shadow-lg cursor-pointer transition active:scale-95"
+              >
+                🙈 إخفاء
               </button>
               {snap.hitCount > 0 && (
                 <div className="bg-[#0a101d]/88 border border-red-400/50 rounded-full px-3 py-1 text-xs font-display font-bold text-red-200 shadow-lg">
