@@ -292,6 +292,20 @@ export function buildPlayerCharacter(
 
   let swingTimer = 0;
   let currentWeapon: WeaponId = 'cane';
+  let weaponShown = false; // hidden until explicitly shown (was forced visible every frame!)
+  // Police uniform extras: gold badge, belt, shoulder patches (toggled by outfit)
+  const policeExtras = new THREE.Group();
+  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.03,12), goldMat);
+  badge.rotation.x = Math.PI/2; badge.position.set(-0.17,1.32,0.19);
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.64,0.11,0.36), new THREE.MeshStandardMaterial({color:'#0a0f1e',roughness:0.5}));
+  belt.position.y = 0.88;
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.08,0.03), goldMat);
+  buckle.position.set(0,0.88,0.19);
+  const patchL = new THREE.Mesh(new THREE.BoxGeometry(0.26,0.1,0.26), goldMat); patchL.position.set(-0.44,1.42,0);
+  const patchR = patchL.clone(); patchR.position.x = 0.44;
+  policeExtras.add(badge,belt,buckle,patchL,patchR);
+  policeExtras.visible = false;
+  rig.add(policeExtras);
   const SWING_DURATION = 0.38;
 
   // Legs: pants + sneakers
@@ -340,6 +354,7 @@ export function buildPlayerCharacter(
       desert_sand: { top: '#c2a679', sleeveMid: '#efe6d5', pants: '#443728', shoes: '#f5f0e6', showCrown: false, thobe: false },
       emerald_ksa: { top: '#006c35', sleeveMid: '#f8fafc', pants: '#0f172a', shoes: '#f8fafc', showCrown: false, thobe: false },
       crimson_drift: { top: '#991b1b', sleeveMid: '#18181b', pants: '#111827', shoes: '#ef4444', showCrown: false, thobe: false },
+      police_uniform: { top: '#16294d', sleeveMid: '#16294d', pants: '#101c33', shoes: '#0a0a0a', showCrown: false, thobe: false },
     };
     const p = presets[style.outfitId] ?? presets.crown_black;
     sweaterMat.color.set(p.top);
@@ -351,6 +366,7 @@ export function buildPlayerCharacter(
     pantsMat.color.set(p.pants);
     shoeMat.color.set(p.shoes);
     thobeSkirt.visible = p.thobe;
+    policeExtras.visible = style.outfitId === 'police_uniform';
     collar.visible = !p.thobe;
     void armUpperMeshes;
   };
@@ -379,8 +395,8 @@ export function buildPlayerCharacter(
       return;
     }
 
-    caneGroup.visible = currentWeapon === 'cane';
-    slipperGroup.visible = currentWeapon === 'slipper';
+    caneGroup.visible = weaponShown && currentWeapon === 'cane';
+    slipperGroup.visible = weaponShown && currentWeapon === 'slipper';
     rig.scale.setScalar(1);
     rig.position.x = 0;
     rig.position.z = 0;
@@ -438,6 +454,7 @@ export function buildPlayerCharacter(
     applyStyle,
     setWeapon: (weapon: WeaponId | null) => {
       if (weapon) currentWeapon = weapon;
+      weaponShown = weapon !== null;
       caneGroup.visible = weapon === 'cane';
       slipperGroup.visible = weapon === 'slipper';
     },

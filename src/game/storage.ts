@@ -34,7 +34,7 @@ export function getDefaultSave(): SaveData {
       showTouchControls: true,
       invertStickY: false,
       padSensitivity: 1,
-      showWeapon: true,
+      showWeapon: false,
       showHud: true,
       audio: {
         masterVolume: 0.78,

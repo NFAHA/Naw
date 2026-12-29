@@ -415,13 +415,21 @@ export class GroundNavLine {
     this.glowMat = new THREE.MeshBasicMaterial({
       color: '#0ea5e9',
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.16,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
     this.group.visible = false;
     this.group.renderOrder = 5;
+  }
+
+  /** Metres of road route remaining (not straight-line), or null. */
+  remainingDistance(playerX: number, playerZ: number): number | null {
+    if (!this.target || this.routePts.length < 2) return null;
+    const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ });
+    if (proj.dist > 25) return null;
+    return Math.max(0, Math.round(proj.total - proj.s));
   }
 
   setTarget(target: Pt | null): void {
@@ -498,8 +506,8 @@ export class GroundNavLine {
       this.group.visible = false;
       return;
     }
-    this.setGeometry(pts, 5.6, true);
-    this.setGeometry(pts, 3.4, false);
+    this.setGeometry(pts, 3.4, true);
+    this.setGeometry(pts, 2.2, false);
     this.group.visible = true;
   }
 

@@ -38,7 +38,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫١٢ — نور حقيقي';
+export const GAME_VERSION = 'الإصدار ٢٩٫١٣ — شرطة وبيت وواو';
 import {
   CityMapModal,
   GarageModal,
@@ -151,27 +151,37 @@ export default function App() {
     prevStationRef.current = idx;
   }, [snap?.radio.stationIndex, snap?.isDriving, snap?.radio.poweredOn]);
 
+  const lookPointerRef = useRef<number | null>(null);
   const onLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerRef.current !== null) return;
+    lookPointerRef.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
     engine?.onLookStart(e.clientX, e.clientY);
   };
   const onLookMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerRef.current !== e.pointerId) return;
     engine?.onLookMove(e.clientX, e.clientY);
   };
-  const onLookUp = () => {
+  const onLookUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerRef.current !== e.pointerId) return;
+    lookPointerRef.current = null;
     engine?.onLookEnd();
   };
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#060b14]">
       {/* Isolated WebGL Canvas Container */}
+      <div ref={mountRef} className="w-full h-full touch-control" />
+      {/* Camera-look drag surface: empty-screen swipe rotates the camera
+          (on foot + driving). Sits above canvas, below HUD/buttons, so
+          joystick and buttons keep their own touches. */}
       <div
-        ref={mountRef}
         onPointerDown={onLookDown}
         onPointerMove={onLookMove}
         onPointerUp={onLookUp}
         onPointerCancel={onLookUp}
-        onPointerLeave={onLookUp}
-        className="w-full h-full touch-control"
+        className="fixed inset-0 z-10 touch-none"
+        aria-hidden="true"
       />
 
       {/* ==================== MAIN MENU (Floating Cleanly Over Live Boulevard Shot!) ==================== */}
@@ -322,7 +332,7 @@ export default function App() {
                   <span className="opacity-30">{'⭐'.repeat(5 - snap.wantedLevel)}</span>
                 </span>
                 {snap.wantedTimer > 0 && (
-                  <span className="text-[10px] font-mono-tech text-red-200">{snap.wantedTimer}</span>
+                  <span className="text-[10px] font-display text-red-200">تنقص بعد {snap.wantedTimer}</span>
                 )}
               </div>
             )}
@@ -334,7 +344,7 @@ export default function App() {
               >
                 <span aria-hidden="true">🎯</span>
                 <span className="truncate">{snap.activeMission.title}</span>
-                <span className="font-mono-tech text-slate-300 shrink-0">{snap.activeMissionDistance}m</span>
+                <span className="font-mono-tech text-slate-300 shrink-0">{snap.activeMissionDistance}م</span>
                 <span className="text-[#facc15] font-mono-tech shrink-0">${snap.activeMission.reward}</span>
               </button>
             )}
@@ -963,7 +973,7 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== CELEBRATORY MISSION COMPLETE! OVERLAY CARD ==================== */}
+      {/* ==================== CELEBRATORY خلصت المهمة! 🎉 OVERLAY CARD ==================== */}
       {snap?.missionCompleteCard && snap.screen === 'playing' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <div className="relative w-full max-w-[380px] bg-gradient-to-b from-[#171d2c] to-[#0a101d] border-2 border-[#facc15] rounded-2xl p-6 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
@@ -980,7 +990,7 @@ export default function App() {
               {snap.missionCompleteCard.title}
             </p>
             <div className="flex items-center justify-center gap-4 mt-4 bg-[#070f1e]/85 border border-white/10 rounded-xl py-2.5 px-4">
-              <span className="text-xs text-slate-300 font-medium">Reward:</span>
+              <span className="text-xs text-slate-300 font-medium">المكافأة:</span>
               <span className="flex items-center gap-1 font-mono-tech font-bold text-[#facc15] text-sm">
                 <Coins className="w-4 h-4" />
                 +${snap.missionCompleteCard.reward.toLocaleString()}
@@ -994,7 +1004,7 @@ export default function App() {
               onClick={() => engine?.dismissMissionComplete()}
               className="mt-5 w-full py-3 rounded-xl bg-gradient-to-b from-[#fde047] to-[#eab308] hover:from-[#fef08a] hover:to-[#facc15] text-[#0b1222] font-display font-bold text-lg tracking-wide shadow-[0_8px_24px_rgba(250,204,21,0.4)] cursor-pointer active:scale-95 transition"
             >
-              Continue
+              كمّل اللعب
             </button>
           </div>
         </div>

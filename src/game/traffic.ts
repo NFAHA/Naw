@@ -72,18 +72,35 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     { axis: 'z', roadCoord: 0, laneDelta: -5.4, dir: 1 },
     { axis: 'z', roadCoord: 0, laneDelta: 10.6, dir: -1, isBus: true },
     { axis: 'z', roadCoord: 0, laneDelta: -10.6, dir: 1, isTaxi: true },
-    { axis: 'x', roadCoord: 0, laneDelta: -5.2, dir: 1 },
-    { axis: 'x', roadCoord: 0, laneDelta: 5.2, dir: -1 },
-    { axis: 'x', roadCoord: 0, laneDelta: -10.2, dir: 1, isTaxi: true },
-    { axis: 'x', roadCoord: 0, laneDelta: 10.2, dir: -1, isBus: true },
+    { axis: 'x', roadCoord: 0, laneDelta: 5.2, dir: 1 },
+    { axis: 'x', roadCoord: 0, laneDelta: -5.2, dir: -1 },
+    { axis: 'x', roadCoord: 0, laneDelta: 10.2, dir: 1, isTaxi: true },
+    { axis: 'x', roadCoord: 0, laneDelta: -10.2, dir: -1, isBus: true },
     { axis: 'z', roadCoord: -160, laneDelta: 5.2, dir: -1 },
     { axis: 'z', roadCoord: -160, laneDelta: -5.2, dir: 1 },
     { axis: 'z', roadCoord: 160, laneDelta: 5.2, dir: -1 },
     { axis: 'z', roadCoord: 160, laneDelta: -5.2, dir: 1 },
-    { axis: 'x', roadCoord: -160, laneDelta: -5.2, dir: 1 },
-    { axis: 'x', roadCoord: -160, laneDelta: 5.2, dir: -1 },
-    { axis: 'x', roadCoord: 160, laneDelta: -5.2, dir: 1 },
-    { axis: 'x', roadCoord: 160, laneDelta: 5.2, dir: -1 },
+    { axis: 'x', roadCoord: -160, laneDelta: 5.2, dir: 1 },
+    { axis: 'x', roadCoord: -160, laneDelta: -5.2, dir: -1 },
+    { axis: 'x', roadCoord: 160, laneDelta: 5.2, dir: 1 },
+    { axis: 'x', roadCoord: 160, laneDelta: -5.2, dir: -1 },
+    // زحمة: ring + outer boulevards and second cars on the hero avenues
+    { axis: 'z', roadCoord: -340, laneDelta: 5.4, dir: -1 },
+    { axis: 'z', roadCoord: -340, laneDelta: -5.4, dir: 1 },
+    { axis: 'z', roadCoord: 340, laneDelta: 5.4, dir: -1, isTaxi: true },
+    { axis: 'z', roadCoord: 340, laneDelta: -5.4, dir: 1 },
+    { axis: 'x', roadCoord: -340, laneDelta: 5.4, dir: 1 },
+    { axis: 'x', roadCoord: -340, laneDelta: -5.4, dir: -1 },
+    { axis: 'x', roadCoord: 340, laneDelta: 5.4, dir: 1, isBus: true },
+    { axis: 'x', roadCoord: 340, laneDelta: -5.4, dir: -1 },
+    { axis: 'z', roadCoord: -520, laneDelta: 5.4, dir: -1 },
+    { axis: 'z', roadCoord: 520, laneDelta: -5.4, dir: 1 },
+    { axis: 'x', roadCoord: -520, laneDelta: 5.4, dir: 1 },
+    { axis: 'x', roadCoord: 520, laneDelta: -5.4, dir: -1, isTaxi: true },
+    { axis: 'z', roadCoord: 0, laneDelta: 5.4, dir: -1 },
+    { axis: 'z', roadCoord: 0, laneDelta: -5.4, dir: 1 },
+    { axis: 'x', roadCoord: 0, laneDelta: 5.2, dir: 1 },
+    { axis: 'x', roadCoord: 0, laneDelta: -5.2, dir: -1 },
   ];
 
   routes.forEach((rt, idx) => {
@@ -144,7 +161,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       wheelMeshes.push(wm);
     }
 
-    const startPos = -320 + ((idx * 67) % 640);
+    const startPos = -440 + ((idx * 113) % 880);
     const laneOffset = rt.roadCoord + rt.laneDelta;
     if (rt.axis === 'z') {
       group.position.set(laneOffset, 0, startPos);
@@ -480,6 +497,16 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           }
         }
         if (stopLineDist < 34) shouldStop = true;
+        // Congestion: queue behind the car ahead in the same lane
+        for (const o of traffic) {
+          if (o === c || o.axis !== c.axis || Math.abs(o.laneOffset - c.laneOffset) > 0.5) continue;
+          let gap = (o.pos - c.pos) * c.dir;
+          if (gap < -470) gap += 940; if (gap > 470) gap -= 940;
+          if (gap > 0 && gap < c.length + 7) {
+            shouldStop = true;
+            stopLineDist = Math.min(stopLineDist, Math.max(0, gap - c.length - 2.5));
+          }
+        }
 
         const targetSpeed = shouldStop
           ? Math.max(0, Math.min(c.baseSpeed, stopLineDist * 0.55))

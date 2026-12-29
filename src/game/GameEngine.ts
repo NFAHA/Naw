@@ -11,7 +11,7 @@ import {
   generateRoomCode,
   normalizeRoomCode,
 } from './multiplayer';
-import { entrancePoint, GroundNavLine } from './navigation';
+import { computeNavRoute, entrancePoint, GroundNavLine } from './navigation';
 import { buildPlayerCharacter, PlayerCharacter } from './player';
 import { createSkySystem, SkySystem } from './sky';
 import { loadSave, persistSave } from './storage';
@@ -39,6 +39,7 @@ import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
 import { BUSINESSES, getDistrictName, HOME, isOnDrivableSurface, MILK_POINT, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
 
 interface LiveVehicle {
+  uid: number;
   spec: VehicleSpec;
   visual: VehicleVisual;
   x: number;
@@ -129,6 +130,12 @@ export class GameEngine {
   private hitCount = 0;
   private lastSwingAt = -10;
   private policeVehicles: LiveVehicle[] = [];
+  private vehicleUidSeq = 0;
+  private officers: Array<{ char: PlayerCharacter; x: number; z: number; yaw: number; hx: number; hz: number; phase: number }> = [];
+  private copRoute: Array<{ x: number; z: number }> = [];
+  private copRouteTimer = 0;
+  private damageToastedAt = -1;
+  private displaySpeedKmh = 0;
   private playerHp = 100;
   private lastHurtAt = -100;
   private knockVx = 0;
@@ -308,6 +315,7 @@ export class GameEngine {
     this.player.applyStyle(this.save.characterStyle);
     this.player.setWeapon(this.save.settings.showWeapon ? this.weapon : null);
     this.initNeighbors();
+    this.initOfficers();
     this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
     this.player.root.rotation.y = this.playerYaw;
     this.scene.add(this.player.root);
@@ -368,6 +376,7 @@ export class GameEngine {
     visual.root.rotation.y = yaw;
     this.scene.add(visual.root);
     const v: LiveVehicle = {
+      uid: ++this.vehicleUidSeq,
       spec,
       visual,
       x,
@@ -762,10 +771,10 @@ export class GameEngine {
     } else if (this.screen === 'style') {
       this.styleOrbitAngle -= dx * 0.01;
     } else if (!this.activeVehicle) {
-      this.walkCamYaw -= dx * 0.0065;
+      this.walkCamYaw -= dx * 0.009;
       this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.08, 0.95);
     } else {
-      this.camYawOffset -= dx * 0.0065;
+      this.camYawOffset -= dx * 0.009;
       this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.08, 1.05);
     }
   }
@@ -1151,12 +1160,16 @@ export class GameEngine {
     persistSave(this.save);
     this.burstSparks(atX, atZ);
     this.audio.playHorn();
-    if (after >= 70) {
-      this.showToast('سيارتك تضررت مرة! 🔧', `الضرر ${after}% — روح الورشة صلّحها`, 'gold');
-    } else if (after >= 35) {
-      this.showToast('انصدمت سيارتك 💥', `الضرر ${after}% — التصليح بالورشة`, 'info');
-    } else {
-      this.showToast('صدمة خفيفة 💥', `ضرر السيارة ${after}%`, 'info');
+    // Toast once per threshold (35/70/100), not on every scrape —
+    // the 100% warning used to repeat constantly.
+    const threshold = after >= 100 ? 100 : after >= 70 ? 70 : after >= 35 ? 35 : 0;
+    if (threshold > 0 && this.damageToastedAt < threshold) {
+      this.damageToastedAt = threshold;
+      this.showToast(
+        threshold >= 100 ? 'سيارتك خربانة ١٠٠٪! 🔧' : 'سيارتك تضررت! 🔧',
+        `الضرر ${after}% — روح الورشة صلّحها`,
+        'gold'
+      );
     }
     this.pushSnapshot();
   }
@@ -1221,6 +1234,7 @@ export class GameEngine {
     this.save.coins -= cost;
     if (!this.save.vehicleDamage) this.save.vehicleDamage = {};
     this.save.vehicleDamage[v.spec.id] = 0;
+    this.damageToastedAt = -1;
     v.visual.setDamage(0);
     persistSave(this.save);
     this.audio.playMissionComplete();
@@ -1243,6 +1257,65 @@ export class GameEngine {
       char.root.position.set(d.x, 0, d.z);
       this.scene.add(char.root);
       this.neighbors.push({ name: d.name, phrase: d.phrase, char, x: d.x, z: d.z, yaw: 0, tx: d.x, tz: d.z, wait: Math.random() * 3, greetCd: 0 });
+    }
+  }
+
+  // Police officers on foot in uniform (dark navy + cap + badge), posted
+  // by the parked patrol car and the main intersection.
+  private initOfficers(): void {
+    const posts: Array<[number, number, number]> = [
+      [-14.5, -13, 0.6], [-8.5, -22.5, -0.8], // by parked دورية (-11.4,-18)
+      [23.5, 23.5, -2.2], [-23.5, -23.5, 0.9], // main intersection corners
+      [626, 424, 3.1], // حي البحيرة street patrol near the house
+    ];
+    for (const [x, z, yaw] of posts) {
+      const char = buildPlayerCharacter(this.textures.contactShadow);
+      char.applyStyle({ outfitId: 'police_uniform', hatId: 'cap_black', hairStyle: 'buzz', hairColor: '#111111' });
+      char.setWeapon(null);
+      char.root.position.set(x, 0, z);
+      char.root.rotation.y = yaw;
+      this.scene.add(char.root);
+      this.officers.push({ char, x, z, yaw, hx: x, hz: z, phase: Math.random() * 6 });
+    }
+  }
+
+  private updateOfficers(dt: number): void {
+    for (const o of this.officers) {
+      o.phase += dt;
+      const pdx = this.playerX - o.x;
+      const pdz = this.playerZ - o.z;
+      const pd = Math.hypot(pdx, pdz);
+      let speed = 0;
+      if (this.wantedLevel > 0 && pd < 42 && pd > 2.6) {
+        // Officer runs at the wanted player on foot
+        const ty = Math.atan2(pdx, pdz);
+        let diff = ty - o.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        o.yaw += THREE.MathUtils.clamp(diff, -4 * dt, 4 * dt);
+        speed = 5.6;
+        const res = this.resolveCollisions(o.x + Math.sin(o.yaw) * speed * dt, o.z + Math.cos(o.yaw) * speed * dt, 0.5);
+        o.x = res.x; o.z = res.z;
+      } else if (pd < 9) {
+        o.yaw = Math.atan2(pdx, pdz); // watch the player
+      } else {
+        // Slow patrol sway around post, drift back home
+        o.yaw += Math.sin(o.phase * 0.35) * 0.25 * dt;
+        const hx = o.hx - o.x, hz = o.hz - o.z;
+        if (Math.hypot(hx, hz) > 1.2) {
+          speed = 1.6;
+          const ty = Math.atan2(hx, hz);
+          let diff = ty - o.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          o.yaw += THREE.MathUtils.clamp(diff, -3 * dt, 3 * dt);
+          const res = this.resolveCollisions(o.x + Math.sin(o.yaw) * speed * dt, o.z + Math.cos(o.yaw) * speed * dt, 0.5);
+          o.x = res.x; o.z = res.z;
+        }
+      }
+      o.char.root.position.set(o.x, 0, o.z);
+      o.char.root.rotation.y = o.yaw;
+      o.char.updateAnimation(dt, speed, speed > 4, true, false);
     }
   }
 
@@ -1351,10 +1424,22 @@ export class GameEngine {
 
     if (!this.interactPrompt) return;
     if (this.interactPrompt.type === 'vehicle') {
-      const target = this.vehicles.find((v) => v.spec.id === this.interactPrompt!.targetId);
+      const target = this.vehicles.find((v) => String(v.uid) === this.interactPrompt!.targetId)
+        ?? this.vehicles.find((v) => v.spec.id === this.interactPrompt!.targetId);
       if (target) {
+        const isPatrol = this.policeVehicles.includes(target) || target.spec.category === 'police';
+        const ownCar = this.save.unlockedVehicles.includes(target.spec.id) && !this.policeVehicles.includes(target)
+          && target.spec.id === this.save.selectedVehicleId;
+        if (isPatrol && !ownCar) {
+          // Stealing a patrol car: instant heat, officers react
+          this.crimePoints = Math.max(this.crimePoints, 10);
+          this.enterVehicle(target);
+          this.addCrime(1);
+          this.showToast('سرقت دورية الشرطة! 🚔', 'النجوم عليك — اهرب بسرعة!', 'gold');
+          this.pushSnapshot();
+          return;
+        }
         if (!this.save.unlockedVehicles.includes(target.spec.id)) {
-          // Allow test-driving or direct purchase prompt
           this.buyOrSelectVehicle(target.spec.id);
           if (!this.save.unlockedVehicles.includes(target.spec.id)) return;
         }
@@ -1569,6 +1654,7 @@ export class GameEngine {
 
   private enterVehicle(v: LiveVehicle): void {
     this.activeVehicle = v;
+    this.player.setWeapon(null); // no خيزرانة in hand while driving
     this.player.setSeatedScale(v.visual.driverScale);
     this.player.root.visible = this.cameraMode !== 'hood';
     v.visual.root.add(this.player.root);
@@ -1588,6 +1674,7 @@ export class GameEngine {
     const ex = v.x - Math.cos(v.yaw) * sideOffset;
     const ez = v.z + Math.sin(v.yaw) * sideOffset;
     this.activeVehicle = null;
+    this.player.setWeapon(this.save.settings.showWeapon ? this.weapon : null);
     this.scene.add(this.player.root);
     this.player.root.visible = true;
     this.player.setSeatedScale(1);
@@ -1770,7 +1857,7 @@ export class GameEngine {
       Infinity
     );
     const hiding = sinceCrime > 14 && nearestCop > 65;
-    this.wantedTimer = hiding ? 0 : Math.max(0, 14 - sinceCrime);
+    this.wantedTimer = hiding ? Math.max(1, Math.ceil(3.5 - this.crimeDecayAccum)) : 0;
     if (hiding) {
       this.crimeDecayAccum += dt;
       if (this.crimeDecayAccum >= 3.5) {
@@ -1824,7 +1911,7 @@ export class GameEngine {
   public respawnPlayer(): void {
     this.audio.unlock();
     // الريسباون عند البيت دايمًا: بيت حي البحيرة (اشتريته أو لسا)
-    const spot = { x: HOME.doorX, z: 403, yaw: 0 }; // حي البحيرة street, facing the house
+    const spot = { x: HOME.doorX, z: 430, yaw: 0 }; // right at the house door, facing it
     const res = this.resolveCollisions(spot.x, spot.z, 1.2, !!this.activeVehicle);
     this.knockVx = 0;
     this.knockVz = 0;
@@ -1901,7 +1988,36 @@ export class GameEngine {
         cop.x = res.x;
         cop.z = res.z;
       }
-      const targetYaw = Math.atan2(dx, dz);
+        // Far away: follow the road route in the correct lane (never come
+      // head-on down the wrong side عكس). Close in: direct ram is fine.
+      let tx = this.playerX;
+      let tz = this.playerZ;
+      if (dist > 30) {
+        this.copRouteTimer -= dt;
+        if (this.copRouteTimer <= 0) {
+          this.copRouteTimer = 0.8;
+          this.copRoute = computeNavRoute(
+            { x: cop.x, z: cop.z },
+            { x: this.playerX, z: this.playerZ },
+            { x: Math.sin(cop.yaw), z: Math.cos(cop.yaw) }
+          );
+        }
+        // Aim at a point ~20m along the route
+        let acc = 0;
+        for (let i = 1; i < this.copRoute.length; i++) {
+          const a = this.copRoute[i - 1], b = this.copRoute[i];
+          const seg = Math.hypot(b.x - a.x, b.z - a.z);
+          if (acc + seg >= 20) {
+            const tt = seg > 0 ? (20 - acc) / seg : 0;
+            tx = a.x + (b.x - a.x) * tt;
+            tz = a.z + (b.z - a.z) * tt;
+            break;
+          }
+          acc += seg;
+          tx = b.x; tz = b.z;
+        }
+      }
+      const targetYaw = Math.atan2(tx - cop.x, tz - cop.z);
       let diff = targetYaw - cop.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
@@ -2335,10 +2451,10 @@ export class GameEngine {
       steerInput = THREE.MathUtils.clamp(steerInput, -1, 1);
 
       const damage01 = this.vehicleDamageOf(spec.id) / 100;
-      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.45);
+      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.78); // 100% damage = barely limps to the workshop
 
       if (throttle) {
-        v.speed += spec.physicsAccel * (1 - damage01 * 0.4) * dt * (this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] ? 0.35 + this.padThrottle * 0.65 : 1);
+        v.speed += spec.physicsAccel * (1 - damage01 * 0.7) * dt * (this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] ? 0.35 + this.padThrottle * 0.65 : 1);
       } else if (brakeOrRev) {
         if (v.speed > 1.2) {
           v.speed -= spec.physicsBrake * dt;
@@ -2606,6 +2722,8 @@ export class GameEngine {
     );
 
     this.updateNeighbors(dt);
+    this.updateOfficers(dt);
+    this.city.updateGarageDoor(this.playerX, this.playerZ, dt);
 
     // Update nearby interact prompt
     this.updateInteractPrompt();
@@ -2740,11 +2858,12 @@ export class GameEngine {
     }
     if (bestCar) {
       const owned = this.save.unlockedVehicles.includes(bestCar.spec.id);
+      const isPatrol = this.policeVehicles.includes(bestCar) || bestCar.spec.category === 'police';
       this.interactPrompt = {
         type: 'vehicle',
-        label: owned ? `سق ${bestCar.spec.name}` : `افتح ${bestCar.spec.name}`,
-        sublabel: owned ? bestCar.spec.subtitle : `${bestCar.spec.price.toLocaleString()} عملة`,
-        targetId: bestCar.spec.id,
+        label: isPatrol ? 'اسرق الدورية 🚔' : owned ? `سق ${bestCar.spec.name}` : `افتح ${bestCar.spec.name}`,
+        sublabel: isPatrol ? 'سرقتها تجيب النجوم والشرطة!' : owned ? bestCar.spec.subtitle : `${bestCar.spec.price.toLocaleString()} عملة`,
+        targetId: String(bestCar.uid),
       };
       return;
     }
@@ -2996,10 +3115,16 @@ export class GameEngine {
 
   private pushSnapshot(): void {
     const activeMission = this.getActiveMission();
+    // Route-remaining distance (follows the arrows), not straight-line —
+    // straight-line grew while he followed the road (528m -> 850m).
+    const routeDist = activeMission ? this.navLine.remainingDistance(this.playerX, this.playerZ) : null;
     const activeDist = activeMission
-      ? Math.round(Math.hypot(this.playerX - activeMission.targetX, this.playerZ - activeMission.targetZ))
+      ? routeDist ?? Math.round(Math.hypot(this.playerX - activeMission.targetX, this.playerZ - activeMission.targetZ))
       : 0;
-    const speedKmh = this.activeVehicle ? Math.round(Math.abs(this.activeVehicle.speed) * 3.6) : 0;
+    const rawSpeed = this.activeVehicle ? Math.abs(this.activeVehicle.speed) * 3.6 : 0;
+    this.displaySpeedKmh += (rawSpeed - this.displaySpeedKmh) * 0.35;
+    if (Math.abs(rawSpeed - this.displaySpeedKmh) < 0.6) this.displaySpeedKmh = rawSpeed;
+    const speedKmh = Math.round(this.displaySpeedKmh);
     let gear = 'N';
     let rpmRatio = 0.12;
     if (this.activeVehicle) {

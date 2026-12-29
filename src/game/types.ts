@@ -1,6 +1,6 @@
 export type GameScreen = 'menu' | 'playing' | 'paused' | 'garage' | 'missions' | 'map' | 'settings' | 'shop' | 'style';
 
-export type CharacterOutfitId = 'crown_black' | 'saudi_thobe' | 'royal_navy' | 'desert_sand' | 'emerald_ksa' | 'crimson_drift';
+export type CharacterOutfitId = 'crown_black' | 'saudi_thobe' | 'royal_navy' | 'desert_sand' | 'emerald_ksa' | 'crimson_drift' | 'police_uniform';
 export type CharacterHatId = 'none' | 'ghutra' | 'shemagh' | 'cap_black' | 'cap_gold' | 'bucket_hat';
 export type CharacterHairStyle = 'spiky' | 'short' | 'wavy' | 'buzz';
 

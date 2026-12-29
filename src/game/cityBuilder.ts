@@ -55,6 +55,7 @@ export interface CityBuildResult {
   setNightFactor: (nightFactor: number, elapsed: number) => void;
   roadMats: THREE.MeshStandardMaterial[];
   signalStateNSGreen: (elapsed: number) => boolean;
+  updateGarageDoor: (playerX: number, playerZ: number, dt: number) => void;
   signalPhase: (elapsed: number) => { ns: SignalPhase; ew: SignalPhase };
   dispose: () => void;
 }
@@ -71,6 +72,10 @@ export function buildRiyadhCity(
   const nightEmissiveMats: Array<{ mat: THREE.MeshStandardMaterial; day: number; night: number }> = [];
   const disposables: Array<{ dispose: () => void }> = [];
   const animatedObjects: Array<(elapsed: number) => void> = [];
+  // Home garage roller door (opens as you approach, solid when closed)
+  let garageDoorGroup: THREE.Group | null = null;
+  let garageDoorCollider: ColliderBox | null = null;
+  let garageOpenAmount = 0;
 
   const registerNightMat = (mat: THREE.MeshStandardMaterial, day = 0, night = 1.6) => {
     nightEmissiveMats.push({ mat, day, night });
@@ -164,7 +169,8 @@ export function buildRiyadhCity(
   const cityBaseMat = sidewalkMat.clone();
   if (cityBaseMat.map) {
     cityBaseMat.map = cityBaseMat.map.clone();
-    cityBaseMat.map.repeat.set(110, 110);
+    cityBaseMat.map.repeat.set(240, 240);
+    cityBaseMat.color = new THREE.Color('#cfc4ae');
     cityBaseMat.map.needsUpdate = true;
   }
   const cityBase = new THREE.Mesh(
@@ -575,6 +581,7 @@ export function buildRiyadhCity(
   // Rock), العلا (AlUla mesas + Hegra facade), الدرعية (Diriyah mud-brick
   // old town), a Najdi fort oasis, and Najdi houses in empty mid blocks.
   populateSaudiHeritage(scene, najdiMat, collidersBox, collidersCircle, isSoftwareGl);
+  populateWowDistricts(scene, glassTowerMat, najdiMat, grassMat, collidersBox, collidersCircle, isSoftwareGl);
 
   // 7c. حي البحيرة — purchasable house + attached garage + lake + neighbors
   {
@@ -643,6 +650,13 @@ export function buildRiyadhCity(
     grass2.position.set(612, 0.0, 372);
     grass2.receiveShadow = true;
     scene.add(grass1, grass2);
+    // Neat stone edging around the grass so ground transitions are clean
+    for (const [ex, ez, ew, ed] of [[612, 385, 158, 1.2], [612, 507, 158, 1.2], [533, 446, 1.2, 124], [691, 446, 1.2, 124], [612, 349, 142, 1.2]] as Array<[number, number, number, number]>) {
+      hbox(ew, 0.34, ed, '#a89a7d', ex, 0.17, ez, { rough: 0.9 });
+    }
+    // Paved walking paths: street -> lake, street -> house door
+    hbox(4.5, 0.16, 22, '#d8c3a5', 612, 0.14, 400, { rough: 0.85 });
+    hbox(120, 0.16, 3.6, '#d8c3a5', 612, 0.14, 392.5, { rough: 0.85 });
 
     // Neighborhood street (from outer east boulevard) + sidewalks + dashes
     const street = new THREE.Mesh(new THREE.BoxGeometry(146, 0.14, 14), asphaltPlainMat);
@@ -804,8 +818,32 @@ export function buildRiyadhCity(
     hbox(GW, GH, 0.6, '#e8ddc9', gx, GH / 2, gz + GD / 2 - 0.3, { collide: true }); // back
     hbox(0.6, GH, GD, '#e8ddc9', gx + GW / 2 - 0.3, GH / 2, gz, { collide: true }); // east
     hbox(0.6, GH, GD, '#e8ddc9', gx - GW / 2 + 0.3, GH / 2, gz, { collide: true }); // west (shared side)
-    hbox(GW, 1.7, 0.5, '#cbd5e1', gx, GH - 0.85, gz - GD / 2 + 0.25, { metal: 0.6, rough: 0.35 }); // raised roller door
-    for (let i = 0; i < 4; i++) hbox(GW - 1, 0.14, 0.56, '#94a3b8', gx, GH - 1.55 + i * 0.42, gz - GD / 2 + 0.25, { metal: 0.7 });
+    // Enclosed front: wall segments + lintel + roller door that opens
+    const doorW = 13;
+    const segGW = (GW - doorW) / 2;
+    hbox(segGW, GH, 0.6, '#e8ddc9', gx - doorW / 2 - segGW / 2, GH / 2, gz - GD / 2 + 0.3, { collide: true });
+    hbox(segGW, GH, 0.6, '#e8ddc9', gx + doorW / 2 + segGW / 2, GH / 2, gz - GD / 2 + 0.3, { collide: true });
+    hbox(doorW, GH - 4.6, 0.6, '#e8ddc9', gx, 4.6 + (GH - 4.6) / 2, gz - GD / 2 + 0.3, { collide: true });
+    garageDoorGroup = new THREE.Group();
+    for (let i = 0; i < 5; i++) {
+      const slat = new THREE.Mesh(
+        new THREE.BoxGeometry(doorW, 0.88, 0.28),
+        HM(i % 2 ? '#b6c2d1' : '#cbd5e1', 0.35, 0.65)
+      );
+      slat.position.set(gx, 0.46 + i * 0.92, gz - GD / 2 + 0.3);
+      slat.castShadow = !isSoftwareGl;
+      garageDoorGroup.add(slat);
+    }
+    const doorStripe = new THREE.Mesh(new THREE.BoxGeometry(doorW, 0.34, 0.32), HM('#b45309', 0.5, 0.3));
+    doorStripe.position.set(gx, 0.5, gz - GD / 2 + 0.3);
+    garageDoorGroup.add(doorStripe);
+    scene.add(garageDoorGroup);
+    garageDoorCollider = {
+      minX: gx - doorW / 2, maxX: gx + doorW / 2,
+      minZ: gz - GD / 2, maxZ: gz - GD / 2 + 0.6,
+      maxY: 4.6, isBuilding: true,
+    };
+    collidersBox.push(garageDoorCollider);
     hbox(GW + 1.2, 0.55, GD + 1.2, '#92400e', gx, GH + 0.28, gz); // roof
     hsign('كراج سياراتك 🚗', 'وقف سياراتك هنا', '#111827', '#facc15', 9.5, 2.2, gx, GH - 0.4, gz - GD / 2 - 0.45);
     // Parking bay lines (2 bays) + tool cabinet + shelves + tires
@@ -1019,6 +1057,19 @@ export function buildRiyadhCity(
     signals,
     signalStateNSGreen,
     signalPhase: signalPhaseAt,
+    updateGarageDoor: (playerX: number, playerZ: number, dt: number) => {
+      const gx = HOME.garageX, gz = HOME.garageZ;
+      const nearDoor = Math.hypot(playerX - gx, playerZ - (gz - 10)) < 19;
+      const inside = Math.abs(playerX - gx) < 14 && playerZ > gz - 12 && playerZ < gz + 12;
+      const target = nearDoor || inside ? 1 : 0;
+      garageOpenAmount += THREE.MathUtils.clamp(target - garageOpenAmount, -dt * 0.55, dt * 0.55);
+      if (garageDoorGroup) garageDoorGroup.position.y = garageOpenAmount * 4.55;
+      if (garageDoorCollider) {
+        const open = garageOpenAmount > 0.62;
+        garageDoorCollider.minX = open ? 99990 : gx - 6.5;
+        garageDoorCollider.maxX = open ? 99999 : gx + 6.5;
+      }
+    },
     roadMats: [roadMat, highwayMat, asphaltPlainMat],
     setNightFactor: (nightFactor: number, elapsed: number) => {
       for (const item of nightEmissiveMats) {
@@ -2967,5 +3018,226 @@ function populateSaudiHeritage(
     trunks.computeBoundingSphere();
     crowns.computeBoundingSphere();
     scene.add(trunks, crowns);
+  }
+}
+
+/**
+ * «واو» districts filling the empty blocks: extra glass towers with gold
+ * crowns, وادي حنيفة river park, سوق شعبي market stalls, حديقة الملك
+ * عبدالله fountain park, and a بوليفارد ferris wheel. Shared materials,
+ * road-audit on every footprint, colliders on solids.
+ */
+function populateWowDistricts(
+  scene: THREE.Scene,
+  glassMat: THREE.MeshStandardMaterial,
+  najdiMat: THREE.MeshStandardMaterial,
+  grassMat: THREE.MeshStandardMaterial,
+  collidersBox: ColliderBox[],
+  collidersCircle: ColliderCircle[],
+  isSoftwareGl: boolean
+): void {
+  const cache = new Map<string, THREE.MeshStandardMaterial>();
+  const M = (color: string, rough = 0.8, emissive = '', ei = 0) => {
+    const k = `${color}|${rough}|${emissive}|${ei}`;
+    let m = cache.get(k);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color, roughness: rough, ...(emissive ? { emissive, emissiveIntensity: ei } : {}) });
+      cache.set(k, m);
+    }
+    return m;
+  };
+  const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, collide = false) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = !isSoftwareGl && h > 3;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    if (collide) collidersBox.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, maxY: y + h / 2, isBuilding: true });
+    return mesh;
+  };
+  const sign = (title: string, sub: string, bg: string, accent: string, x: number, y: number, z: number, ry = 0) => {
+    const tex = createSignTexture(title, sub, bg, accent);
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(15, 3.4),
+      new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.6, side: THREE.DoubleSide, roughness: 0.4 })
+    );
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    scene.add(mesh);
+  };
+  const tree = (x: number, z: number, s = 1) => {
+    if (isOnRoadSurface(x, z, 1.2)) return;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.26 * s, 0.36 * s, 2.8 * s, 7), M('#6b4632', 0.9));
+    trunk.position.set(x, 1.4 * s, z);
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(2.0 * s, 10, 8), M('#1e7a3c', 0.9));
+    crown.position.set(x, 4.1 * s, z);
+    crown.castShadow = !isSoftwareGl;
+    scene.add(trunk, crown);
+    collidersCircle.push({ x, z, r: 0.55 * s, maxY: 6 * s });
+  };
+  const clearOfRoads = (x: number, z: number, hw: number, hd: number) =>
+    !isOnRoadSurface(x - hw, z - hd, 1) && !isOnRoadSurface(x + hw, z - hd, 1) &&
+    !isOnRoadSurface(x - hw, z + hd, 1) && !isOnRoadSurface(x + hw, z + hd, 1);
+
+  // ---- أبراج: extra tower clusters in the empty mid blocks ----
+  const towerBlocks: Array<[number, number]> = [
+    [250, -85], [250, 85], [-250, -85], [-250, 85],
+    [85, -250], [-85, 250], [430, -430], [-430, 430], [430, 430], [-430, -430],
+  ];
+  let seed = 777;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (const [bx, bz] of towerBlocks) {
+    for (let i = 0; i < 3; i++) {
+      const px = bx + (i - 1) * 34 + (rand() - 0.5) * 8;
+      const pz = bz + (rand() - 0.5) * 36;
+      const w = 18 + rand() * 10;
+      const d = 18 + rand() * 10;
+      const h = 52 + rand() * 58;
+      if (!clearOfRoads(px, pz, w / 2, d / 2)) continue;
+      box(w, h, d, glassMat, px, h / 2, pz, true);
+      box(w * 0.66, 3.2, d * 0.66, M('#c89b3c', 0.3, '#7a5210', 0.5), px, h + 1.6, pz);
+      const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.9, 10, 8),
+        M('#ff4444', 0.4, '#ff2222', 2.2)
+      );
+      beacon.position.set(px, h + 4.1, pz);
+      scene.add(beacon);
+      // Podium + entrance canopy + planters at street level
+      box(w + 7, 4.5, d + 7, najdiMat, px, 2.25, pz, true);
+      box(9, 0.4, 4.5, M('#c89b3c', 0.35, '#7a5210', 0.4), px, 4.9, pz + d / 2 + 4.6);
+    }
+    tree(bx - 44, bz - 30, 1.1); tree(bx + 44, bz + 30, 1.1);
+    tree(bx - 44, bz + 30, 0.95); tree(bx + 44, bz - 30, 0.95);
+  }
+
+  // ---- وادي حنيفة: river park west ----
+  {
+    const cx = -612, cz = -85;
+    const park = new THREE.Mesh(new THREE.BoxGeometry(120, 0.14, 120), grassMat);
+    park.position.set(cx, 0.02, cz);
+    park.receiveShadow = true;
+    scene.add(park);
+    const river = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 0.22, 118),
+      M('#1d7fd1', 0.15, '#0b4f86', 0.5)
+    );
+    river.position.set(cx, 0.16, cz);
+    scene.add(river);
+    for (const sx of [-11, 11]) box(5, 0.3, 118, M('#e7d3a1', 0.95), cx + sx, 0.12, cz);
+    // Arched footbridge over the river
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6;
+      box(4.6, 0.5, 3.4, M('#8a5a33', 0.8), cx - 13 + t * 26, 0.7 + Math.sin(t * Math.PI) * 2.4, cz, i === 0 || i === 6);
+    }
+    for (let i = 0; i < 12; i++) {
+      tree(cx - 34 - (i % 3) * 14, cz - 48 + i * 8.5, 1 + (i % 3) * 0.15);
+      tree(cx + 34 + (i % 3) * 14, cz - 48 + i * 8.5, 1 + ((i + 1) % 3) * 0.15);
+    }
+    sign('وادي حنيفة 🌴', 'نهر · نخيل · تمشية', '#052e22', '#4ade80', cx, 6.5, cz - 58);
+    box(0.5, 6, 0.5, M('#7c4a2d', 0.85), cx - 7, 3, cz - 58, true);
+    box(0.5, 6, 0.5, M('#7c4a2d', 0.85), cx + 7, 3, cz - 58, true);
+  }
+
+  // ---- سوق شعبي: market stalls with colorful awnings ----
+  {
+    const cx = 250, cz = 250;
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(118, 0.14, 118), M('#cbb590', 0.9));
+    plaza.position.set(cx, 0.02, cz);
+    plaza.receiveShadow = true;
+    scene.add(plaza);
+    const awnings = ['#b91c1c', '#0f766e', '#b45309', '#1d4ed8', '#7c2d12', '#065f46'];
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < 5; i++) {
+        const x = cx - 44 + i * 22;
+        const z = cz - 34 + row * 34;
+        box(11, 3.4, 8, najdiMat, x, 1.7, z, true); // stall body
+        const awn = box(12.5, 0.35, 10, M(awnings[(row * 5 + i) % awnings.length], 0.85), x, 4.1, z);
+        awn.rotation.x = 0.16;
+        for (let gIdx = 0; gIdx < 6; gIdx++) {
+          box(1.1, 0.8, 1.1, M(awnings[(gIdx + i) % awnings.length], 0.8), x - 4 + gIdx * 1.6, 3.85, z - 4.6);
+        }
+      }
+    }
+    sign('سوق شعبي 🧺', 'تمور · بخور · هدايا', '#3b2410', '#facc15', cx, 7.5, cz - 56);
+    box(0.5, 7, 0.5, M('#7c4a2d', 0.85), cx - 7.5, 3.5, cz - 56, true);
+    box(0.5, 7, 0.5, M('#7c4a2d', 0.85), cx + 7.5, 3.5, cz - 56, true);
+    tree(cx - 52, cz + 48, 1.15); tree(cx + 52, cz + 48, 1.15);
+  }
+
+  // ---- حديقة الملك عبدالله: fountain park ----
+  {
+    const cx = -85, cz = -85;
+    const park = new THREE.Mesh(new THREE.BoxGeometry(118, 0.14, 118), grassMat);
+    park.position.set(cx, 0.02, cz);
+    park.receiveShadow = true;
+    scene.add(park);
+    box(118, 0.16, 5, M('#d8c3a5', 0.85), cx, 0.13, cz);
+    box(5, 0.16, 118, M('#d8c3a5', 0.85), cx, 0.13, cz);
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(13, 14, 1.6, 24), M('#9aa3ad', 0.6));
+    basin.position.set(cx, 0.8, cz);
+    scene.add(basin);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 0.4, 24), M('#1d7fd1', 0.15, '#0b4f86', 0.6));
+    water.position.set(cx, 1.65, cz);
+    scene.add(water);
+    const jet = new THREE.Mesh(new THREE.ConeGeometry(2.6, 9, 12), M('#bae6fd', 0.2, '#38bdf8', 0.9));
+    jet.position.set(cx, 6, cz);
+    scene.add(jet);
+    collidersCircle.push({ x: cx, z: cz, r: 14, maxY: 3 });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      tree(cx + Math.cos(a) * 42, cz + Math.sin(a) * 42, 1.05);
+      const bench = box(3.4, 0.5, 1.1, M('#8a5a33', 0.85), cx + Math.cos(a) * 20, 0.55, cz + Math.sin(a) * 20, true);
+      bench.rotation.y = -a;
+    }
+    sign('حديقة الملك عبدالله 🌳', 'نافورة · خضرة · عائلات', '#052e22', '#4ade80', cx, 6.5, cz - 56);
+    box(0.5, 6, 0.5, M('#7c4a2d', 0.85), cx - 7, 3, cz - 56, true);
+    box(0.5, 6, 0.5, M('#7c4a2d', 0.85), cx + 7, 3, cz - 56, true);
+  }
+
+  // ---- بوليفارد: ferris wheel + arch ----
+  {
+    const cx = -430, cz = -85;
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(110, 0.14, 110), M('#2b3245', 0.85));
+    plaza.position.set(cx, 0.02, cz);
+    plaza.receiveShadow = true;
+    scene.add(plaza);
+    const wheel = new THREE.Group();
+    wheel.position.set(cx, 26, cz);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(22, 0.55, 8, 40), M('#e8b85c', 0.35, '#7a5210', 0.7));
+    wheel.add(rim);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 22, 6), M('#cbd5e1', 0.5));
+      spoke.position.set(Math.cos(a) * 11, Math.sin(a) * 11, 0);
+      spoke.rotation.z = a - Math.PI / 2;
+      wheel.add(spoke);
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 3.2, 3.2),
+        M(['#ef4444', '#3b82f6', '#22c55e', '#f59e0b'][i % 4], 0.5, '#ffffff', 0.25)
+      );
+      cabin.position.set(Math.cos(a) * 22, Math.sin(a) * 22, 0);
+      wheel.add(cabin);
+    }
+    scene.add(wheel);
+    for (const sx of [-9, 9]) {
+      const leg = box(1.2, 27, 1.2, M('#3a4250', 0.5), cx + sx, 13.5, cz, true);
+      leg.rotation.z = sx > 0 ? 0.32 : -0.32;
+    }
+    sign('بوليفارد وورلد 🎡', 'عجلة · ألعاب · مطاعم', '#1e1b4b', '#a78bfa', cx, 8, cz - 52);
+    box(0.6, 8, 0.6, M('#3a4250', 0.5), cx - 7.5, 4, cz - 52, true);
+    box(0.6, 8, 0.6, M('#3a4250', 0.5), cx + 7.5, 4, cz - 52, true);
+    for (let i = 0; i < 8; i++) tree(cx - 46 + i * 13, cz + 46, 0.95);
+  }
+
+  // ---- Street life: planters + benches along Tahlia sidewalks ----
+  for (let x = -300; x <= 300; x += 30) {
+    if (Math.abs(x) < 26 || Math.abs(Math.abs(x) - 160) < 24) continue;
+    for (const sz of [-17.8, 17.8]) {
+      box(3.6, 0.9, 1.4, M('#7a4a2b', 0.85), x, 0.45, sz, true);
+      const bush = new THREE.Mesh(new THREE.SphereGeometry(1.15, 9, 7), M('#1e7a3c', 0.9));
+      bush.position.set(x, 1.35, sz);
+      bush.scale.set(1.5, 0.75, 0.7);
+      scene.add(bush);
+    }
   }
 }

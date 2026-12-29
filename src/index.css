@@ -146,4 +146,4 @@ input[type='range'].gold-slider::-moz-range-thumb {
   }
 }
 
-canvas { display: block; }
+canvas { display: block; touch-action: none; }

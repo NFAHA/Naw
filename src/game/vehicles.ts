@@ -432,6 +432,25 @@ export function buildVehicleModel(
     const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(W * 1.015, lowerH * 0.85, L * 0.42), secondaryMat);
     doorPanel.position.set(0, lowerY, 0);
     root.add(doorPanel);
+    // «شرطة» door lettering both sides + rear, Saudi patrol green/white
+    const pc = document.createElement('canvas'); pc.width = 512; pc.height = 160;
+    const pg = pc.getContext('2d')!;
+    pg.fillStyle = '#0a4f38'; pg.fillRect(0, 0, 512, 160);
+    pg.fillStyle = '#f8fafc'; pg.fillRect(0, 118, 512, 14);
+    pg.font = 'bold 92px Arial'; pg.textAlign = 'center'; pg.textBaseline = 'middle';
+    pg.fillStyle = '#ffffff'; pg.fillText('شرطة', 256, 62);
+    const ptex = new THREE.CanvasTexture(pc); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = 4;
+    const pmat = new THREE.MeshStandardMaterial({ map: ptex, emissive: '#ffffff', emissiveMap: ptex, emissiveIntensity: 0.35, roughness: 0.4 });
+    for (const sx of [-1, 1]) {
+      const side = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.52, lowerH * 0.72), pmat);
+      side.position.set(sx * (W / 2 + 0.035), lowerY, 0);
+      side.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      root.add(side);
+    }
+    const rear = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.8, lowerH * 0.55), pmat);
+    rear.position.set(0, lowerY + 0.05, -L / 2 - 0.035);
+    rear.rotation.y = Math.PI;
+    root.add(rear);
   }
 
   // Headlights & glowing vertical rounded-rect LED ring tail lights!
