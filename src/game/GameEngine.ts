@@ -2293,29 +2293,43 @@ export class GameEngine {
       targetFov = 68 + Math.min(12, Math.abs(this.activeVehicle.speed) * 0.18);
     } else if (this.cameraMode === 'topdown') {
       const alt = this.activeVehicle ? 34 : 24;
-      _camDesired.set(fx, fy + alt, fz + (this.activeVehicle ? 10 : 6));
+      let desiredY = fy + alt;
+      const ceil = this.interiorCeilingY();
+      if (ceil !== null) desiredY = Math.min(desiredY, ceil);
+      _camDesired.set(fx, desiredY, fz + (this.activeVehicle ? 10 : 6));
       this.camera.position.lerp(_camDesired, Math.min(1, dt * 6));
       _camTarget.set(fx, fy, fz);
       this.camera.lookAt(_camTarget);
     } else if (this.cameraMode === 'cinematic') {
       const ang = this.elapsed * 0.38;
       const dist = this.activeVehicle ? 14 : 9.5;
-      _camDesired.set(fx + Math.sin(ang) * dist, fy + 4.2, fz + Math.cos(ang) * dist);
+      let desiredY = fy + 4.2;
+      const ceil = this.interiorCeilingY();
+      if (ceil !== null) desiredY = Math.min(desiredY, ceil);
+      const safe = this.pullCameraFromBuildings(
+        fx, fy, fz,
+        fx + Math.sin(ang) * dist, desiredY, fz + Math.cos(ang) * dist
+      );
+      _camDesired.set(safe.x, safe.y, safe.z);
       this.camera.position.lerp(_camDesired, Math.min(1, dt * 3.5));
       _camTarget.set(fx, fy, fz);
       this.camera.lookAt(_camTarget);
     } else {
+      // Same camera inside shops as outside: entering an interior must NOT
+      // change the distance/angle. Wall avoidance below only shortens the
+      // boom smoothly when a wall is actually in the way.
       const dist = this.activeVehicle
         ? this.cameraMode === 'far'
           ? 14.5
           : this.camDistance
-        : this.insideBusinessName
-        ? 4.6
         : Math.min(9.5, this.camDistance * 0.72);
       const yaw = this.activeVehicle ? baseYaw + this.camYawOffset : this.walkCamYaw;
       const camX = fx - Math.sin(yaw) * Math.cos(this.camPitch) * dist;
       const camZ = fz - Math.cos(yaw) * Math.cos(this.camPitch) * dist;
-      const camY = Math.max(1.8, fy + Math.sin(this.camPitch) * dist + (this.activeVehicle ? 1.0 : 0.4));
+      let camY = Math.max(1.8, fy + Math.sin(this.camPitch) * dist + (this.activeVehicle ? 1.0 : 0.4));
+      // Inside a shop keep the same camera, just never poke through the ceiling.
+      const ceil = this.interiorCeilingY();
+      if (ceil !== null) camY = Math.min(camY, ceil);
 
       const safe = this.pullCameraFromBuildings(fx, fy, fz, camX, camY, camZ);
       _camDesired.set(safe.x, safe.y, safe.z);
@@ -2334,6 +2348,20 @@ export class GameEngine {
     }
   }
 
+  /** Ceiling height limit while inside a shop/bank interior, else null. */
+  private interiorCeilingY(): number | null {
+    if (!this.insideBusinessName || this.activeVehicle) return null;
+    const door = this.city.doors.find((d) => d.business.name === this.insideBusinessName);
+    return door ? Math.max(2.6, door.business.height - 0.7) : null;
+  }
+
+  /**
+   * Keep the camera boom from passing through building walls: shorten it
+   * only as much as needed, along the same line/angle, so entering a shop
+   * feels like the same camera as outside (no sudden jump or height change).
+   * vehicleOnly footprints are NOT walls (the player walks through the door),
+   * so they must never pull the camera — that was the interior camera jump.
+   */
   private pullCameraFromBuildings(
     ox: number,
     oy: number,
@@ -2342,17 +2370,44 @@ export class GameEngine {
     cy: number,
     cz: number
   ): { x: number; y: number; z: number } {
+    const dx = cx - ox;
+    const dy = cy - oy;
+    const dz = cz - oz;
+    let bestT = 1;
     for (const b of this.city.collidersBox) {
-      if (!b.isBuilding) continue;
-      if (cx > b.minX - 0.8 && cx < b.maxX + 0.8 && cz > b.minZ - 0.8 && cz < b.maxZ + 0.8 && cy < b.maxY) {
-        return {
-          x: THREE.MathUtils.lerp(ox, cx, 0.35),
-          y: Math.max(oy + 2.2, cy * 0.7),
-          z: THREE.MathUtils.lerp(oz, cz, 0.35),
-        };
+      if (!b.isBuilding || b.vehicleOnly) continue;
+      // Segment vs AABB (slab test), box padded slightly, top at maxY.
+      const pad = 0.35;
+      let tMin = 0;
+      let tMax = 1;
+      let hit = true;
+      const axes: Array<[number, number, number, number]> = [
+        [ox, dx, b.minX - pad, b.maxX + pad],
+        [oy, dy, 0, b.maxY],
+        [oz, dz, b.minZ - pad, b.maxZ + pad],
+      ];
+      for (const [o, d, lo, hi] of axes) {
+        if (Math.abs(d) < 1e-6) {
+          if (o < lo || o > hi) { hit = false; break; }
+        } else {
+          let t1 = (lo - o) / d;
+          let t2 = (hi - o) / d;
+          if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+          tMin = Math.max(tMin, t1);
+          tMax = Math.min(tMax, t2);
+          if (tMin > tMax) { hit = false; break; }
+        }
       }
+      // Only react when the wall is between the player and the desired
+      // camera (tMin > 0). If the player is already inside the box, the
+      // segment start is inside it and this wall must not yank the camera.
+      if (hit && tMin > 0.02 && tMin < bestT) bestT = tMin;
     }
-    return { x: cx, y: cy, z: cz };
+    if (bestT >= 1) return { x: cx, y: cy, z: cz };
+    // Stop a little before the wall, but never closer than ~1.2m to player.
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const t = Math.max(Math.min(1, 1.2 / len), bestT - 0.45 / len);
+    return { x: ox + dx * t, y: oy + dy * t, z: oz + dz * t };
   }
 
   private pushSnapshot(): void {

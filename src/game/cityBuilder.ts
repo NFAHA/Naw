@@ -1460,13 +1460,13 @@ function buildBusiness(
     // Conservative colliders aligned with world axes for clean sliding
     const isFlippedZ = Math.abs(Math.sin(biz.rotation)) < 0.5;
     if (isFlippedZ) {
-      collidersBox.push({ minX: backPt.x - W * 0.5, maxX: backPt.x + W * 0.5, minZ: backPt.z - 0.6, maxZ: backPt.z + 0.6, maxY: H });
-      collidersBox.push({ minX: side1Pt.x - 0.6, maxX: side1Pt.x + 0.6, minZ: side1Pt.z - D * 0.5, maxZ: side1Pt.z + D * 0.5, maxY: H });
-      collidersBox.push({ minX: side2Pt.x - 0.6, maxX: side2Pt.x + 0.6, minZ: side2Pt.z - D * 0.5, maxZ: side2Pt.z + D * 0.5, maxY: H });
+      collidersBox.push({ minX: backPt.x - W * 0.5, maxX: backPt.x + W * 0.5, minZ: backPt.z - 0.6, maxZ: backPt.z + 0.6, maxY: H, isBuilding: true });
+      collidersBox.push({ minX: side1Pt.x - 0.6, maxX: side1Pt.x + 0.6, minZ: side1Pt.z - D * 0.5, maxZ: side1Pt.z + D * 0.5, maxY: H, isBuilding: true });
+      collidersBox.push({ minX: side2Pt.x - 0.6, maxX: side2Pt.x + 0.6, minZ: side2Pt.z - D * 0.5, maxZ: side2Pt.z + D * 0.5, maxY: H, isBuilding: true });
     } else {
-      collidersBox.push({ minX: backPt.x - 0.6, maxX: backPt.x + 0.6, minZ: backPt.z - W * 0.5, maxZ: backPt.z + W * 0.5, maxY: H });
-      collidersBox.push({ minX: side1Pt.x - D * 0.5, maxX: side1Pt.x + D * 0.5, minZ: side1Pt.z - 0.6, maxZ: side1Pt.z + 0.6, maxY: H });
-      collidersBox.push({ minX: side2Pt.x - D * 0.5, maxX: side2Pt.x + D * 0.5, minZ: side2Pt.z - 0.6, maxZ: side2Pt.z + 0.6, maxY: H });
+      collidersBox.push({ minX: backPt.x - 0.6, maxX: backPt.x + 0.6, minZ: backPt.z - W * 0.5, maxZ: backPt.z + W * 0.5, maxY: H, isBuilding: true });
+      collidersBox.push({ minX: side1Pt.x - D * 0.5, maxX: side1Pt.x + D * 0.5, minZ: side1Pt.z - 0.6, maxZ: side1Pt.z + 0.6, maxY: H, isBuilding: true });
+      collidersBox.push({ minX: side2Pt.x - D * 0.5, maxX: side2Pt.x + D * 0.5, minZ: side2Pt.z - 0.6, maxZ: side2Pt.z + 0.6, maxY: H, isBuilding: true });
     }
     // FRONT wall colliders (were missing — cars/people walked through the
     // front wall anywhere). Two segments leave only the doorway open.
