@@ -91,6 +91,8 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [snap, setSnap] = useState<HudSnapshot | null>(null);
+  const [showOnline, setShowOnline] = useState(false);
+  const [nameInput, setNameInput] = useState('');
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -548,6 +550,77 @@ export default function App() {
             />
           )}
         </>
+      )}
+
+
+      {/* ==================== ONLINE MULTIPLAYER CHIP + PANEL ==================== */}
+      {snap && (snap.screen === 'playing' || snap.screen === 'menu') && (
+        <div className="pointer-events-auto fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2">
+          <button
+            onClick={() => {
+              setNameInput(snap.playerName);
+              setShowOnline((v) => !v);
+            }}
+            className="flex items-center gap-2 bg-[#0a101d]/90 border border-emerald-400/50 rounded-full px-3.5 py-1.5 shadow-xl cursor-pointer active:scale-95 transition"
+            aria-label="أونلاين"
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                snap.onlineStatus === 'online'
+                  ? 'bg-emerald-400'
+                  : snap.onlineStatus === 'connecting'
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-red-500'
+              }`}
+            />
+            <span className="font-display font-bold text-xs sm:text-sm text-white">
+              {snap.onlineStatus === 'online'
+                ? `أونلاين: ${snap.onlineCount}`
+                : snap.onlineStatus === 'connecting'
+                ? 'يتصل بالأونلاين…'
+                : 'الأونلاين مقطوع'}
+            </span>
+          </button>
+
+          {showOnline && (
+            <div className="w-[260px] bg-[#070f1e]/96 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl text-center">
+              <div className="font-display font-bold text-white text-base mb-1">سيرفر الأخويا 🟢</div>
+              <div className="text-[11px] text-slate-300 mb-3">
+                ارسل رابط اللعبة لأخوياك ويدخلون معك بنفس المدينة، بدون حساب.
+              </div>
+              <div className="text-right text-xs font-bold text-[#facc15] mb-1">اسمك باللعبة</div>
+              <div className="flex gap-2 mb-3">
+                <input
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  maxLength={16}
+                  placeholder="اكتب اسمك"
+                  className="flex-1 min-w-0 bg-[#0e1b33] border border-white/20 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-[#facc15]"
+                />
+                <button
+                  onClick={() => engine?.setPlayerName(nameInput)}
+                  className="px-3 py-2 rounded-xl bg-[#facc15] text-[#070f1e] font-display font-bold text-sm cursor-pointer active:scale-95"
+                >
+                  حفظ
+                </button>
+              </div>
+              <div className="text-right text-xs font-bold text-[#facc15] mb-1">
+                داخلين الحين ({snap.onlineCount})
+              </div>
+              <ul className="text-right text-sm text-white space-y-1 max-h-36 overflow-y-auto">
+                <li>🟢 {snap.playerName} (أنت)</li>
+                {snap.onlineNames.map((n, i) => (
+                  <li key={`${n}-${i}`}>🟢 {n}</li>
+                ))}
+              </ul>
+              {snap.onlineNames.length === 0 && (
+                <div className="text-[11px] text-slate-400 mt-2">
+                  ما فيه أحد غيرك الحين. ارسل الرابط لأخوياك.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {/* ==================== PAUSE MENU ==================== */}

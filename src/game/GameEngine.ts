@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { AudioEngine } from './audio';
 import { buildRiyadhCity, CityBuildResult } from './cityBuilder';
 import { MISSIONS } from './missions';
+import { MultiplayerClient, OnlineStatus, PlayerStateMsg } from './multiplayer';
 import { buildPlayerCharacter, PlayerCharacter } from './player';
 import { createSkySystem, SkySystem } from './sky';
 import { loadSave, persistSave } from './storage';
@@ -106,6 +107,22 @@ export class GameEngine {
   private hitCount = 0;
   private lastSwingAt = -10;
   private policeVehicle: LiveVehicle | null = null;
+  private swingSeq = 0;
+
+  // Online multiplayer (free public broker, see multiplayer.ts)
+  private mp: MultiplayerClient | null = null;
+  private onlineStatus: OnlineStatus = 'offline';
+  private remotePlayers = new Map<string, {
+    char: PlayerCharacter;
+    nameSprite: THREE.Sprite;
+    nameTex: THREE.CanvasTexture;
+    car: VehicleVisual | null;
+    carKey: string;
+    state: PlayerStateMsg;
+    lastSeen: number;
+    speedEst: number;
+  }>();
+  private mpPublishAccum = 0;
   private storeRobbedCooldown = 0;
   private bankWithdrawn = false;
   private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
@@ -170,6 +187,7 @@ export class GameEngine {
     this.handleContextRestoredBound = () => this.renderer.resetState();
 
     this.initScene();
+    this.initMultiplayer();
     this.bindEvents();
     this.lastTime = performance.now();
     this.pushSnapshot();
@@ -322,6 +340,7 @@ export class GameEngine {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     this.audio.unlock();
     const code = e.code;
     this.keys[code] = true;
@@ -366,6 +385,198 @@ export class GameEngine {
 
   private handleKeyUp(e: KeyboardEvent): void {
     this.keys[e.code] = false;
+  }
+
+  // ---------- Online multiplayer ----------
+  private initMultiplayer(): void {
+    this.mp = new MultiplayerClient({
+      onStatus: (status) => {
+        this.onlineStatus = status;
+        if (status === 'online') this.publishOnlineState();
+        this.pushSnapshot();
+      },
+      onPeerState: (state) => this.upsertRemotePlayer(state),
+      onPeerLeave: (id) => this.removeRemotePlayer(id),
+      onHit: (hit) => {
+        this.showToast(
+          hit.weapon === 'cane' ? 'انضربت بالخيزرانة! 🎋' : 'انضربت بالشبشب! 🩴',
+          `${hit.fromName} ضربك`,
+          'info'
+        );
+        this.pushSnapshot();
+      },
+    });
+    this.mp.connect();
+  }
+
+  public setPlayerName(name: string): void {
+    this.mp?.setName(name);
+    this.publishOnlineState();
+    this.pushSnapshot();
+  }
+
+  private publishOnlineState(): void {
+    if (!this.mp || this.screen !== 'playing') return;
+    this.mp.publishState({
+      x: Math.round(this.playerX * 100) / 100,
+      y: Math.round(this.playerY * 100) / 100,
+      z: Math.round(this.playerZ * 100) / 100,
+      yaw: Math.round(this.playerYaw * 1000) / 1000,
+      driving: !!this.activeVehicle,
+      vehicleId: this.activeVehicle ? this.activeVehicle.spec.id : '',
+      vehicleColor: this.activeVehicle ? this.activeVehicle.paintHex : '#facc15',
+      weapon: this.weapon,
+      swingSeq: this.swingSeq,
+      outfitId: this.save.characterStyle.outfitId,
+      hatId: this.save.characterStyle.hatId,
+    });
+  }
+
+  private makeNameSprite(name: string): { sprite: THREE.Sprite; tex: THREE.CanvasTexture } {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 80;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgba(7,15,30,0.78)';
+    const r = 34;
+    ctx.beginPath();
+    ctx.roundRect(6, 10, 308, 60, r);
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 36px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, 160, 42, 290);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })
+    );
+    sprite.scale.set(3.4, 0.85, 1);
+    sprite.position.y = 2.55;
+    return { sprite, tex };
+  }
+
+  private upsertRemotePlayer(state: PlayerStateMsg): void {
+    let rp = this.remotePlayers.get(state.id);
+    if (!rp) {
+      const char = buildPlayerCharacter(this.textures.contactShadow, this.textures.crownBack);
+      char.root.position.set(state.x, state.y, state.z);
+      char.root.rotation.y = state.yaw;
+      const { sprite, tex } = this.makeNameSprite(state.name);
+      char.root.add(sprite);
+      this.scene.add(char.root);
+      rp = {
+        char,
+        nameSprite: sprite,
+        nameTex: tex,
+        car: null,
+        carKey: '',
+        state,
+        lastSeen: this.elapsed,
+        speedEst: 0,
+      };
+      this.remotePlayers.set(state.id, rp);
+      this.showToast('دخل لاعب أونلاين 🟢', state.name, 'success');
+    }
+    if (state.swingSeq !== rp.state.swingSeq && rp.lastSeen !== this.elapsed) {
+      rp.char.swingWeapon();
+    }
+    if (state.name !== rp.state.name) {
+      const { sprite, tex } = this.makeNameSprite(state.name);
+      rp.char.root.remove(rp.nameSprite);
+      rp.nameTex.dispose();
+      rp.nameSprite = sprite;
+      rp.nameTex = tex;
+      rp.char.root.add(sprite);
+    }
+    rp.state = state;
+    rp.lastSeen = this.elapsed;
+    rp.char.applyStyle({
+      ...this.save.characterStyle,
+      outfitId: state.outfitId,
+      hatId: state.hatId,
+    });
+    rp.char.setWeapon(state.weapon);
+  }
+
+  private removeRemotePlayer(id: string): void {
+    const rp = this.remotePlayers.get(id);
+    if (!rp) return;
+    this.scene.remove(rp.char.root);
+    if (rp.car) this.scene.remove(rp.car.root);
+    rp.nameTex.dispose();
+    this.remotePlayers.delete(id);
+  }
+
+  private updateRemotePlayers(dt: number): void {
+    for (const [id, rp] of this.remotePlayers) {
+      if (this.elapsed - rp.lastSeen > 6) {
+        this.removeRemotePlayer(id);
+        continue;
+      }
+      const st = rp.state;
+      const root = rp.char.root;
+      const prevX = root.position.x;
+      const prevZ = root.position.z;
+      const k = 1 - Math.exp(-10 * dt);
+      root.position.x += (st.x - root.position.x) * k;
+      root.position.y += (st.y - root.position.y) * k;
+      root.position.z += (st.z - root.position.z) * k;
+      let dyaw = st.yaw - root.rotation.y;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      root.rotation.y += dyaw * k;
+      const instSpeed = dt > 0 ? Math.hypot(root.position.x - prevX, root.position.z - prevZ) / dt : 0;
+      rp.speedEst += (instSpeed - rp.speedEst) * Math.min(1, dt * 6);
+
+      if (st.driving && st.vehicleId) {
+        const key = `${st.vehicleId}:${st.vehicleColor}`;
+        if (rp.carKey !== key) {
+          if (rp.car) this.scene.remove(rp.car.root);
+          try {
+            rp.car = buildVehicleModel(
+              getVehicleSpec(st.vehicleId),
+              st.vehicleColor,
+              this.textures.contactShadow,
+              true,
+              this.textures.riyadhPlate
+            );
+            this.scene.add(rp.car.root);
+          } catch {
+            rp.car = null;
+          }
+          rp.carKey = key;
+        }
+        if (rp.car) {
+          rp.car.root.position.set(root.position.x, 0, root.position.z);
+          rp.car.root.rotation.y = root.rotation.y;
+          rp.car.setLights(this.nightFactor > 0.35, false, this.nightFactor);
+        }
+        rp.char.root.visible = true;
+        rp.nameSprite.position.y = 3.1;
+        // hide the standing body while driving, keep the name tag visible
+        rp.char.updateAnimation(dt, 0, false, true, true);
+      } else {
+        if (rp.car) {
+          this.scene.remove(rp.car.root);
+          rp.car = null;
+          rp.carKey = '';
+        }
+        rp.nameSprite.position.y = 2.55;
+        rp.char.updateAnimation(dt, rp.speedEst, rp.speedEst > 6, true, false);
+      }
+    }
+
+    // publish own state ~8x/sec while playing
+    this.mpPublishAccum += dt;
+    if (this.mpPublishAccum >= 0.125) {
+      this.mpPublishAccum = 0;
+      this.publishOnlineState();
+    }
   }
 
   // Called by React camera-look touch/mouse surface
@@ -782,8 +993,27 @@ export class GameEngine {
     if (this.screen !== 'playing' || this.activeVehicle) return;
     if (this.elapsed - this.lastSwingAt < 0.42) return;
     this.lastSwingAt = this.elapsed;
+    this.swingSeq++;
     this.audio.unlock();
     this.player.swingWeapon();
+    this.publishOnlineState();
+    // hit nearby online players
+    for (const [id, rp] of this.remotePlayers) {
+      if (rp.state.driving) continue;
+      const dx = rp.state.x - this.playerX;
+      const dz = rp.state.z - this.playerZ;
+      const dist = Math.hypot(dx, dz);
+      const range = this.weapon === 'cane' ? 3.4 : 2.8;
+      const facing = dist > 0.01 ? (dx * Math.sin(this.playerYaw) + dz * Math.cos(this.playerYaw)) / dist : 1;
+      if (dist <= range && facing > 0.35) {
+        this.mp?.publishHit(id, this.weapon);
+        this.showToast(
+          this.weapon === 'cane' ? 'ضربة خيزرانة! 🎋' : 'ضربة شبشب! 🩴',
+          `ضربت ${rp.state.name}`,
+          'success'
+        );
+      }
+    }
     const dirX = Math.sin(this.playerYaw);
     const dirZ = Math.cos(this.playerYaw);
     const range = this.weapon === 'cane' ? 3.1 : 2.5;
@@ -963,6 +1193,8 @@ export class GameEngine {
 
       // Animate traffic & pedestrians
       this.cityLife.update(dt, focusX, focusZ, this.city.signalStateNSGreen(this.elapsed), this.nightFactor);
+
+      this.updateRemotePlayers(dt);
 
       // Animate doors
       for (const d of this.city.doors) {
@@ -1530,6 +1762,10 @@ export class GameEngine {
       districtName: getDistrictName(this.playerX, this.playerZ),
       toast: this.currentToast ? { ...this.currentToast } : null,
       missionCompleteCard: this.missionCompleteCard ? { ...this.missionCompleteCard } : null,
+      onlineStatus: this.onlineStatus,
+      onlineCount: this.remotePlayers.size + (this.onlineStatus === 'online' ? 1 : 0),
+      onlineNames: [...this.remotePlayers.values()].map((rp) => rp.state.name),
+      playerName: this.mp ? this.mp.name : '',
     });
   }
 
@@ -1539,6 +1775,8 @@ export class GameEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.mp?.dispose();
+    for (const id of [...this.remotePlayers.keys()]) this.removeRemotePlayer(id);
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResizeBound);

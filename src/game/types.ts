@@ -277,6 +277,10 @@ export interface HudSnapshot {
   districtName: string;
   toast: NotificationToast | null;
   missionCompleteCard: { title: string; reward: number; xp: number } | null;
+  onlineStatus: 'connecting' | 'online' | 'offline';
+  onlineCount: number;
+  onlineNames: string[];
+  playerName: string;
 }
 
 export interface TouchInputState {
