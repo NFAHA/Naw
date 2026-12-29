@@ -642,6 +642,31 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                 ✖ إلغاء الوجهة ({snap.waypoint.name})
               </button>
             )}
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">بيتك وحي البحيرة 🏡</div>
+            {[
+              { id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت للبيع 🏠', sub: snap.ownedHouse ? 'نام واصحى · كراج سياراتك' : `${HOME.price.toLocaleString()} عملة · كراج ملتصق`, x: HOME.doorX, z: HOME.doorZ },
+              { id: 'lake', name: 'بحيرة الحي 🌊', sub: 'أشجار وجيران وتمشية', x: LAKE.x, z: 392 },
+            ].map((d) => (
+              <div key={d.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-emerald-400/25">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">{d.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{d.sub}</div>
+                </div>
+                <button
+                  onClick={() => { onSetWaypoint({ id: d.id, name: d.name, x: d.x, z: d.z, kind: 'custom' }); onClose(); }}
+                  title="ودّني هناك بالسهم"
+                  className="px-2.5 py-2 rounded-lg bg-emerald-400 text-[#070f1e] font-display font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  🧭 ودّني
+                </button>
+                <button
+                  onClick={() => onFastTravel(d.x, d.z, d.name)}
+                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
+                >
+                  روح
+                </button>
+              </div>
+            ))}
             <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-1">المعالم</div>
             {LANDMARKS.map((lm) => (
               <div key={lm.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
@@ -687,31 +712,6 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                 </button>
                 <button
                   onClick={() => { const dp = entrancePoint({ x: b.x, z: b.z }); onFastTravel(dp.x, dp.z, b.name); }}
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
-                >
-                  روح
-                </button>
-              </div>
-            ))}
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">بيتك وحي البحيرة 🏡</div>
-            {[
-              { id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت للبيع 🏠', sub: snap.ownedHouse ? 'نام واصحى · كراج سياراتك' : `${HOME.price.toLocaleString()} عملة · كراج ملتصق`, x: HOME.doorX, z: HOME.doorZ },
-              { id: 'lake', name: 'بحيرة الحي 🌊', sub: 'أشجار وجيران وتمشية', x: LAKE.x, z: 392 },
-            ].map((d) => (
-              <div key={d.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-emerald-400/25">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">{d.name}</div>
-                  <div className="text-[10px] text-slate-400 truncate">{d.sub}</div>
-                </div>
-                <button
-                  onClick={() => { onSetWaypoint({ id: d.id, name: d.name, x: d.x, z: d.z, kind: 'custom' }); onClose(); }}
-                  title="حدد الوجهة"
-                  className="p-1.5 rounded bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400 hover:text-[#070f1e] cursor-pointer shrink-0"
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => onFastTravel(d.x, d.z, d.name)}
                   className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
                 >
                   روح

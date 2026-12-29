@@ -74,9 +74,20 @@ export function MiniMap({ snap, onClick }: MiniMapProps) {
       ctx.ellipse(lp.x, lp.y, LAKE.rx * scale, LAKE.rz * scale * tiltY, 0, 0, Math.PI * 2);
       ctx.fill();
       const hp = project(HOME.x, HOME.z);
-      ctx.font = '13px sans-serif';
+      // Always visible: clamp to the minimap edge when the house is far,
+      // so 🏡 points the way to حي البحيرة from anywhere in the city
+      const hx = Math.max(14, Math.min(size - 14, hp.x));
+      const hy = Math.max(16, Math.min(size - 12, hp.y));
+      ctx.beginPath();
+      ctx.arc(hx, hy, 10, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(5,46,34,0.92)';
+      ctx.fill();
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.font = '12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('🏡', hp.x, hp.y + 4);
+      ctx.fillText('🏡', hx, hy + 4);
     }
 
     // Parking lots (مواقف) with gold P marker

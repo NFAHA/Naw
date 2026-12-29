@@ -1693,8 +1693,9 @@ export class GameEngine {
   /** «ريسباون»: unstick the player (and car) onto the nearest safe road. */
   public respawnPlayer(): void {
     this.audio.unlock();
-    const spot = this.nearestRoadPoint(this.playerX, this.playerZ);
-    const res = this.resolveCollisions(spot.x, spot.z, 1.2);
+    // الريسباون عند البيت دايمًا: بيت حي البحيرة (اشتريته أو لسا)
+    const spot = { x: HOME.doorX, z: 403, yaw: 0 }; // حي البحيرة street, facing the house
+    const res = this.resolveCollisions(spot.x, spot.z, 1.2, !!this.activeVehicle);
     this.knockVx = 0;
     this.knockVz = 0;
     this.stuckTimer = 0;
@@ -1726,7 +1727,7 @@ export class GameEngine {
     this.insideBusinessName = null;
     this.setScreen('playing');
     this.audio.playButtonClick();
-    this.showToast('ريسباون ✅', 'رجعت للطريق، كمّل لعب', 'success');
+    this.showToast('ريسباون عند البيت 🏡', this.save.ownedHouse ? 'رجعت لبيتك في حي البحيرة' : 'هذا بيت حي البحيرة — اشتريه بـ15,000', 'success');
     this.pushSnapshot();
   }
 
@@ -2451,13 +2452,13 @@ export class GameEngine {
         if (this.playerHp <= 0) {
           this.playerHp = 100;
           this.clearWanted('respawn');
-          this.playerX = PLAYER_SPAWN.x;
-          this.playerZ = PLAYER_SPAWN.z;
+          this.playerX = HOME.doorX;
+          this.playerZ = 430;
           this.playerY = 0;
-          this.playerYaw = PLAYER_SPAWN.yaw;
-          this.walkCamYaw = PLAYER_SPAWN.yaw;
+          this.playerYaw = 0;
+          this.walkCamYaw = 0;
           this.player.root.position.set(this.playerX, 0, this.playerZ);
-          this.showToast('طيّحوك البوتات! 😵', 'رجعت لنقطة البداية، صحتك كاملة', 'gold');
+          this.showToast('طيّحوك البوتات! 😵', 'صحيت عند بيتك في حي البحيرة 🏡، صحتك كاملة', 'gold');
         } else {
           this.showToast(
             ev.weapon === 'cane' ? 'البوت ضربك بالخيزرانة! 🎋' : 'البوت ضربك بالشبشب! 🩴',

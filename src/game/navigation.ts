@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { BUSINESSES, LANDMARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from './worldData';
 
+// حي البحيرة street is drawn by cityBuilder (not in ROADS), but navigation
+// must route down it to the house door, so add it as a virtual road here.
+const NAV_ROADS = [
+  ...ROADS,
+  { id: 'lake_st', x: 591, z: 403, width: 14, length: 146, axis: 'x' as const, lanes: 1 },
+];
+
 // Forza-style ground navigation: a glowing chevron ribbon painted on the
 // road surface from the player to the destination, following the actual
 // road grid (Dijkstra over road intersections), in the correct right-hand
@@ -52,7 +59,7 @@ export function entrancePoint(target: Pt): Pt {
 export function nearestRoadEdgePoint(p: Pt): Pt {
   let best: Pt = p;
   let bestD = Infinity;
-  for (const r of ROADS) {
+  for (const r of NAV_ROADS) {
     const hw = (r.axis === 'z' ? r.width : r.length) / 2;
     const hd = (r.axis === 'z' ? r.length : r.width) / 2;
     const q = {
@@ -68,7 +75,7 @@ export function nearestRoadEdgePoint(p: Pt): Pt {
 // Candidate snap points: projection of p onto every road centreline.
 function snapCandidates(p: Pt): Pt[] {
   const out: Pt[] = [];
-  for (const r of ROADS) {
+  for (const r of NAV_ROADS) {
     const half = r.length / 2;
     const q: Pt =
       r.axis === 'z'
@@ -86,8 +93,8 @@ function roadRoute(
   heading?: { x: number; z: number }
 ): { pts: Pt[]; cost: number } {
   const nodes: Pt[] = [from, to];
-  const ns = ROADS.filter((r) => r.axis === 'z');
-  const ew = ROADS.filter((r) => r.axis === 'x');
+  const ns = NAV_ROADS.filter((r) => r.axis === 'z');
+  const ew = NAV_ROADS.filter((r) => r.axis === 'x');
   for (const a of ns) {
     for (const b of ew) {
       if (Math.abs(b.z - a.z) <= a.length / 2 && Math.abs(a.x - b.x) <= b.length / 2) {
@@ -122,7 +129,7 @@ function roadRoute(
     adj[j].push({ to: i, w: wJI });
   };
   // Connect consecutive nodes lying on each road.
-  for (const r of ROADS) {
+  for (const r of NAV_ROADS) {
     const on: number[] = [];
     for (let i = 0; i < n; i++) {
       const p = nodes[i];
