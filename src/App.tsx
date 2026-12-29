@@ -1,0 +1,680 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Banknote,
+  Camera,
+  CarFront,
+  ClipboardList,
+  Coins,
+  Crosshair,
+  Crown,
+  MapPin,
+  Moon,
+  Pause,
+  Play,
+  Plus,
+  Radio,
+  Settings,
+  ShieldAlert,
+  Shirt,
+  ShoppingCart,
+  Star,
+  Sun,
+  Sunset,
+  X,
+} from 'lucide-react';
+import { MiniMap } from './components/MiniMap';
+import {
+  CityMapModal,
+  GarageModal,
+  MissionsModal,
+  SettingsModal,
+  ShopModal,
+  StyleModal,
+} from './components/Modals';
+import { RadioPanel } from './components/RadioPanel';
+import { TouchControls } from './components/TouchControls';
+import { RADIO_STATIONS } from './game/audio';
+import { GameEngine } from './game/GameEngine';
+import { HudSnapshot, TimeMode } from './game/types';
+
+function ApexLogo() {
+  return (
+    <div className="hud-logo flex items-center gap-2 select-none">
+      {/* Gleaming Gold Crown Crest */}
+      <svg width="38" height="32" viewBox="0 0 40 34" className="shrink-0 drop-shadow-[0_3px_8px_rgba(0,0,0,0.85)]">
+        <defs>
+          <linearGradient id="apexCrownGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#fef08a" />
+            <stop offset="55%" stopColor="#facc15" />
+            <stop offset="100%" stopColor="#b45309" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M5 25 L3 10 L13 17 L20 4 L27 17 L37 10 L35 25 Z"
+          fill="url(#apexCrownGrad)"
+          stroke="#78350f"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        <rect x="6" y="26.5" width="28" height="4.5" rx="2" fill="url(#apexCrownGrad)" stroke="#78350f" strokeWidth="1.5" />
+        <circle cx="3" cy="9" r="2.2" fill="#fef08a" />
+        <circle cx="20" cy="3.5" r="2.5" fill="#fef08a" />
+        <circle cx="37" cy="9" r="2.2" fill="#fef08a" />
+      </svg>
+      <div className="leading-[0.86]">
+        <div
+          className="font-display font-bold text-lg sm:text-2xl tracking-tight text-white"
+          style={{ textShadow: '0 2px 0 #091224, 0 4px 12px rgba(0,0,0,0.9)' }}
+        >
+          APEX DROP
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span
+            className="font-display font-bold text-xl sm:text-[26px] tracking-tight text-[#facc15]"
+            style={{ textShadow: '0 2px 0 #451a03, 0 4px 12px rgba(0,0,0,0.9)' }}
+          >
+            RIYADH
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const [snap, setSnap] = useState<HudSnapshot | null>(null);
+
+  useEffect(() => {
+    if (!mountRef.current) return;
+    const engine = new GameEngine(mountRef.current, (nextSnap) => {
+      setSnap(nextSnap);
+    });
+    engineRef.current = engine;
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const engine = engineRef.current;
+  const save = engine?.getSaveData();
+
+  const cycleTimeQuick = () => {
+    if (!engine || !snap) return;
+    const order: TimeMode[] = ['night', 'sunset', 'day', 'auto'];
+    const next = order[(order.indexOf(snap.timeMode) + 1) % order.length];
+    engine.setTimeMode(next);
+  };
+
+  const activeStation = snap ? RADIO_STATIONS[snap.radio.stationIndex] : RADIO_STATIONS[0];
+  const xpPct = snap ? Math.min(100, Math.round((snap.xp / Math.max(1, snap.xpNextLevel)) * 100)) : 40;
+
+  const onLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    engine?.onLookStart(e.clientX, e.clientY);
+  };
+  const onLookMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    engine?.onLookMove(e.clientX, e.clientY);
+  };
+  const onLookUp = () => {
+    engine?.onLookEnd();
+  };
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#060b14]">
+      {/* Isolated WebGL Canvas Container */}
+      <div
+        ref={mountRef}
+        onPointerDown={onLookDown}
+        onPointerMove={onLookMove}
+        onPointerUp={onLookUp}
+        onPointerCancel={onLookUp}
+        onPointerLeave={onLookUp}
+        className="w-full h-full touch-control"
+      />
+
+      {/* ==================== MAIN MENU (Floating Cleanly Over Live Boulevard Shot!) ==================== */}
+      {snap?.screen === 'menu' && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-5 sm:p-8 bg-gradient-to-t from-[#050a18]/70 via-transparent to-[#050a18]/35">
+          <div className="flex items-start justify-between">
+            <ApexLogo />
+            <div className="flex items-center gap-2 bg-[#0b1222]/88 border border-white/25 rounded-full px-3.5 py-1.5 font-mono-tech text-sm font-bold text-white shadow-xl">
+              <Banknote className="w-4 h-4 text-emerald-400" />
+              ${snap.coins.toLocaleString()}
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex flex-col items-center sm:items-start gap-3 mb-4">
+            <button
+              onClick={() => engine?.setScreen('playing')}
+              className="w-full max-w-[270px] py-3.5 px-6 rounded-2xl bg-[#facc15] hover:bg-[#fde047] active:scale-[0.98] text-[#0b1222] font-display font-bold text-xl tracking-widest flex items-center justify-center gap-2.5 shadow-[0_12px_32px_rgba(250,204,21,0.45)] cursor-pointer transition"
+            >
+              <Play className="w-5 h-5 fill-current" />
+              PLAY
+            </button>
+
+            <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
+              {[
+                { label: 'Garage', icon: CarFront, screen: 'garage' as const },
+                { label: 'Style', icon: Shirt, screen: 'style' as const },
+                { label: 'Missions', icon: ClipboardList, screen: 'missions' as const },
+                { label: 'Shop', icon: ShoppingCart, screen: 'shop' as const },
+                { label: 'Map', icon: MapPin, screen: 'map' as const },
+                { label: 'Settings', icon: Settings, screen: 'settings' as const },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  onClick={() => engine?.setScreen(item.screen)}
+                  className="px-3.5 py-2 rounded-xl bg-[#091224]/88 hover:bg-[#142342] border border-white/20 text-white font-display font-semibold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
+                >
+                  <item.icon className="w-3.5 h-3.5 text-[#facc15]" />
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== ACTIVE GAMEPLAY HUD (Matching Reference + Landscape iPhone Support!) ==================== */}
+      {snap?.screen === 'playing' && (
+        <>
+          {/* TOP-LEFT STACK: Logo + Cash + Level Bar + Vertical Quick Action Menu */}
+          <div className="pointer-events-none fixed top-0 left-0 z-20 p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-start gap-1.5 sm:gap-2">
+            <ApexLogo />
+
+            {/* Cash Pill */}
+            <div className="pointer-events-auto flex items-center gap-1.5 bg-[#0a101d]/88 border border-[#facc15]/40 rounded-full pl-2 pr-1 py-0.5 sm:py-1 shadow-[0_6px_18px_rgba(0,0,0,0.55)]">
+              <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-emerald-500/20 flex items-center justify-center">
+                <Banknote className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
+              </span>
+              <span className="font-display font-bold text-xs sm:text-base text-[#fde047] tracking-wide font-mono-tech">
+                ${snap.coins.toLocaleString()}
+              </span>
+              <button
+                onClick={() => engine?.setScreen('missions')}
+                aria-label="Earn Cash"
+                className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#facc15] hover:bg-[#fde047] text-[#0a101d] flex items-center justify-center cursor-pointer font-bold"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+              </button>
+            </div>
+
+            {/* Level + Gold XP Progress Bar */}
+            <div className="hud-level flex items-center gap-2 bg-[#0a101d]/86 border border-white/20 rounded-xl px-2 py-1 shadow-lg">
+              <Star className="w-4 h-4 sm:w-5 sm:h-5 fill-[#facc15] text-[#f59e0b] shrink-0" />
+              <div className="w-20 sm:w-28">
+                <div className="text-[10px] sm:text-[11px] font-display font-bold text-white leading-none">
+                  Level: {snap.level}
+                </div>
+                <div className="h-1.5 sm:h-2 bg-slate-800 rounded-full overflow-hidden mt-1 border border-white/10">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#f59e0b] to-[#fde047] transition-all duration-300"
+                    style={{ width: `${xpPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Vertical Left Quick-Action Menu Stack (Garage, Style, Missions, Shop, Map, Settings) */}
+            <div className="hud-menu-stack pointer-events-auto flex flex-col gap-1 sm:gap-1.5 mt-0.5">
+              {[
+                { label: 'Garage', icon: CarFront, iconCol: 'text-[#facc15]', onClick: () => engine?.setScreen('garage') },
+                { label: 'Style', icon: Shirt, iconCol: 'text-sky-300', onClick: () => engine?.setScreen('style') },
+                { label: 'Missions', icon: ClipboardList, iconCol: 'text-slate-100', onClick: () => engine?.setScreen('missions') },
+                { label: 'Shop', icon: ShoppingCart, iconCol: 'text-[#facc15]', onClick: () => engine?.setScreen('shop') },
+                { label: 'Map', icon: MapPin, iconCol: 'text-rose-400', onClick: () => engine?.setScreen('map') },
+                { label: 'Settings', icon: Settings, iconCol: 'text-slate-200', onClick: () => engine?.setScreen('settings') },
+              ].map((btn) => (
+                <button
+                  key={btn.label}
+                  onClick={btn.onClick}
+                  className="hud-menu-btn flex items-center gap-2 pl-1.5 pr-1.5 sm:pr-3 py-1 sm:py-1.5 rounded-xl bg-[#0b1120]/86 hover:bg-[#16223b] border border-white/20 text-white shadow-lg cursor-pointer transition active:scale-95"
+                >
+                  <span className="w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center">
+                    <btn.icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${btn.iconCol}`} />
+                  </span>
+                  <span className="hud-menu-label font-display font-semibold text-xs hidden sm:inline whitespace-nowrap">
+                    {btn.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* TOP-RIGHT STACK: Square Mini-Map + Current Mission Card + Quick Utility Buttons */}
+          <div className="pointer-events-none fixed top-0 right-0 z-20 p-2.5 sm:p-4 pr-[max(0.65rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-end gap-1.5 sm:gap-2">
+            <div className="pointer-events-auto flex items-start gap-1.5 sm:gap-2">
+              {/* Compact vertical time/camera/pause controls */}
+              <div className="flex flex-col gap-1.5">
+                <button
+                  onClick={cycleTimeQuick}
+                  title={`Time: ${snap.timeMode}`}
+                  aria-label="Switch Time of Day"
+                  className="w-8 h-8 rounded-lg bg-[#0a101d]/86 border border-white/20 text-[#facc15] hover:border-[#facc15] flex items-center justify-center cursor-pointer"
+                >
+                  {snap.timeMode === 'night' ? (
+                    <Moon className="w-4 h-4" />
+                  ) : snap.timeMode === 'sunset' ? (
+                    <Sunset className="w-4 h-4" />
+                  ) : (
+                    <Sun className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  onClick={() => engine?.cycleCameraMode()}
+                  title={`Camera: ${snap.cameraMode}`}
+                  aria-label="Switch Camera"
+                  className="px-2 h-8 rounded-lg bg-[#0a101d]/90 border border-[#facc15]/45 text-slate-100 hover:border-[#facc15] flex items-center justify-center gap-1 cursor-pointer text-[9px] font-display font-bold tracking-wider uppercase"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#facc15]" />
+                  <span className="hidden sm:inline">
+                    {snap.cameraMode === 'chase'
+                      ? 'Chase'
+                      : snap.cameraMode === 'far'
+                      ? 'Wide'
+                      : snap.cameraMode === 'hood'
+                      ? 'Cabin'
+                      : snap.cameraMode === 'topdown'
+                      ? 'Top'
+                      : 'Orbit'}
+                  </span>
+                </button>
+                <button
+                  onClick={() => engine?.recenterCamera()}
+                  title="Recenter Camera (V)"
+                  aria-label="Recenter Camera"
+                  className="w-8 h-8 rounded-lg bg-[#0a101d]/86 border border-white/20 text-slate-200 hover:border-[#facc15] flex items-center justify-center cursor-pointer self-end"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => engine?.setScreen('paused')}
+                  aria-label="Pause"
+                  className="w-8 h-8 rounded-lg bg-[#0a101d]/86 border border-white/20 text-slate-100 hover:border-[#facc15] flex items-center justify-center cursor-pointer self-end"
+                >
+                  <Pause className="w-4 h-4" />
+                </button>
+              </div>
+
+              <MiniMap snap={snap} onClick={() => engine?.setScreen('map')} />
+            </div>
+
+            {/* Current Mission Card right below Mini-Map */}
+            {snap.activeMission && (
+              <button
+                onClick={() => engine?.setScreen('missions')}
+                className="pointer-events-auto w-[166px] sm:w-[196px] text-left bg-[#0a101d]/90 border border-[#facc15]/55 rounded-xl p-2.5 shadow-xl cursor-pointer hover:border-[#facc15]"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-display font-bold text-[#facc15]">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Current Mission:</span>
+                </div>
+                <div className="text-[11px] font-semibold text-white mt-0.5 leading-snug">
+                  {snap.activeMission.title}
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono-tech text-slate-300 mt-1">
+                  <span>0 / 1 · {snap.activeMissionDistance}m</span>
+                  <span className="text-[#facc15] flex items-center gap-0.5">
+                    <Coins className="w-3 h-3" />${snap.activeMission.reward}
+                  </span>
+                </div>
+              </button>
+            )}
+
+            {/* Wanted Alert Banner after Grocery Store Robbery! */}
+            {snap.wantedLevel > 0 && (
+              <div className="bg-[#2a0a0e]/94 border-2 border-red-500 rounded-xl px-3 py-1.5 shadow-[0_0_20px_rgba(239,68,68,0.45)] flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+                <div className="leading-tight">
+                  <div className="font-display font-bold text-[11px] text-red-300 tracking-wide uppercase">
+                    Wanted · Escape ({snap.wantedTimer}s)
+                  </div>
+                  <div className="text-[10px] text-white/85">Head to Boulevard City</div>
+                </div>
+              </div>
+            )}
+
+            {/* Inside Business Badge */}
+            {snap.insideBusinessName && (
+              <div className="bg-[#21150a]/92 border border-[#facc15]/60 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#fde047]">
+                Inside: {snap.insideBusinessName}
+              </div>
+            )}
+          </div>
+
+          {/* Center Toast Notification */}
+          {snap.toast && (
+            <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-40">
+              <div
+                className={`px-5 py-2.5 rounded-xl border shadow-2xl text-center ${
+                  snap.toast.tone === 'gold'
+                    ? 'bg-[#1a1407]/95 border-[#facc15] text-[#fef08a]'
+                    : 'bg-[#070f1e]/94 border-white/25 text-white'
+                }`}
+              >
+                <div className="font-display font-bold text-sm tracking-wide flex items-center justify-center gap-2">
+                  <span>{snap.toast.title}</span>
+                  {snap.toast.amount && (
+                    <span className="text-[#facc15] font-mono-tech">+${snap.toast.amount.toLocaleString()}</span>
+                  )}
+                </div>
+                {snap.toast.subtitle && (
+                  <div className="text-xs text-slate-300 mt-0.5">{snap.toast.subtitle}</div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Dynamic Context Prompt when near car / shop door / bank / grocery register */}
+          {snap.interactPrompt && !snap.isDriving && (
+            <div className="pointer-events-auto fixed bottom-36 sm:bottom-20 left-1/2 -translate-x-1/2 z-30">
+              <button
+                onClick={() => engine?.triggerInteract()}
+                className={`flex items-center gap-3 px-4 py-2 rounded-full border-2 shadow-2xl cursor-pointer active:scale-95 transition ${
+                  snap.interactPrompt.type === 'rob_store'
+                    ? 'bg-[#2a0c0e]/95 border-red-500 hover:bg-[#3d1115]'
+                    : snap.interactPrompt.type === 'bank_action'
+                    ? 'bg-[#08241d]/95 border-emerald-400 hover:bg-[#0c352a]'
+                    : 'bg-[#0a101d]/94 border-[#facc15] hover:bg-[#16233d]'
+                }`}
+              >
+                <span
+                  className={`w-6 h-6 rounded-full font-display font-bold text-xs flex items-center justify-center ${
+                    snap.interactPrompt.type === 'rob_store'
+                      ? 'bg-red-500 text-white'
+                      : snap.interactPrompt.type === 'bank_action'
+                      ? 'bg-emerald-400 text-[#070f1e]'
+                      : 'bg-[#facc15] text-[#070f1e]'
+                  }`}
+                >
+                  E
+                </span>
+                <div className="text-left">
+                  <div className="font-display font-bold text-sm text-white leading-tight whitespace-nowrap">
+                    {snap.interactPrompt.label}
+                  </div>
+                  {snap.interactPrompt.sublabel && (
+                    <div
+                      className={`text-[10px] leading-tight whitespace-nowrap ${
+                        snap.interactPrompt.type === 'rob_store'
+                          ? 'text-red-300'
+                          : snap.interactPrompt.type === 'bank_action'
+                          ? 'text-emerald-300'
+                          : 'text-[#fde047]'
+                      }`}
+                    >
+                      {snap.interactPrompt.sublabel}
+                    </div>
+                  )}
+                </div>
+              </button>
+            </div>
+          )}
+
+          {/* Driving Dashboard Cluster (Speedometer + Vehicle Name + In-Car Radio Trigger!) */}
+          {snap.isDriving && (
+            <div
+              className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 ${
+                save?.settings.showTouchControls
+                  ? 'bottom-[136px] sm:bottom-5'
+                  : 'bottom-3 sm:bottom-5'
+              }`}
+            >
+              <button
+                onClick={() => engine?.setRadioOpen(!snap.radio.isOpen)}
+                className={`pointer-events-auto flex items-center gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-2xl border shadow-xl cursor-pointer transition ${
+                  snap.radio.isOpen
+                    ? 'bg-[#facc15] text-[#070f1e] border-[#fef08a]'
+                    : 'bg-[#070f1e]/92 text-white border-[#facc15]/55 hover:border-[#facc15]'
+                }`}
+              >
+                <Radio className={`w-4 h-4 ${snap.radio.isOpen ? 'text-[#070f1e]' : 'text-[#facc15]'}`} />
+                <div className="text-left max-w-[116px]">
+                  <div className={`text-[9px] font-mono-tech uppercase leading-none ${snap.radio.isOpen ? 'text-[#070f1e]/75' : 'text-[#facc15]'}`}>
+                    {snap.radio.poweredOn ? activeStation.freqLabel : 'RADIO OFF'}
+                  </div>
+                  <div className="text-xs font-display font-bold truncate leading-tight mt-0.5">
+                    {snap.radio.poweredOn ? activeStation.name : 'Radio'}
+                  </div>
+                </div>
+              </button>
+
+              <div className="bg-[#070f1e]/92 border border-[#facc15]/55 rounded-2xl px-3.5 py-2 min-w-[144px] sm:min-w-[158px] shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="flex items-baseline gap-1">
+                    <span className="font-mono-tech text-3xl font-bold text-white leading-none">
+                      {snap.speedKmh}
+                    </span>
+                    <span className="text-[10px] font-display text-[#facc15] font-semibold">KM/H</span>
+                  </div>
+                  <span className="font-display font-bold text-sm px-2 py-0.5 rounded bg-[#14233d] text-[#fde047]">
+                    {snap.gear}
+                  </span>
+                </div>
+                <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1.5">
+                  <div
+                    className="h-full transition-all duration-75"
+                    style={{
+                      width: `${Math.round(snap.rpmRatio * 100)}%`,
+                      backgroundColor: snap.rpmRatio > 0.85 ? '#ef4444' : '#facc15',
+                    }}
+                  />
+                </div>
+                <div className="text-[10px] text-slate-300 font-display truncate mt-1">
+                  {snap.currentVehicleName}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* In-Vehicle Radio Deck Panel */}
+          {snap.isDriving && snap.radio.isOpen && engine && (
+            <RadioPanel
+              radio={snap.radio}
+              getSpectrum={(out) => engine.getRadioSpectrum(out)}
+              onTogglePower={() => engine.toggleRadioPower()}
+              onTogglePlay={() => engine.toggleRadioPlay()}
+              onNext={() => engine.nextRadioStation()}
+              onPrev={() => engine.prevRadioStation()}
+              onSelectStation={(idx) => engine.selectRadioStation(idx)}
+              onVolumeChange={(v) => engine.setRadioVolume(v)}
+              onClose={() => engine.setRadioOpen(false)}
+            />
+          )}
+
+          {/* Mobile Touch Controls */}
+          {save?.settings.showTouchControls && engine && (
+            <TouchControls
+              isDriving={snap.isDriving}
+              steeringStyle={save.settings.steeringStyle}
+              touchInput={engine.touchInput}
+              headlightsOn={snap.headlightsOn}
+              hasInteractPrompt={!!snap.interactPrompt}
+              interactLabel={snap.interactPrompt?.label}
+              onExitVehicle={() => engine.triggerInteract()}
+              onInteract={() => engine.triggerInteract()}
+              onHorn={() => engine.playHorn()}
+              onToggleLights={() => engine.toggleHeadlights()}
+            />
+          )}
+        </>
+      )}
+
+      {/* ==================== PAUSE MENU ==================== */}
+      {snap?.screen === 'paused' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
+          <div className="w-full max-w-[360px] bg-[#070f1e] border border-[#facc15]/45 rounded-2xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="font-display text-2xl font-bold text-white">Paused</h2>
+              <button
+                onClick={() => engine?.setScreen('playing')}
+                aria-label="Resume"
+                className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex flex-col gap-2.5">
+              <button
+                onClick={() => engine?.setScreen('playing')}
+                className="w-full py-3 rounded-xl bg-[#facc15] text-[#070f1e] font-display font-bold tracking-wider cursor-pointer"
+              >
+                RESUME
+              </button>
+              <button
+                onClick={() => engine?.setScreen('garage')}
+                className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/10 text-white font-display font-semibold cursor-pointer"
+              >
+                GARAGE
+              </button>
+              <button
+                onClick={() => engine?.setScreen('style')}
+                className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/10 text-white font-display font-semibold cursor-pointer"
+              >
+                WARDROBE & STYLE
+              </button>
+              <button
+                onClick={() => engine?.setScreen('shop')}
+                className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/10 text-white font-display font-semibold cursor-pointer"
+              >
+                SHOP
+              </button>
+              <button
+                onClick={() => engine?.setScreen('missions')}
+                className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/10 text-white font-display font-semibold cursor-pointer"
+              >
+                MISSIONS
+              </button>
+              <button
+                onClick={() => engine?.setScreen('map')}
+                className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/10 text-white font-display font-semibold cursor-pointer"
+              >
+                CITY MAP
+              </button>
+              <button
+                onClick={() => engine?.setScreen('settings')}
+                className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/10 text-white font-display font-semibold cursor-pointer"
+              >
+                SETTINGS
+              </button>
+              <button
+                onClick={() => engine?.setScreen('menu')}
+                className="w-full py-2.5 rounded-xl bg-transparent border border-white/15 text-slate-300 font-display text-sm cursor-pointer hover:text-white mt-1"
+              >
+                MAIN MENU
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== GARAGE MODAL ==================== */}
+      {snap?.screen === 'garage' && save && engine && (
+        <GarageModal
+          save={save}
+          coins={snap.coins}
+          onSelectOrBuy={(id) => engine.buyOrSelectVehicle(id)}
+          onPaint={(id, hex) => engine.paintVehicle(id, hex)}
+          onDriveNow={(id) => engine.spawnAndDriveSelected(id)}
+          onClose={() => engine.setScreen('playing')}
+        />
+      )}
+
+      {/* ==================== WARDROBE / STYLE MODAL ==================== */}
+      {snap?.screen === 'style' && save && engine && (
+        <StyleModal
+          style={save.characterStyle}
+          onChange={(partial) => engine.updateCharacterStyle(partial)}
+          onClose={() => engine.setScreen('playing')}
+        />
+      )}
+
+      {/* ==================== SHOP MODAL ==================== */}
+      {snap?.screen === 'shop' && save && engine && (
+        <ShopModal
+          coins={snap.coins}
+          ownedUpgrades={save.ownedUpgrades}
+          onBuy={(id, price, label, xp) => engine.buyUpgrade(id, price, label, xp)}
+          onClose={() => engine.setScreen('playing')}
+        />
+      )}
+
+      {/* ==================== MISSIONS MODAL ==================== */}
+      {snap?.screen === 'missions' && engine && (
+        <MissionsModal
+          completed={snap.completedMissions}
+          onTrack={(t) => engine.setCustomWaypoint(t)}
+          onFastTravel={(x, z, name) => engine.fastTravelTo(x, z, name)}
+          onClose={() => engine.setScreen('playing')}
+        />
+      )}
+
+      {/* ==================== CITY MAP MODAL ==================== */}
+      {snap?.screen === 'map' && engine && (
+        <CityMapModal
+          snap={snap}
+          onSetWaypoint={(t) => engine.setCustomWaypoint(t)}
+          onFastTravel={(x, z, name) => engine.fastTravelTo(x, z, name)}
+          onClose={() => engine.setScreen('playing')}
+        />
+      )}
+
+      {/* ==================== SETTINGS MODAL ==================== */}
+      {snap?.screen === 'settings' && save && engine && (
+        <SettingsModal
+          settings={save.settings}
+          hourOfDay={snap.hourOfDay}
+          onUpdate={(p) => engine.updateSettings(p)}
+          onSetTimeMode={(m) => engine.setTimeMode(m)}
+          onSetManualHour={(h) => engine.setManualHour(h)}
+          onClose={() => engine.setScreen('playing')}
+        />
+      )}
+
+      {/* ==================== CELEBRATORY MISSION COMPLETE! OVERLAY CARD ==================== */}
+      {snap?.missionCompleteCard && snap.screen === 'playing' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+          <div className="relative w-full max-w-[380px] bg-gradient-to-b from-[#171d2c] to-[#0a101d] border-2 border-[#facc15] rounded-2xl p-6 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+            <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-2xl bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#b45309] border-2 border-[#78350f] flex items-center justify-center shadow-[0_6px_20px_rgba(250,204,21,0.55)]">
+              <Crown className="w-8 h-8 text-[#451a03] fill-[#451a03]/30" />
+            </div>
+            <h2
+              className="font-display text-2xl sm:text-3xl font-bold text-[#facc15] tracking-wider mt-4"
+              style={{ textShadow: '0 2px 12px rgba(250,204,21,0.4)' }}
+            >
+              MISSION COMPLETE!
+            </h2>
+            <p className="text-sm sm:text-base font-semibold text-white mt-2">
+              {snap.missionCompleteCard.title}
+            </p>
+            <div className="flex items-center justify-center gap-4 mt-4 bg-[#070f1e]/85 border border-white/10 rounded-xl py-2.5 px-4">
+              <span className="text-xs text-slate-300 font-medium">Reward:</span>
+              <span className="flex items-center gap-1 font-mono-tech font-bold text-[#facc15] text-sm">
+                <Coins className="w-4 h-4" />
+                +${snap.missionCompleteCard.reward.toLocaleString()}
+              </span>
+              <span className="flex items-center gap-1 font-mono-tech font-bold text-[#fde047] text-sm">
+                <Star className="w-4 h-4 fill-[#facc15]" />
+                +{snap.missionCompleteCard.xp} XP
+              </span>
+            </div>
+            <button
+              onClick={() => engine?.dismissMissionComplete()}
+              className="mt-5 w-full py-3 rounded-xl bg-gradient-to-b from-[#fde047] to-[#eab308] hover:from-[#fef08a] hover:to-[#facc15] text-[#0b1222] font-display font-bold text-lg tracking-wide shadow-[0_8px_24px_rgba(250,204,21,0.4)] cursor-pointer active:scale-95 transition"
+            >
+              Continue
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,288 @@
+export type GameScreen = 'menu' | 'playing' | 'paused' | 'garage' | 'missions' | 'map' | 'settings' | 'shop' | 'style';
+
+export type CharacterOutfitId = 'crown_black' | 'saudi_thobe' | 'royal_navy' | 'desert_sand' | 'emerald_ksa' | 'crimson_drift';
+export type CharacterHatId = 'none' | 'ghutra' | 'shemagh' | 'cap_black' | 'cap_gold' | 'bucket_hat';
+export type CharacterHairStyle = 'spiky' | 'short' | 'wavy' | 'buzz';
+
+export interface CharacterStyle {
+  outfitId: CharacterOutfitId;
+  hatId: CharacterHatId;
+  hairStyle: CharacterHairStyle;
+  hairColor: string;
+}
+
+export type TimeMode = 'auto' | 'day' | 'sunset' | 'night';
+
+export type CameraMode = 'chase' | 'far' | 'hood' | 'cinematic' | 'topdown';
+
+export type SteeringStyle = 'buttons' | 'wheel';
+
+export type GraphicsQuality = 'high' | 'balanced' | 'mobile';
+
+export type VehicleCategory =
+  | 'luxury_sedan'
+  | 'supercar'
+  | 'sports_car'
+  | 'luxury_suv_box'
+  | 'luxury_suv_sleek'
+  | 'expedition_suv'
+  | 'patrol_suv'
+  | 'sports_coupe'
+  | 'pickup'
+  | 'taxi'
+  | 'police';
+
+export interface VehicleSpec {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: VehicleCategory;
+  price: number;
+  defaultColor: string;
+  secondaryColor?: string;
+  topSpeed: number; // km/h
+  acceleration: number; // 0-100 display score
+  handling: number; // 0-100 display score
+  physicsAccel: number;
+  physicsBrake: number;
+  physicsTurn: number;
+  physicsGrip: number;
+  engineType: 'v12' | 'v8' | 'luxury' | 'suv' | 'electric_hybrid' | 'turbo';
+  length: number;
+  width: number;
+  height: number;
+  isLuxuryOrSports: boolean;
+  unlockedByDefault?: boolean;
+}
+
+export interface PaintSwatch {
+  id: string;
+  name: string;
+  hex: string;
+  metalness: number;
+  roughness: number;
+}
+
+export interface RoadSegment {
+  id: string;
+  x: number;
+  z: number;
+  width: number;
+  length: number;
+  axis: 'x' | 'z'; // direction of travel
+  isHighway?: boolean;
+  lanes: number;
+}
+
+export interface RoundaboutDef {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  outerRadius: number;
+  innerRadius: number;
+}
+
+export interface LandmarkDef {
+  id: string;
+  name: string;
+  arabicHint: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  visitRadius: number;
+  color: string;
+  description: string;
+  type:
+    | 'kingdom_centre'
+    | 'al_faisaliah'
+    | 'kafd'
+    | 'boulevard'
+    | 'kingdom_arena'
+    | 'masmak'
+    | 'national_museum'
+    | 'grand_mosque';
+}
+
+export interface BusinessDef {
+  id: string;
+  name: string;
+  category:
+    | 'shawarma'
+    | 'saudi_restaurant'
+    | 'coffee'
+    | 'burger'
+    | 'pizza'
+    | 'supermarket'
+    | 'clothing'
+    | 'pharmacy'
+    | 'bank'
+    | 'mall'
+    | 'gas_station'
+    | 'garage';
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+  rotation: number; // radians, doorway faces local +Z
+  signColor: string;
+  signAccent: string;
+  wallColor: string;
+  hasInterior: boolean;
+  interiorTheme?: 'shawarma' | 'coffee' | 'saudi' | 'garage' | 'bank' | 'grocery' | 'modern';
+  tagline: string;
+}
+
+export interface ColliderBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  maxY: number;
+  isBuilding?: boolean;
+}
+
+export interface ColliderCircle {
+  x: number;
+  z: number;
+  r: number;
+  maxY?: number;
+}
+
+export interface MissionDef {
+  id: string;
+  title: string;
+  description: string;
+  targetName: string;
+  targetX: number;
+  targetZ: number;
+  targetRadius: number;
+  reward: number;
+  requireVehicleLuxury?: boolean;
+  requireNight?: boolean;
+  requireOnFoot?: boolean;
+  requireInsideBusiness?: string;
+  requireAction?: 'bank_visit' | 'rob_store' | 'escape_heat';
+}
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  genre: string;
+  origin: string;
+  bpm: number;
+  scale: string;
+  description: string;
+  accentColor: string;
+  freqLabel: string;
+}
+
+export interface RadioState {
+  poweredOn: boolean;
+  isPlaying: boolean;
+  stationIndex: number;
+  volume: number; // 0..1
+  trackElapsed: number;
+  isOpen: boolean;
+}
+
+export interface AudioSettings {
+  masterVolume: number;
+  sfxVolume: number;
+  ambienceVolume: number;
+  radioVolume: number;
+}
+
+export interface GameSettings {
+  timeMode: TimeMode;
+  manualHour: number; // 0..24
+  graphicsQuality: GraphicsQuality;
+  steeringStyle: SteeringStyle;
+  showTouchControls: boolean;
+  audio: AudioSettings;
+}
+
+export interface InteractPrompt {
+  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action';
+  label: string;
+  sublabel?: string;
+  targetId: string;
+}
+
+export interface NotificationToast {
+  id: number;
+  title: string;
+  subtitle?: string;
+  amount?: number;
+  tone: 'gold' | 'info' | 'success';
+}
+
+export interface WaypointTarget {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  kind: 'mission' | 'custom';
+}
+
+export interface SaveData {
+  coins: number;
+  level: number;
+  xp: number;
+  ownedUpgrades: string[];
+  unlockedVehicles: string[];
+  selectedVehicleId: string;
+  vehicleColors: Record<string, string>;
+  completedMissions: string[];
+  characterStyle: CharacterStyle;
+  settings: GameSettings;
+}
+
+export interface HudSnapshot {
+  screen: GameScreen;
+  coins: number;
+  level: number;
+  xp: number;
+  xpNextLevel: number;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  isDriving: boolean;
+  currentVehicleId: string | null;
+  currentVehicleName: string;
+  speedKmh: number;
+  gear: string;
+  rpmRatio: number; // 0..1
+  headlightsOn: boolean;
+  hourOfDay: number;
+  timeMode: TimeMode;
+  cameraMode: CameraMode;
+  insideBusinessName: string | null;
+  interactPrompt: InteractPrompt | null;
+  activeMission: MissionDef | null;
+  activeMissionDistance: number;
+  completedMissions: string[];
+  waypoint: WaypointTarget | null;
+  wantedLevel: number;
+  wantedTimer: number;
+  storeRobbedCooldown: number;
+  radio: RadioState;
+  fpsEstimate: number;
+  districtName: string;
+  toast: NotificationToast | null;
+  missionCompleteCard: { title: string; reward: number; xp: number } | null;
+}
+
+export interface TouchInputState {
+  moveX: number; // -1..1
+  moveY: number; // -1..1 (positive = forward)
+  sprint: boolean;
+  jump: boolean;
+  steer: number; // -1 (left) .. 1 (right)
+  throttle: boolean;
+  brake: boolean;
+  reverse: boolean;
+  handbrake: boolean;
+}

@@ -1,0 +1,1554 @@
+import * as THREE from 'three';
+import { TextureBundle, createSignTexture } from './textures';
+import { BusinessDef, ColliderBox, ColliderCircle, LandmarkDef } from './types';
+import {
+  BUSINESSES,
+  INTERSECTIONS,
+  LANDMARKS,
+  PARKS,
+  ROADS,
+  ROUNDABOUTS,
+  TERRAIN_SIZE,
+  WORLD_HALF_SIZE,
+} from './worldData';
+
+export interface DoorEntry {
+  business: BusinessDef;
+  pivot: THREE.Group;
+  openAmount: number;
+  targetOpen: number;
+  worldPos: THREE.Vector3;
+  interiorCenter?: THREE.Vector3;
+  interiorRadius?: number;
+}
+
+export interface SignalGroup {
+  x: number;
+  z: number;
+  nsGreen: THREE.MeshStandardMaterial;
+  nsRed: THREE.MeshStandardMaterial;
+  ewGreen: THREE.MeshStandardMaterial;
+  ewRed: THREE.MeshStandardMaterial;
+}
+
+export interface CityBuildResult {
+  collidersBox: ColliderBox[];
+  collidersCircle: ColliderCircle[];
+  doors: DoorEntry[];
+  signals: SignalGroup[];
+  setNightFactor: (nightFactor: number, elapsed: number) => void;
+  signalStateNSGreen: (elapsed: number) => boolean;
+  dispose: () => void;
+}
+
+export function buildRiyadhCity(
+  scene: THREE.Scene,
+  textures: TextureBundle,
+  isSoftwareGl: boolean
+): CityBuildResult {
+  const collidersBox: ColliderBox[] = [];
+  const collidersCircle: ColliderCircle[] = [];
+  const doors: DoorEntry[] = [];
+  const signals: SignalGroup[] = [];
+  const nightEmissiveMats: Array<{ mat: THREE.MeshStandardMaterial; day: number; night: number }> = [];
+  const disposables: Array<{ dispose: () => void }> = [];
+  const animatedObjects: Array<(elapsed: number) => void> = [];
+
+  const registerNightMat = (mat: THREE.MeshStandardMaterial, day = 0, night = 1.6) => {
+    nightEmissiveMats.push({ mat, day, night });
+    return mat;
+  };
+
+  // --- Shared PBR Materials ---
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: textures.roadNS,
+    roughness: 0.88,
+    metalness: 0.05,
+  });
+  const highwayMat = new THREE.MeshStandardMaterial({
+    map: textures.roadHighway,
+    roughness: 0.86,
+    metalness: 0.06,
+  });
+  const asphaltPlainMat = new THREE.MeshStandardMaterial({
+    color: '#232730',
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  const sidewalkMat = new THREE.MeshStandardMaterial({
+    map: textures.sidewalk,
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+  const desertMat = new THREE.MeshStandardMaterial({
+    map: textures.desertSand,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const grassMat = new THREE.MeshStandardMaterial({
+    map: textures.grass,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const glassTowerMat = new THREE.MeshStandardMaterial({
+    map: textures.skyscraperDay,
+    emissive: '#ffffff',
+    emissiveMap: textures.skyscraperEmissive,
+    emissiveIntensity: 0.15,
+    roughness: 0.25,
+    metalness: 0.72,
+  });
+  registerNightMat(glassTowerMat, 0.08, 1.35);
+
+  const najdiMat = new THREE.MeshStandardMaterial({
+    map: textures.najdiWall,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  const goldAccentMat = new THREE.MeshStandardMaterial({
+    color: '#d4a64a',
+    metalness: 0.88,
+    roughness: 0.24,
+  });
+  const lampBulbMat = registerNightMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fff4d6',
+      emissive: '#ffcf7a',
+      emissiveIntensity: 0.1,
+      roughness: 0.2,
+    }),
+    0.05,
+    3.0
+  );
+  const archGlowMat = registerNightMat(
+    new THREE.MeshStandardMaterial({
+      color: '#e5f2ff',
+      emissive: '#7bc4ff',
+      emissiveIntensity: 0.2,
+      roughness: 0.25,
+      metalness: 0.4,
+    }),
+    0.15,
+    2.4
+  );
+
+  // 1. Expansive Desert Ground Plane + Surrounding Escarpment Dunes
+  const groundGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE);
+  const ground = new THREE.Mesh(groundGeo, desertMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.08;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Paved city plateau slightly above desert
+  const cityBase = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD_HALF_SIZE * 2, WORLD_HALF_SIZE * 2),
+    sidewalkMat
+  );
+  cityBase.rotation.x = -Math.PI / 2;
+  cityBase.position.y = 0.0;
+  cityBase.receiveShadow = true;
+  scene.add(cityBase);
+
+  // Outer desert dunes/ridges (Tuwaiq escarpment inspired natural horizon perimeter!)
+  const duneMat = new THREE.MeshStandardMaterial({ color: '#c4986a', roughness: 0.96, metalness: 0.01 });
+  const duneGeo = new THREE.ConeGeometry(90, 48, 7);
+  for (let i = 0; i < 42; i++) {
+    const angle = (i / 42) * Math.PI * 2;
+    const dist = WORLD_HALF_SIZE + 220 + (i % 3) * 140;
+    const dune = new THREE.Mesh(duneGeo, duneMat);
+    dune.position.set(Math.cos(angle) * dist, 18 + (i % 4) * 6, Math.sin(angle) * dist);
+    dune.scale.set(1.4 + (i % 3) * 0.45, 0.7 + (i % 4) * 0.35, 1.1 + (i % 2) * 0.4);
+    dune.rotation.y = angle + i;
+    scene.add(dune);
+  }
+
+  // 2. Road Network (offset above base to prevent Z-fighting)
+  for (const r of ROADS) {
+    const geo =
+      r.axis === 'z'
+        ? new THREE.PlaneGeometry(r.width, r.length)
+        : new THREE.PlaneGeometry(r.width, r.length);
+    const mat = r.isHighway ? highwayMat.clone() : roadMat.clone();
+    if (mat.map) {
+      mat.map = mat.map.clone();
+      mat.map.repeat.set(1, Math.max(4, Math.round(r.length / 42)));
+      mat.map.needsUpdate = true;
+    }
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    if (r.axis === 'x') mesh.rotation.z = Math.PI / 2;
+    mesh.position.set(r.x, r.isHighway ? 0.045 : 0.04, r.z);
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+
+    // Raised granite sidewalk curbs physically delineating pedestrian walkways on main boulevards!
+    if (r.isHighway) {
+      const curbMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.78, metalness: 0.08 });
+      const stripeCurb = new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.6 });
+      const halfW = r.width * 0.5 + 0.32;
+      for (const side of [-1, 1]) {
+        const curbGeo = r.axis === 'z' ? new THREE.BoxGeometry(0.6, 0.24, r.length) : new THREE.BoxGeometry(r.length, 0.24, 0.6);
+        const curb = new THREE.Mesh(curbGeo, curbMat);
+        if (r.axis === 'z') curb.position.set(r.x + side * halfW, 0.12, r.z);
+        else curb.position.set(r.x, 0.12, r.z + side * halfW);
+        curb.receiveShadow = true;
+        scene.add(curb);
+      }
+      // Subtle gold curb reflector dashes along central King Fahd Blvd
+      if (r.id === 'king_fahd_hw') {
+        for (let dz = -110; dz <= 100; dz += 18) {
+          if (Math.abs(dz) < 22) continue;
+          for (const side of [-1, 1]) {
+            const dash = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.06, 4.5), stripeCurb);
+            dash.position.set(r.x + side * halfW, 0.25, dz);
+            scene.add(dash);
+          }
+        }
+      }
+    }
+  }
+
+  // Clean Intersection Asphalt Patches + Zebra Crossings
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: '#e5e7eb',
+    roughness: 0.7,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  for (const inter of INTERSECTIONS) {
+    const patch = new THREE.Mesh(
+      new THREE.PlaneGeometry(inter.size, inter.size),
+      asphaltPlainMat
+    );
+    patch.rotation.x = -Math.PI / 2;
+    patch.position.set(inter.x, 0.055, inter.z);
+    patch.receiveShadow = true;
+    scene.add(patch);
+
+    // Pedestrian zebra crossings
+    const hs = inter.size * 0.5;
+    for (let s = -hs + 4; s <= hs - 4; s += 3.2) {
+      const z1 = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 4.2), stripeMat);
+      z1.rotation.x = -Math.PI / 2;
+      z1.position.set(inter.x + s, 0.065, inter.z + hs + 2.2);
+      const z2 = z1.clone();
+      z2.position.set(inter.x + s, 0.065, inter.z - hs - 2.2);
+      const z3 = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.4), stripeMat);
+      z3.rotation.x = -Math.PI / 2;
+      z3.position.set(inter.x + hs + 2.2, 0.065, inter.z + s);
+      const z4 = z3.clone();
+      z4.position.set(inter.x - hs - 2.2, 0.065, inter.z + s);
+      scene.add(z1, z2, z3, z4);
+    }
+
+    // Traffic Lights
+    if (inter.hasSignals) {
+      const nsGreen = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#22c55e', emissiveIntensity: 2.2 });
+      const nsRed = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ef4444', emissiveIntensity: 0.1 });
+      const ewGreen = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#22c55e', emissiveIntensity: 0.1 });
+      const ewRed = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ef4444', emissiveIntensity: 2.2 });
+      const poleMat = new THREE.MeshStandardMaterial({ color: '#2b313c', metalness: 0.7, roughness: 0.4 });
+
+      const corners = [
+        { cx: inter.x - hs - 1.5, cz: inter.z - hs - 1.5, isNS: true },
+        { cx: inter.x + hs + 1.5, cz: inter.z + hs + 1.5, isNS: true },
+        { cx: inter.x + hs + 1.5, cz: inter.z - hs - 1.5, isNS: false },
+        { cx: inter.x - hs - 1.5, cz: inter.z + hs + 1.5, isNS: false },
+      ];
+      for (const c of corners) {
+        const g = new THREE.Group();
+        g.position.set(c.cx, 0, c.cz);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 6.8, 8), poleMat);
+        pole.position.y = 3.4;
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(c.isNS ? 0.18 : 3.4, 0.18, c.isNS ? 3.4 : 0.18), poleMat);
+        arm.position.set(c.isNS ? 0 : c.cx > inter.x ? -1.5 : 1.5, 6.4, c.isNS ? (c.cz > inter.z ? -1.5 : 1.5) : 0);
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.35, 0.55), poleMat);
+        housing.position.set(arm.position.x * 1.4, 6.1, arm.position.z * 1.4);
+        const topLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsRed : ewRed);
+        topLight.position.set(housing.position.x, 6.4, housing.position.z);
+        const botLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsGreen : ewGreen);
+        botLight.position.set(housing.position.x, 5.8, housing.position.z);
+        g.add(pole, arm, housing, topLight, botLight);
+        scene.add(g);
+      }
+      signals.push({ x: inter.x, z: inter.z, nsGreen, nsRed, ewGreen, ewRed });
+    }
+  }
+
+  // 3. Grand Roundabouts with Sculptural Gold Monuments
+  for (const rb of ROUNDABOUTS) {
+    const asphaltRing = new THREE.Mesh(
+      new THREE.RingGeometry(rb.innerRadius, rb.outerRadius, 36),
+      asphaltPlainMat
+    );
+    asphaltRing.rotation.x = -Math.PI / 2;
+    asphaltRing.position.set(rb.x, 0.058, rb.z);
+    scene.add(asphaltRing);
+
+    const island = new THREE.Mesh(
+      new THREE.CylinderGeometry(rb.innerRadius, rb.innerRadius + 0.5, 0.65, 28),
+      sidewalkMat
+    );
+    island.position.set(rb.x, 0.32, rb.z);
+    island.receiveShadow = true;
+    scene.add(island);
+
+    const lawn = new THREE.Mesh(new THREE.CylinderGeometry(rb.innerRadius - 1.2, rb.innerRadius - 1.2, 0.12, 24), grassMat);
+    lawn.position.set(rb.x, 0.66, rb.z);
+    scene.add(lawn);
+
+    // Sculptural golden ring arch monument
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(4.5, 0.55, 10, 28), goldAccentMat);
+    arch.position.set(rb.x, 6.5, rb.z);
+    arch.castShadow = !isSoftwareGl;
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.2, 2.2, 12), najdiMat);
+    ped.position.set(rb.x, 1.5, rb.z);
+    scene.add(arch, ped);
+    animatedObjects.push((elapsed) => {
+      arch.rotation.y = elapsed * 0.25;
+    });
+
+    collidersCircle.push({ x: rb.x, z: rb.z, r: rb.innerRadius + 0.3, maxY: 12 });
+  }
+
+  // 4. Parks with Walkways & Fountains
+  for (const pk of PARKS) {
+    const lawn = new THREE.Mesh(new THREE.BoxGeometry(pk.w, 0.2, pk.d), grassMat);
+    lawn.position.set(pk.x, 0.1, pk.z);
+    lawn.receiveShadow = true;
+    scene.add(lawn);
+
+    // Cross stone paths
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(pk.w - 2, 0.24, 3.8), sidewalkMat);
+    p1.position.set(pk.x, 0.12, pk.z);
+    const p2 = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, pk.d - 2), sidewalkMat);
+    p2.position.set(pk.x, 0.12, pk.z);
+    scene.add(p1, p2);
+
+    // Central park fountain
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.9, 0.85, 20), sidewalkMat);
+    basin.position.set(pk.x, 0.45, pk.z);
+    const water = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.9, 3.9, 0.18, 20),
+      new THREE.MeshStandardMaterial({ color: '#1b99c4', roughness: 0.12, metalness: 0.35 })
+    );
+    water.position.set(pk.x, 0.78, pk.z);
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 2.2, 10), goldAccentMat);
+    spout.position.set(pk.x, 1.4, pk.z);
+    scene.add(basin, water, spout);
+    collidersCircle.push({ x: pk.x, z: pk.z, r: 4.8, maxY: 3 });
+  }
+
+  // 5. ALL 8 FAMOUS RIYADH LANDMARKS
+  for (const lm of LANDMARKS) {
+    buildLandmark(
+      scene,
+      lm,
+      textures,
+      glassTowerMat,
+      najdiMat,
+      goldAccentMat,
+      archGlowMat,
+      collidersBox,
+      collidersCircle,
+      nightEmissiveMats,
+      animatedObjects,
+      isSoftwareGl
+    );
+  }
+
+  // 6. ALL 12 INTERACTIVE BUSINESSES (+ detailed walk-in interiors & swinging doors)
+  for (const biz of BUSINESSES) {
+    const entry = buildBusiness(
+      scene,
+      biz,
+      textures,
+      collidersBox,
+      nightEmissiveMats,
+      animatedObjects,
+      isSoftwareGl
+    );
+    doors.push(entry);
+    disposables.push(...[]);
+  }
+
+  // 7. Ambient City Skyline Blocks (Najdi villas + mid-rise & high-rise towers)
+  populateDistrictBuildings(scene, glassTowerMat, najdiMat, collidersBox, isSoftwareGl);
+
+  // 8. Instanced Date Palm Trees lining highways, parks & boulevards!
+  populatePalms(scene, collidersCircle, isSoftwareGl);
+
+  // 9. Streetlights along King Fahd Highway & main avenues (glow warmly at night!)
+  populateStreetlights(scene, lampBulbMat);
+
+  // 10. HERO PROMENADE DETAILS: Waving Saudi Flag, Gold-Ring Curb Bollards, Elevated Monorail Viaduct, and Riyadh Boulevard Sign Pavilion
+  {
+    // Tall waving Saudi Arabian flag on brushed steel mast right in center-distance of hero promenade!
+    const flagGroup = new THREE.Group();
+    flagGroup.position.set(18.5, 0, 14);
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.22, 16.5, 10),
+      new THREE.MeshStandardMaterial({ color: '#c8d1de', metalness: 0.9, roughness: 0.2 })
+    );
+    mast.position.y = 8.25;
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), goldAccentMat);
+    finial.position.y = 16.6;
+    const flagBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.68, 0.5, 12), new THREE.MeshStandardMaterial({ color: '#1b2434', roughness: 0.5 }));
+    flagBase.position.y = 0.25;
+
+    const flagGeo = new THREE.PlaneGeometry(6.8, 4.4, 16, 8);
+    flagGeo.translate(3.4, 0, 0);
+    const basePos = new Float32Array(flagGeo.attributes.position.array);
+    const flagMat = new THREE.MeshStandardMaterial({
+      map: textures.saudiFlag,
+      side: THREE.DoubleSide,
+      roughness: 0.65,
+      emissive: '#004d25',
+      emissiveIntensity: 0.28,
+    });
+    const flagMesh = new THREE.Mesh(flagGeo, flagMat);
+    flagMesh.position.set(0.16, 13.8, 0);
+    flagMesh.rotation.y = 0.12;
+    flagGroup.add(mast, finial, flagBase, flagMesh);
+    scene.add(flagGroup);
+    collidersCircle.push({ x: 18.5, z: 14, r: 0.75, maxY: 16 });
+
+    animatedObjects.push((elapsed) => {
+      const posAttr = flagGeo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const bx = basePos[i * 3];
+        const by = basePos[i * 3 + 1];
+        const weight = bx / 6.8;
+        const wave = Math.sin(bx * 1.15 - elapsed * 4.2) * 0.42 * weight + Math.cos(by * 0.8 + elapsed * 2.5) * 0.1 * weight;
+        posAttr.setZ(i, wave);
+      }
+      posAttr.needsUpdate = true;
+    });
+
+    // Dark metallic sidewalk bollards with glowing gold rings along east curb!
+    const bollardGeo = new THREE.CylinderGeometry(0.18, 0.2, 1.05, 12);
+    const bollardMat = new THREE.MeshStandardMaterial({ color: '#131720', metalness: 0.75, roughness: 0.3 });
+    const ringGeo = new THREE.CylinderGeometry(0.195, 0.195, 0.11, 12);
+    const ringMat = registerNightMat(
+      new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#f59e0b', emissiveIntensity: 0.65 }),
+      0.3,
+      2.2
+    );
+    for (let bz = -18; bz <= 56; bz += 9.5) {
+      const b = new THREE.Mesh(bollardGeo, bollardMat);
+      b.position.set(22.4, 0.52, bz);
+      const r = new THREE.Mesh(ringGeo, ringMat);
+      r.position.set(22.4, 0.82, bz);
+      scene.add(b, r);
+      collidersCircle.push({ x: 22.4, z: bz, r: 0.28, maxY: 1.2 });
+    }
+
+    // Elevated sleek monorail / transit viaduct on west flank of King Fahd Highway!
+    const viaductMat = new THREE.MeshStandardMaterial({ color: '#c4cdd9', metalness: 0.35, roughness: 0.45 });
+    const viaductDeck = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.8, 320), viaductMat);
+    viaductDeck.position.set(-28, 12.2, -30);
+    const stripMat = registerNightMat(
+      new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#6ec2ff', emissiveIntensity: 0.4 }),
+      0.15,
+      2.4
+    );
+    const lightStrip = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.32, 320), stripMat);
+    lightStrip.position.set(-28, 11.4, -30);
+    scene.add(viaductDeck, lightStrip);
+    for (let pz = -160; pz <= 100; pz += 38) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(2.4, 12, 2.8), viaductMat);
+      pier.position.set(-28, 6, pz);
+      scene.add(pier);
+    }
+
+    // Riyadh Boulevard sleek palm emblem fascia pavilion right past CarePlus Pharmacy
+    const blvPav = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 12.5, 22),
+      new THREE.MeshStandardMaterial({ color: '#1b2638', roughness: 0.48, metalness: 0.35 })
+    );
+    blvPav.position.set(36, 6.25, -34);
+    const blvSignMat = registerNightMat(
+      new THREE.MeshStandardMaterial({
+        map: textures.boulevardSign,
+        emissive: '#ffffff',
+        emissiveMap: textures.boulevardSign,
+        emissiveIntensity: 0.6,
+      }),
+      0.35,
+      1.65
+    );
+    const blvSign = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 14.5), blvSignMat);
+    blvSign.position.set(27.8, 9.2, -34);
+    scene.add(blvPav, blvSign);
+    collidersBox.push({ minX: 28, maxX: 44, minZ: -45, maxZ: -23, maxY: 13, isBuilding: true });
+
+    // Overhead steel Saudi highway gantries spanning King Fahd Road (KAFD / King Fahd Road)
+    const gantrySteelMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.78, roughness: 0.34 });
+    const kafdBoardMat = registerNightMat(
+      new THREE.MeshStandardMaterial({
+        map: textures.highwayGantryKafd,
+        emissive: '#ffffff',
+        emissiveMap: textures.highwayGantryKafd,
+        emissiveIntensity: 0.35,
+        roughness: 0.32,
+      }),
+      0.22,
+      1.15
+    );
+    const kingFahdBoardMat = registerNightMat(
+      new THREE.MeshStandardMaterial({
+        map: textures.highwayGantryKingFahd,
+        emissive: '#ffffff',
+        emissiveMap: textures.highwayGantryKingFahd,
+        emissiveIntensity: 0.35,
+        roughness: 0.32,
+      }),
+      0.22,
+      1.15
+    );
+    for (const gz of [-36, 92]) {
+      const gantry = new THREE.Group();
+      gantry.position.set(0, 0, gz);
+      // Left & right steel truss legs safely behind curbs
+      for (const px of [-19.4, 19.4]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 12.2, 10), gantrySteelMat);
+        leg.position.set(px, 6.1, 0);
+        const footing = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 1.6), gantrySteelMat);
+        footing.position.set(px, 0.4, 0);
+        gantry.add(leg, footing);
+        collidersCircle.push({ x: px, z: gz, r: 0.85, maxY: 12 });
+      }
+      // Horizontal overhead crossbar spanning all 6 lanes
+      const beamTop = new THREE.Mesh(new THREE.BoxGeometry(39.6, 0.55, 0.65), gantrySteelMat);
+      beamTop.position.set(0, 11.4, 0);
+      const beamBot = new THREE.Mesh(new THREE.BoxGeometry(39.6, 0.45, 0.65), gantrySteelMat);
+      beamBot.position.set(0, 10.2, 0);
+      gantry.add(beamTop, beamBot);
+
+      // Emerald Saudi highway sign panels facing both directions!
+      const kafdPanel = new THREE.Mesh(new THREE.BoxGeometry(14.5, 4.4, 0.36), kafdBoardMat);
+      kafdPanel.position.set(-8.2, 10.8, 0.55);
+      const kfPanel = new THREE.Mesh(new THREE.BoxGeometry(14.5, 4.4, 0.36), kingFahdBoardMat);
+      kfPanel.position.set(8.2, 10.8, 0.55);
+      gantry.add(kafdPanel, kfPanel);
+      scene.add(gantry);
+    }
+  }
+
+  // Pre-build signal timing
+  const signalStateNSGreen = (elapsed: number) => Math.floor(elapsed / 9) % 2 === 0;
+
+  return {
+    collidersBox,
+    collidersCircle,
+    doors,
+    signals,
+    signalStateNSGreen,
+    setNightFactor: (nightFactor: number, elapsed: number) => {
+      for (const item of nightEmissiveMats) {
+        item.mat.emissiveIntensity = THREE.MathUtils.lerp(item.day, item.night, nightFactor);
+      }
+      for (const fn of animatedObjects) fn(elapsed);
+
+      // Update traffic signals (9s green / 9s red cycle)
+      const nsIsGreen = signalStateNSGreen(elapsed);
+      for (const s of signals) {
+        s.nsGreen.emissiveIntensity = nsIsGreen ? 2.6 : 0.08;
+        s.nsRed.emissiveIntensity = nsIsGreen ? 0.08 : 2.6;
+        s.ewGreen.emissiveIntensity = nsIsGreen ? 0.08 : 2.6;
+        s.ewRed.emissiveIntensity = nsIsGreen ? 2.6 : 0.08;
+      }
+    },
+    dispose: () => {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}
+
+function buildLandmark(
+  scene: THREE.Scene,
+  lm: LandmarkDef,
+  textures: TextureBundle,
+  glassTowerMat: THREE.MeshStandardMaterial,
+  najdiMat: THREE.MeshStandardMaterial,
+  goldAccentMat: THREE.MeshStandardMaterial,
+  archGlowMat: THREE.MeshStandardMaterial,
+  collidersBox: ColliderBox[],
+  collidersCircle: ColliderCircle[],
+  nightMats: Array<{ mat: THREE.MeshStandardMaterial; day: number; night: number }>,
+  animatedObjects: Array<(elapsed: number) => void>,
+  isSoftwareGl: boolean
+): void {
+  const g = new THREE.Group();
+  g.position.set(lm.x, 0, lm.z);
+
+  const register = (mat: THREE.MeshStandardMaterial, day: number, night: number) => {
+    nightMats.push({ mat, day, night });
+    return mat;
+  };
+
+  if (lm.type === 'kingdom_centre') {
+    // ICONIC PARABOLIC ARCH SKYSCRAPER (Kingdom Centre Tower!)
+    const plaza = new THREE.Mesh(
+      new THREE.BoxGeometry(74, 1.2, 54),
+      new THREE.MeshStandardMaterial({ color: '#d9cfc0', roughness: 0.72 })
+    );
+    plaza.position.y = 0.6;
+    plaza.receiveShadow = true;
+    g.add(plaza);
+
+    // Podium luxury mall base
+    const podium = new THREE.Mesh(
+      new THREE.BoxGeometry(58, 18, 34),
+      new THREE.MeshStandardMaterial({ color: '#dfd6c8', roughness: 0.52, metalness: 0.1 })
+    );
+    podium.position.y = 9.6;
+    podium.castShadow = !isSoftwareGl;
+    podium.receiveShadow = true;
+    g.add(podium);
+
+    // Extruded parabolic tower silhouette with famous inverted catenary arch opening at the top!
+    const shape = new THREE.Shape();
+    shape.moveTo(-21, 0);
+    shape.lineTo(21, 0);
+    shape.quadraticCurveTo(22.5, 90, 17, 176);
+    shape.lineTo(-17, 176);
+    shape.quadraticCurveTo(-22.5, 90, -21, 0);
+
+    // Arch-shaped cutout hole near summit
+    const hole = new THREE.Path();
+    hole.moveTo(-10.5, 168);
+    hole.lineTo(10.5, 168);
+    hole.quadraticCurveTo(10.8, 130, 0, 128);
+    hole.quadraticCurveTo(-10.8, 130, -10.5, 168);
+    shape.holes.push(hole);
+
+    const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: 18,
+      bevelEnabled: true,
+      bevelThickness: 1.5,
+      bevelSize: 1.2,
+      bevelSegments: 2,
+    });
+    extrudeGeo.translate(0, 0, -9);
+
+    const kcMat = register(
+      new THREE.MeshStandardMaterial({
+        color: '#88a9c4',
+        map: textures.skyscraperDay,
+        emissive: '#a4d3ff',
+        emissiveMap: textures.skyscraperEmissive,
+        emissiveIntensity: 0.2,
+        metalness: 0.85,
+        roughness: 0.18,
+      }),
+      0.14,
+      1.35
+    );
+    const tower = new THREE.Mesh(extrudeGeo, kcMat);
+    tower.position.y = 18;
+    tower.castShadow = !isSoftwareGl;
+    g.add(tower);
+
+    // Famous illuminated Skybridge spanning across the summit!
+    const bridge = new THREE.Mesh(
+      new THREE.BoxGeometry(26, 4.4, 7.5),
+      archGlowMat
+    );
+    bridge.position.set(0, 189, 0);
+    g.add(bridge);
+
+    // Illuminated arch rib neon outline inside opening
+    const archRibbon = new THREE.Mesh(new THREE.TorusGeometry(10.2, 0.7, 8, 24, Math.PI), archGlowMat);
+    archRibbon.rotation.z = Math.PI;
+    archRibbon.position.set(0, 158, 9.6);
+    const archRibbonBack = archRibbon.clone();
+    archRibbonBack.position.z = -9.6;
+    g.add(archRibbon, archRibbonBack);
+
+    collidersBox.push({ minX: lm.x - 29, maxX: lm.x + 29, minZ: lm.z - 17, maxZ: lm.z + 17, maxY: 196, isBuilding: true });
+  } else if (lm.type === 'al_faisaliah') {
+    // ICONIC PYRAMIDAL TOWER + GOLDEN GEODESIC GLOBE
+    const podium = new THREE.Mesh(new THREE.BoxGeometry(46, 12, 46), najdiMat);
+    podium.position.y = 6;
+    g.add(podium);
+
+    const pyrMat = register(
+      new THREE.MeshStandardMaterial({
+        color: '#a3b3c6',
+        map: textures.skyscraperDay,
+        emissive: '#ffd58a',
+        emissiveMap: textures.skyscraperEmissive,
+        emissiveIntensity: 0.18,
+        metalness: 0.78,
+        roughness: 0.22,
+      }),
+      0.1,
+      1.15
+    );
+    const pyramid = new THREE.Mesh(new THREE.ConeGeometry(21, 148, 4), pyrMat);
+    pyramid.position.y = 86;
+    pyramid.rotation.y = Math.PI / 4;
+    pyramid.castShadow = !isSoftwareGl;
+    g.add(pyramid);
+
+    // Golden geodesic globe nestled near summit
+    const globeMat = register(
+      new THREE.MeshStandardMaterial({
+        color: '#d4a64a',
+        emissive: '#f5b041',
+        emissiveIntensity: 0.25,
+        metalness: 0.92,
+        roughness: 0.15,
+      }),
+      0.2,
+      1.8
+    );
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(7.6, 20, 14), globeMat);
+    globe.position.y = 124;
+    g.add(globe);
+
+    // Summit spire
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 1.0, 28, 8), goldAccentMat);
+    spire.position.y = 168;
+    g.add(spire);
+
+    collidersBox.push({ minX: lm.x - 23, maxX: lm.x + 23, minZ: lm.z - 23, maxZ: lm.z + 23, maxY: 175, isBuilding: true });
+  } else if (lm.type === 'kafd') {
+    // Cluster of 5 dramatic crystalline faceted skyscrapers inspired by desert roses
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(108, 0.8, 108), new THREE.MeshStandardMaterial({ color: '#cfd6de', roughness: 0.65 }));
+    plaza.position.y = 0.4;
+    g.add(plaza);
+
+    const offsets = [
+      { ox: 0, oz: 0, r: 16, h: 158, sides: 6, col: '#84c5e8' },
+      { ox: -30, oz: -22, r: 13, h: 118, sides: 5, col: '#b5d6e8' },
+      { ox: 30, oz: -24, r: 12, h: 105, sides: 7, col: '#95b9d6' },
+      { ox: -28, oz: 28, r: 11, h: 86, sides: 5, col: '#cfdce8' },
+      { ox: 28, oz: 26, r: 13, h: 98, sides: 6, col: '#7ab6db' },
+    ];
+    for (const t of offsets) {
+      const mat = register(
+        new THREE.MeshStandardMaterial({
+          color: t.col,
+          map: textures.skyscraperDay,
+          emissive: '#75c9ff',
+          emissiveMap: textures.skyscraperEmissive,
+          emissiveIntensity: 0.16,
+          metalness: 0.84,
+          roughness: 0.18,
+          flatShading: true,
+        }),
+        0.1,
+        1.25
+      );
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(t.r * 0.72, t.r, t.h, t.sides), mat);
+      mesh.position.set(t.ox, t.h * 0.5, t.oz);
+      mesh.rotation.y = t.ox * 0.05;
+      mesh.castShadow = !isSoftwareGl;
+      g.add(mesh);
+
+      // Faceted crystalline crown cap
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(t.r * 0.74, 18, t.sides), goldAccentMat);
+      cap.position.set(t.ox, t.h + 8.5, t.oz);
+      cap.rotation.y = mesh.rotation.y;
+      g.add(cap);
+
+      collidersCircle.push({ x: lm.x + t.ox, z: lm.z + t.oz, r: t.r + 0.5, maxY: t.h + 18 });
+    }
+    // Elevated sky-walk connecting main towers
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(36, 3.2, 4.5), archGlowMat);
+    walk.position.set(-15, 42, -10);
+    walk.rotation.y = 0.6;
+    g.add(walk);
+  } else if (lm.type === 'boulevard') {
+    // BOULEVARD CITY: vibrant crowded entertainment plaza, dancing fountains, cafe umbrellas, neon arches, LED screens & string lights!
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(118, 0.5, 108), new THREE.MeshStandardMaterial({ color: '#1b2435', roughness: 0.52 }));
+    plaza.position.y = 0.25;
+    plaza.receiveShadow = true;
+    g.add(plaza);
+
+    // Fountain reflecting pool with multi-jet choreography
+    const pool = new THREE.Mesh(
+      new THREE.CylinderGeometry(18, 18.6, 0.45, 32),
+      new THREE.MeshStandardMaterial({ color: '#0d7fb5', roughness: 0.08, metalness: 0.5 })
+    );
+    pool.position.set(0, 0.52, 0);
+    g.add(pool);
+    const poolRim = new THREE.Mesh(
+      new THREE.TorusGeometry(18.2, 0.45, 8, 36),
+      goldAccentMat
+    );
+    poolRim.rotation.x = Math.PI / 2;
+    poolRim.position.y = 0.72;
+    g.add(poolRim);
+
+    const jet = new THREE.Mesh(new THREE.ConeGeometry(2.6, 13, 12), archGlowMat);
+    jet.position.set(0, 6.8, 0);
+    g.add(jet);
+    const subJets: THREE.Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const sj = new THREE.Mesh(new THREE.ConeGeometry(1.0, 6.5, 8), archGlowMat);
+      sj.position.set(Math.cos(ang) * 9.5, 3.6, Math.sin(ang) * 9.5);
+      g.add(sj);
+      subJets.push(sj);
+    }
+    animatedObjects.push((elapsed) => {
+      jet.scale.y = 0.7 + Math.abs(Math.sin(elapsed * 2.4)) * 0.85;
+      subJets.forEach((sj, i) => {
+        sj.scale.y = 0.55 + Math.abs(Math.sin(elapsed * 3.1 + i * 1.1)) * 0.85;
+      });
+    });
+
+    // Illuminated glowing gateway arches + iconic BOULEVARD CITY marquee!
+    const neonGold = register(
+      new THREE.MeshStandardMaterial({ color: '#f5b041', emissive: '#ff9e2c', emissiveIntensity: 0.9 }),
+      0.5,
+      2.6
+    );
+    const neonCyan = register(
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.9 }),
+      0.5,
+      2.5
+    );
+    const neonRose = register(
+      new THREE.MeshStandardMaterial({ color: '#fb7185', emissive: '#f43f5e', emissiveIntensity: 0.85 }),
+      0.5,
+      2.4
+    );
+    for (const [ax, az, mat] of [[-26, 26, neonGold], [26, 26, neonCyan], [-26, -26, neonRose], [26, -26, neonGold]] as const) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(11, 0.85, 8, 24, Math.PI), mat);
+      arch.position.set(ax, 1, az);
+      g.add(arch);
+    }
+    // Main grand Boulevard City entrance sign facing East toward the road drop-off lane!
+    const blvEntranceTex = createSignTexture('BOULEVARD CITY', 'DINING · SHOWS · FOUNTAINS · RIYADH', '#141c33', '#facc15');
+    const blvEntranceMat = new THREE.MeshStandardMaterial({
+      map: blvEntranceTex,
+      emissive: '#ffffff',
+      emissiveMap: blvEntranceTex,
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+    });
+    nightMats.push({ mat: blvEntranceMat, day: 0.5, night: 1.85 });
+    const entryBanner = new THREE.Mesh(new THREE.BoxGeometry(0.9, 6.2, 26), blvEntranceMat);
+    entryBanner.position.set(52, 13.5, 0);
+    const post1 = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 13.5, 10), goldAccentMat);
+    post1.position.set(52, 6.75, -12);
+    const post2 = post1.clone();
+    post2.position.z = 12;
+    g.add(entryBanner, post1, post2);
+
+    // Outdoor café umbrellas, warm tables & glowing pergola light strips around the fountain
+    const umbColors = ['#f59e0b', '#0ea5e9', '#ef4444', '#10b981'];
+    const tableMat = new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.45 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.7, roughness: 0.35 });
+    const cafeCoords = [
+      [-32, -8], [-32, 8], [32, -8], [32, 8], [-12, 34], [12, 34], [-12, -34], [12, -34],
+    ];
+    cafeCoords.forEach(([cx, cz], i) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.0, 8), poleMat);
+      pole.position.set(cx, 1.5, cz);
+      const canopy = new THREE.Mesh(
+        new THREE.ConeGeometry(2.6, 1.1, 8),
+        new THREE.MeshStandardMaterial({ color: umbColors[i % umbColors.length], roughness: 0.65 })
+      );
+      canopy.position.set(cx, 3.2, cz);
+      const tbl = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.85, 12), tableMat);
+      tbl.position.set(cx, 0.42, cz);
+      g.add(pole, canopy, tbl);
+    });
+
+    // Overhead warm festoon string lights crisscrossing the plaza
+    const bulbMat = register(
+      new THREE.MeshStandardMaterial({ color: '#fff7d6', emissive: '#ffcf6e', emissiveIntensity: 1.5 }),
+      0.4,
+      2.6
+    );
+    const bulbGeo = new THREE.SphereGeometry(0.32, 6, 6);
+    for (let sx = -36; sx <= 36; sx += 9) {
+      for (const sz of [-20, 20]) {
+        const b = new THREE.Mesh(bulbGeo, bulbMat);
+        b.position.set(sx, 8.6 + Math.abs(sx) * 0.02, sz);
+        g.add(b);
+      }
+    }
+
+    // Giant LED billboard screens
+    const screen1 = new THREE.Mesh(
+      new THREE.BoxGeometry(28, 13, 1.2),
+      new THREE.MeshBasicMaterial({ map: textures.billboard1 })
+    );
+    screen1.position.set(-22, 11, -34);
+    const screen2 = new THREE.Mesh(
+      new THREE.BoxGeometry(28, 13, 1.2),
+      new THREE.MeshBasicMaterial({ map: textures.billboard2 })
+    );
+    screen2.position.set(22, 11, -34);
+    g.add(screen1, screen2);
+
+    // Corner boutique pavilions with glowing glass strips
+    for (const [bx, bz] of [[-42, -34], [42, -34], [-42, 34], [42, 34]]) {
+      const pav = new THREE.Mesh(new THREE.BoxGeometry(16, 10, 14), new THREE.MeshStandardMaterial({ color: '#242e40', roughness: 0.45, metalness: 0.4 }));
+      pav.position.set(bx, 5, bz);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(16.3, 0.5, 14.3), neonGold);
+      glow.position.set(bx, 9.6, bz);
+      g.add(pav, glow);
+      collidersBox.push({ minX: lm.x + bx - 8, maxX: lm.x + bx + 8, minZ: lm.z + bz - 7, maxZ: lm.z + bz + 7, maxY: 11, isBuilding: true });
+    }
+    collidersCircle.push({ x: lm.x, z: lm.z, r: 17.8, maxY: 4 });
+  } else if (lm.type === 'kingdom_arena') {
+    // Sleek glowing modern stadium arena dome
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(48, 52, 16, 28),
+      new THREE.MeshStandardMaterial({ color: '#1b2840', metalness: 0.65, roughness: 0.3 })
+    );
+    base.position.y = 8;
+    base.castShadow = !isSoftwareGl;
+    g.add(base);
+
+    const roof = new THREE.Mesh(
+      new THREE.SphereGeometry(48, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.4),
+      new THREE.MeshStandardMaterial({ color: '#c4cdd9', metalness: 0.72, roughness: 0.28 })
+    );
+    roof.position.y = 14;
+    roof.scale.y = 0.5;
+    g.add(roof);
+
+    // Glowing arena halo ring
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(49.5, 0.9, 10, 42), archGlowMat);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 14.5;
+    g.add(halo);
+
+    // Floodlight pylons
+    const goldHalo = register(
+      new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffd98a', emissiveIntensity: 0.3 }),
+      0.15,
+      2.8
+    );
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 44, 8), goldAccentMat);
+      mast.position.set(Math.cos(a) * 52, 22, Math.sin(a) * 52);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 2), goldHalo);
+      head.position.set(mast.position.x, 44, mast.position.z);
+      head.lookAt(0, 20, 0);
+      g.add(mast, head);
+    }
+
+    collidersCircle.push({ x: lm.x, z: lm.z, r: 51, maxY: 36 });
+  } else if (lm.type === 'masmak') {
+    // Historic Masmak Fortress: Najdi clay-brick citadel + 4 tapered watchtowers!
+    const keep = new THREE.Mesh(new THREE.BoxGeometry(50, 14, 44), najdiMat);
+    keep.position.y = 7;
+    keep.castShadow = !isSoftwareGl;
+    g.add(keep);
+
+    // Wooden citadel gate
+    const gate = new THREE.Mesh(
+      new THREE.BoxGeometry(6.5, 8.5, 1.2),
+      new THREE.MeshStandardMaterial({ color: '#5c3c22', roughness: 0.85 })
+    );
+    gate.position.set(0, 4.3, -22.2);
+    g.add(gate);
+
+    // Corner watchtowers
+    for (const [tx, tz] of [[-25, -22], [25, -22], [-25, 22], [25, 22]]) {
+      const wt = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.2, 21, 14), najdiMat);
+      wt.position.set(tx, 10.5, tz);
+      wt.castShadow = !isSoftwareGl;
+      g.add(wt);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 1.6, 14), new THREE.MeshStandardMaterial({ color: '#b88f64', roughness: 0.88 }));
+      cap.position.set(tx, 21.4, tz);
+      g.add(cap);
+    }
+    // Serrated triangular battlements
+    const battGeo = new THREE.ConeGeometry(1.6, 2.6, 4);
+    for (let bx = -22; bx <= 22; bx += 5.5) {
+      for (const bz of [-22, 22]) {
+        const bt = new THREE.Mesh(battGeo, najdiMat);
+        bt.position.set(bx, 15.2, bz);
+        g.add(bt);
+      }
+    }
+    collidersBox.push({ minX: lm.x - 27, maxX: lm.x + 27, minZ: lm.z - 24, maxZ: lm.z + 24, maxY: 22, isBuilding: true });
+  } else if (lm.type === 'national_museum') {
+    // Sweeping curved sandstone crescent museum
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(92, 0.5, 62), new THREE.MeshStandardMaterial({ color: '#dfd2be', roughness: 0.72 }));
+    plaza.position.y = 0.25;
+    g.add(plaza);
+
+    const stone = new THREE.MeshStandardMaterial({ color: '#e2cba5', roughness: 0.68 });
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(74, 15, 22), stone);
+    wing.position.set(0, 7.5, 10);
+    wing.castShadow = !isSoftwareGl;
+    g.add(wing);
+
+    const crescent = new THREE.Mesh(
+      new THREE.CylinderGeometry(28, 28, 18, 24, 1, false, 0, Math.PI),
+      stone
+    );
+    crescent.rotation.z = Math.PI / 2;
+    crescent.rotation.y = Math.PI / 2;
+    crescent.position.set(0, 0.5, 0);
+    crescent.scale.set(0.65, 1, 1.3);
+    g.add(crescent);
+
+    const pool = new THREE.Mesh(
+      new THREE.BoxGeometry(52, 0.35, 12),
+      new THREE.MeshStandardMaterial({ color: '#218eb5', roughness: 0.12, metalness: 0.3 })
+    );
+    pool.position.set(0, 0.55, -18);
+    g.add(pool);
+
+    const bannerMat = register(new THREE.MeshStandardMaterial({ color: '#1b2638', emissive: '#d4a64a', emissiveIntensity: 0.25 }), 0.2, 1.2);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 0.6), bannerMat);
+    sign.position.set(0, 17, -1);
+    g.add(sign);
+
+    collidersBox.push({ minX: lm.x - 38, maxX: lm.x + 38, minZ: lm.z - 2, maxZ: lm.z + 24, maxY: 22, isBuilding: true });
+  } else if (lm.type === 'grand_mosque') {
+    // Imam Turki bin Abdullah Grand Mosque: limestone colonnades, central dome, twin tall minarets
+    const limestone = new THREE.MeshStandardMaterial({ color: '#ede0c8', roughness: 0.66 });
+    const courtyard = new THREE.Mesh(new THREE.BoxGeometry(84, 0.7, 78), limestone);
+    courtyard.position.y = 0.35;
+    g.add(courtyard);
+
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(62, 14, 42), limestone);
+    hall.position.set(0, 7.5, 12);
+    hall.castShadow = !isSoftwareGl;
+    g.add(hall);
+
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(12.5, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), limestone);
+    dome.position.set(0, 14.2, 12);
+    g.add(dome);
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.9, 5, 8), goldAccentMat);
+    finial.position.set(0, 28.5, 12);
+    g.add(finial);
+
+    // Twin iconic slender minarets
+    for (const mx of [-32, 32]) {
+      const mBase = new THREE.Mesh(new THREE.BoxGeometry(5.5, 36, 5.5), limestone);
+      mBase.position.set(mx, 18.5, -20);
+      mBase.castShadow = !isSoftwareGl;
+      const mBalc = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.4, 7.2), goldAccentMat);
+      mBalc.position.set(mx, 36.5, -20);
+      const mTop = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.5, 14, 8), limestone);
+      mTop.position.set(mx, 44, -20);
+      const mCap = new THREE.Mesh(new THREE.ConeGeometry(2.0, 5.5, 8), goldAccentMat);
+      mCap.position.set(mx, 53.5, -20);
+      g.add(mBase, mBalc, mTop, mCap);
+    }
+
+    // Courtyard glowing lantern perimeter
+    const lanternMat = register(new THREE.MeshStandardMaterial({ color: '#fff3d4', emissive: '#ffcf7a', emissiveIntensity: 0.2 }), 0.1, 2.2);
+    for (let cx = -30; cx <= 30; cx += 15) {
+      const lan = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), lanternMat);
+      lan.position.set(cx, 5.5, -14);
+      g.add(lan);
+    }
+
+    collidersBox.push({ minX: lm.x - 32, maxX: lm.x + 32, minZ: lm.z - 10, maxZ: lm.z + 34, maxY: 32, isBuilding: true });
+  }
+
+  scene.add(g);
+}
+
+function buildBusiness(
+  scene: THREE.Scene,
+  biz: BusinessDef,
+  textures: TextureBundle,
+  collidersBox: ColliderBox[],
+  nightMats: Array<{ mat: THREE.MeshStandardMaterial; day: number; night: number }>,
+  animatedObjects: Array<(elapsed: number) => void>,
+  isSoftwareGl: boolean
+): DoorEntry {
+  const g = new THREE.Group();
+  g.position.set(biz.x, 0, biz.z);
+  g.rotation.y = biz.rotation;
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: biz.wallColor, roughness: 0.72 });
+  const W = biz.width;
+  const D = biz.depth;
+  const H = biz.height;
+
+  // Gas station canopy structure
+  if (biz.category === 'gas_station') {
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(W, 1.3, D), new THREE.MeshStandardMaterial({ color: '#0f3628', roughness: 0.45 }));
+    canopy.position.y = H;
+    canopy.castShadow = !isSoftwareGl;
+    g.add(canopy);
+    for (const px of [-W * 0.36, W * 0.36]) {
+      for (const pz of [-D * 0.32, D * 0.32]) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, H, 10), wallMat);
+        col.position.set(px, H * 0.5, pz);
+        g.add(col);
+      }
+    }
+    // Fuel pumps
+    for (const fx of [-6, 0, 6]) {
+      const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.8), new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.38 }));
+      pump.position.set(fx, 1.1, 0);
+      g.add(pump);
+    }
+  } else if (biz.hasInterior) {
+    // WALK-IN BUILDING with real interior walls, doorway gap, glowing interior lighting, and props!
+    const t = 0.55;
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.16, D), new THREE.MeshStandardMaterial({ map: textures.tileFloor, roughness: 0.55 }));
+    floor.position.y = 0.08;
+    floor.receiveShadow = true;
+    g.add(floor);
+
+    // Roof
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.6, 0.6, D + 0.6), wallMat);
+    roof.position.y = H;
+    roof.castShadow = !isSoftwareGl;
+    g.add(roof);
+
+    // Back wall (-Z), Left wall (-X), Right wall (+X)
+    const back = new THREE.Mesh(new THREE.BoxGeometry(W, H, t), wallMat);
+    back.position.set(0, H * 0.5, -D * 0.5 + t * 0.5);
+    const left = new THREE.Mesh(new THREE.BoxGeometry(t, H, D), wallMat);
+    left.position.set(-W * 0.5 + t * 0.5, H * 0.5, 0);
+    const right = new THREE.Mesh(new THREE.BoxGeometry(t, H, D), wallMat);
+    right.position.set(W * 0.5 - t * 0.5, H * 0.5, 0);
+    g.add(back, left, right);
+
+    // Front wall split around a generous 3.8m doorway!
+    const sideW = (W - 4.0) * 0.5;
+    const frontL = new THREE.Mesh(new THREE.BoxGeometry(sideW, H, t), wallMat);
+    frontL.position.set(-(2.0 + sideW * 0.5), H * 0.5, D * 0.5 - t * 0.5);
+    const frontR = new THREE.Mesh(new THREE.BoxGeometry(sideW, H, t), wallMat);
+    frontR.position.set(2.0 + sideW * 0.5, H * 0.5, D * 0.5 - t * 0.5);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.2, H - 3.6, t), wallMat);
+    lintel.position.set(0, 3.6 + (H - 3.6) * 0.5, D * 0.5 - t * 0.5);
+    g.add(frontL, frontR, lintel);
+
+    // Warm glowing interior ceiling light panel
+    const ceilMat = new THREE.MeshStandardMaterial({ color: '#fff5df', emissive: '#ffcf86', emissiveIntensity: 1.5 });
+    nightMats.push({ mat: ceilMat, day: 0.9, night: 2.2 });
+    const ceilLight = new THREE.Mesh(new THREE.BoxGeometry(W * 0.55, 0.14, D * 0.45), ceilMat);
+    ceilLight.position.set(0, H - 0.45, 0);
+    g.add(ceilLight);
+
+    // Warm floor-to-ceiling glowing glass windows on Page Shawarma House!
+    if (biz.id === 'page_shawarma') {
+      const glassFrameMat = new THREE.MeshStandardMaterial({ color: '#211812', roughness: 0.4, metalness: 0.6 });
+      const glowGlassMat = new THREE.MeshBasicMaterial({
+        color: '#ffce7d',
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+      });
+      for (const wx of [-W * 0.34, W * 0.34]) {
+        const gPane = new THREE.Mesh(new THREE.BoxGeometry(W * 0.24, 4.4, 0.14), glowGlassMat);
+        gPane.position.set(wx, 2.3, D * 0.5 - 0.08);
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.8, 0.28), glassFrameMat);
+        mullion.position.set(wx, 2.4, D * 0.5 - 0.08);
+        g.add(gPane, mullion);
+      }
+      // Subtle counter staff silhouette glowing warmly inside
+      const staffBody = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 0.4), new THREE.MeshStandardMaterial({ color: '#1a1d26' }));
+      staffBody.position.set(2.8, 1.5, -D * 0.14);
+      const staffHead = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), new THREE.MeshStandardMaterial({ color: '#d8a67d' }));
+      staffHead.position.set(2.8, 2.2, -D * 0.14);
+      g.add(staffBody, staffHead);
+    }
+
+    // Detailed interior props by theme!
+    if (biz.interiorTheme === 'shawarma') {
+      // Service counter
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(W * 0.62, 1.1, 1.4), new THREE.MeshStandardMaterial({ color: '#4a2518', roughness: 0.6 }));
+      counter.position.set(0, 0.58, -D * 0.24);
+      g.add(counter);
+      // Glowing menu board on back wall
+      const menu = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 3.2), new THREE.MeshBasicMaterial({ map: textures.shawarmaMenu }));
+      menu.position.set(0, 4.2, -D * 0.5 + 0.72);
+      g.add(menu);
+      // Rotating Shawarma spit cone!
+      const spitMat = new THREE.MeshStandardMaterial({ color: '#a85a26', roughness: 0.68 });
+      const spit = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.36, 1.65, 14), spitMat);
+      spit.position.set(-2.5, 2.1, -D * 0.34);
+      g.add(spit);
+      animatedObjects.push((elapsed) => {
+        spit.rotation.y = elapsed * 1.4;
+      });
+      // Booth tables
+      for (const tx of [-W * 0.32, W * 0.32]) {
+        const tbl = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 1.3), new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.4 }));
+        tbl.position.set(tx, 0.48, D * 0.12);
+        g.add(tbl);
+      }
+    } else if (biz.interiorTheme === 'coffee') {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(W * 0.58, 1.15, 1.3), new THREE.MeshStandardMaterial({ color: '#3b281c', roughness: 0.55 }));
+      bar.position.set(0, 0.6, -D * 0.22);
+      const espresso = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), new THREE.MeshStandardMaterial({ color: '#b5b8bf', metalness: 0.85, roughness: 0.2 }));
+      espresso.position.set(0, 1.55, -D * 0.22);
+      g.add(bar, espresso);
+    } else if (biz.interiorTheme === 'saudi') {
+      // Woven crimson Najdi carpet & golden low majlis cushions
+      const rug = new THREE.Mesh(new THREE.BoxGeometry(W * 0.62, 0.08, D * 0.48), new THREE.MeshStandardMaterial({ color: '#7a1f24', roughness: 0.92 }));
+      rug.position.set(0, 0.18, -D * 0.08);
+      g.add(rug);
+      for (const cx of [-4, 0, 4]) {
+        const cushion = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.48, 1.2), new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.82 }));
+        cushion.position.set(cx, 0.44, -D * 0.32);
+        g.add(cushion);
+      }
+    } else if (biz.interiorTheme === 'garage') {
+      // Showroom glowing gold turntable circle
+      const pad = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.6, 4.9, 0.22, 28),
+        new THREE.MeshStandardMaterial({ color: '#1b263b', metalness: 0.7, roughness: 0.25 })
+      );
+      pad.position.set(0, 0.18, -0.5);
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(4.75, 0.14, 8, 32),
+        new THREE.MeshStandardMaterial({ color: '#d4a64a', emissive: '#d4a64a', emissiveIntensity: 0.9 })
+      );
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(0, 0.3, -0.5);
+      g.add(pad, rim);
+    } else if (biz.interiorTheme === 'bank') {
+      // Walk-in Bank Interior: marble counter, gold teller barrier, ATM wall, round steel vault door!
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(W * 0.66, 1.2, 1.3), new THREE.MeshStandardMaterial({ color: '#0c2340', roughness: 0.35, metalness: 0.25 }));
+      desk.position.set(0, 0.6, -D * 0.22);
+      const goldTop = new THREE.Mesh(new THREE.BoxGeometry(W * 0.68, 0.14, 1.45), new THREE.MeshStandardMaterial({ color: '#d4a64a', metalness: 0.9, roughness: 0.2 }));
+      goldTop.position.set(0, 1.26, -D * 0.22);
+      const barrier = new THREE.Mesh(
+        new THREE.BoxGeometry(W * 0.64, 1.4, 0.08),
+        new THREE.MeshBasicMaterial({ color: '#93c5fd', transparent: true, opacity: 0.26 })
+      );
+      barrier.position.set(0, 2.0, -D * 0.22);
+      const vault = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.2, 2.2, 0.4, 24),
+        new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.92, roughness: 0.22 })
+      );
+      vault.rotation.x = Math.PI / 2;
+      vault.position.set(0, 2.8, -D * 0.5 + 0.8);
+      const atmMat = new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.7 });
+      const atm1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.6), atmMat);
+      atm1.position.set(-W * 0.34, 1.1, D * 0.12);
+      const atm2 = atm1.clone();
+      atm2.position.x = -W * 0.34 + 1.5;
+      g.add(desk, goldTop, barrier, vault, atm1, atm2);
+    } else if (biz.interiorTheme === 'grocery') {
+      // Walk-in Grocery Store (Riyadh Fresh Market): checkout register + glowing shelves + drinks cooler!
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.05, 1.4), new THREE.MeshStandardMaterial({ color: '#0e3b2e', roughness: 0.45 }));
+      counter.position.set(0, 0.54, D * 0.16);
+      const registerMat = new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#f59e0b', emissiveIntensity: 0.85, roughness: 0.25 });
+      const registerBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.7), registerMat);
+      registerBox.position.set(0, 1.4, D * 0.16);
+      // Glowing produce & snack aisle shelves
+      const shelfColors = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6'];
+      for (let i = 0; i < 4; i++) {
+        const sx = -W * 0.34 + i * 4.5;
+        if (Math.abs(sx) < 2.2) continue;
+        const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 6.2), new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.55 }));
+        shelf.position.set(sx, 1.1, -D * 0.14);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.32, 6.0), new THREE.MeshStandardMaterial({ color: shelfColors[i], emissive: shelfColors[i], emissiveIntensity: 0.28 }));
+        strip.position.set(sx, 2.2, -D * 0.14);
+        g.add(shelf, strip);
+      }
+      // Illuminated drinks cooler along back wall
+      const cooler = new THREE.Mesh(
+        new THREE.BoxGeometry(W * 0.7, 3.0, 1.1),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#7dd3fc', emissiveIntensity: 0.55, roughness: 0.2 })
+      );
+      cooler.position.set(0, 1.5, -D * 0.5 + 1.2);
+      g.add(counter, registerBox, cooler);
+    }
+
+    // Add outer perimeter wall colliders leaving doorway open so player can walk right in!
+    const cos = Math.cos(biz.rotation);
+    const sin = Math.sin(biz.rotation);
+    const toWorld = (lx: number, lz: number) => ({
+      x: biz.x + lx * cos + lz * sin,
+      z: biz.z - lx * sin + lz * cos,
+    });
+    const backPt = toWorld(0, -D * 0.5 + 0.4);
+    const side1Pt = toWorld(-W * 0.5 + 0.4, 0);
+    const side2Pt = toWorld(W * 0.5 - 0.4, 0);
+    // Conservative colliders aligned with world axes for clean sliding
+    const isFlippedZ = Math.abs(Math.sin(biz.rotation)) < 0.5;
+    if (isFlippedZ) {
+      collidersBox.push({ minX: backPt.x - W * 0.5, maxX: backPt.x + W * 0.5, minZ: backPt.z - 0.6, maxZ: backPt.z + 0.6, maxY: H });
+      collidersBox.push({ minX: side1Pt.x - 0.6, maxX: side1Pt.x + 0.6, minZ: side1Pt.z - D * 0.5, maxZ: side1Pt.z + D * 0.5, maxY: H });
+      collidersBox.push({ minX: side2Pt.x - 0.6, maxX: side2Pt.x + 0.6, minZ: side2Pt.z - D * 0.5, maxZ: side2Pt.z + D * 0.5, maxY: H });
+    } else {
+      collidersBox.push({ minX: backPt.x - 0.6, maxX: backPt.x + 0.6, minZ: backPt.z - W * 0.5, maxZ: backPt.z + W * 0.5, maxY: H });
+      collidersBox.push({ minX: side1Pt.x - D * 0.5, maxX: side1Pt.x + D * 0.5, minZ: side1Pt.z - 0.6, maxZ: side1Pt.z + 0.6, maxY: H });
+      collidersBox.push({ minX: side2Pt.x - D * 0.5, maxX: side2Pt.x + D * 0.5, minZ: side2Pt.z - 0.6, maxZ: side2Pt.z + 0.6, maxY: H });
+    }
+  } else {
+    // Exterior retail storefront with illuminated window facade
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = !isSoftwareGl;
+    body.receiveShadow = true;
+    g.add(body);
+
+    const winMat = new THREE.MeshStandardMaterial({
+      color: '#1b2c44',
+      emissive: biz.signAccent,
+      emissiveIntensity: 0.14,
+      metalness: 0.65,
+      roughness: 0.18,
+    });
+    nightMats.push({ mat: winMat, day: 0.1, night: 0.72 });
+    const win = new THREE.Mesh(new THREE.BoxGeometry(W * 0.76, H * 0.52, 0.2), winMat);
+    win.position.set(0, H * 0.34, D * 0.5 + 0.08);
+    g.add(win);
+
+    // Axis-aligned collision box
+    const rot90 = Math.abs(Math.sin(biz.rotation)) > 0.5;
+    const hw = rot90 ? D * 0.5 : W * 0.5;
+    const hd = rot90 ? W * 0.5 : D * 0.5;
+    collidersBox.push({ minX: biz.x - hw, maxX: biz.x + hw, minZ: biz.z - hd, maxZ: biz.z + hd, maxY: H, isBuilding: true });
+  }
+
+  // Glowing Door Pivot (hinged at doorway side!)
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(-1.6, 0, biz.category === 'gas_station' ? 0 : D * 0.5 - 0.15);
+  if (biz.category !== 'gas_station') {
+    const doorMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 3.4, 0.18),
+      new THREE.MeshPhysicalMaterial({
+        color: '#253954',
+        emissive: biz.signAccent,
+        emissiveIntensity: 0.12,
+        transparent: true,
+        opacity: 0.75,
+        metalness: 0.3,
+        roughness: 0.15,
+      })
+    );
+    doorMesh.position.set(1.6, 1.75, 0);
+    doorPivot.add(doorMesh);
+  }
+  g.add(doorPivot);
+
+  // Glowing Business Sign above entrance
+  const signTex =
+    biz.id === 'page_shawarma'
+      ? textures.shawarmaMarquee
+      : biz.id === 'careplus_pharmacy'
+      ? textures.pharmacySign
+      : createSignTexture(biz.name, biz.tagline, biz.signColor, biz.signAccent);
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    emissive: '#ffffff',
+    emissiveMap: signTex,
+    emissiveIntensity: biz.id === 'page_shawarma' || biz.id === 'careplus_pharmacy' ? 0.85 : 0.45,
+    roughness: 0.25,
+  });
+  nightMats.push({
+    mat: signMat,
+    day: biz.id === 'page_shawarma' ? 0.55 : 0.35,
+    night: biz.id === 'page_shawarma' || biz.id === 'careplus_pharmacy' ? 1.85 : 1.45,
+  });
+  const signW = biz.id === 'page_shawarma' ? W * 1.02 : Math.min(W * 0.92, 13.5);
+  const signH = biz.id === 'page_shawarma' ? 4.2 : 2.9;
+  const signMesh = new THREE.Mesh(new THREE.BoxGeometry(signW, signH, 0.42), signMat);
+  signMesh.position.set(0, H + (biz.id === 'page_shawarma' ? 1.45 : 1.35), D * 0.5 - 0.05);
+  g.add(signMesh);
+
+  scene.add(g);
+
+  // Calculate world door position
+  const cos = Math.cos(biz.rotation);
+  const sin = Math.sin(biz.rotation);
+  const doorLocalZ = biz.category === 'gas_station' ? 0 : D * 0.5 + 1.2;
+  const worldPos = new THREE.Vector3(biz.x + doorLocalZ * sin, 0, biz.z + doorLocalZ * cos);
+
+  return {
+    business: biz,
+    pivot: doorPivot,
+    openAmount: 0,
+    targetOpen: 0,
+    worldPos,
+    interiorCenter: biz.hasInterior ? new THREE.Vector3(biz.x, 0, biz.z) : undefined,
+    interiorRadius: biz.hasInterior ? Math.min(W, D) * 0.42 : undefined,
+  };
+}
+
+function populateDistrictBuildings(
+  scene: THREE.Scene,
+  glassMat: THREE.MeshStandardMaterial,
+  najdiMat: THREE.MeshStandardMaterial,
+  collidersBox: ColliderBox[],
+  isSoftwareGl: boolean
+): void {
+  const blockCenters: Array<{ x: number; z: number; hMin: number; hMax: number; modern: boolean }> = [
+    // Inner luxury ring skyscrapers & residential towers
+    { x: -95, z: -245, hMin: 42, hMax: 88, modern: true },
+    { x: -45, z: -250, hMin: 36, hMax: 72, modern: true },
+    { x: 52, z: -245, hMin: 38, hMax: 78, modern: true },
+    { x: 108, z: -250, hMin: 30, hMax: 60, modern: true },
+    { x: -420, z: -250, hMin: 26, hMax: 52, modern: true },
+    { x: -420, z: -85, hMin: 20, hMax: 44, modern: true },
+    { x: -420, z: 85, hMin: 16, hMax: 34, modern: false },
+    { x: -420, z: 250, hMin: 10, hMax: 22, modern: false },
+    { x: 420, z: -250, hMin: 28, hMax: 62, modern: true },
+    { x: 420, z: -85, hMin: 24, hMax: 48, modern: true },
+    { x: 420, z: 85, hMin: 12, hMax: 26, modern: false },
+    { x: 420, z: 250, hMin: 10, hMax: 20, modern: false },
+    { x: -250, z: -420, hMin: 30, hMax: 64, modern: true },
+    { x: -85, z: -420, hMin: 26, hMax: 56, modern: true },
+    { x: 85, z: -420, hMin: 28, hMax: 60, modern: true },
+    { x: 250, z: -420, hMin: 24, hMax: 48, modern: true },
+    { x: -250, z: 420, hMin: 10, hMax: 22, modern: false },
+    { x: -85, z: 420, hMin: 10, hMax: 22, modern: false },
+    { x: 85, z: 420, hMin: 10, hMax: 20, modern: false },
+    { x: 250, z: 420, hMin: 12, hMax: 24, modern: false },
+  ];
+
+  // Deterministic pseudo-random helper so skyline stays balanced every load
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (const blk of blockCenters) {
+    const count = 3;
+    for (let i = 0; i < count; i++) {
+      const ox = (i - 1) * 28 + (rand() - 0.5) * 8;
+      const oz = (rand() - 0.5) * 34;
+      const w = 16 + rand() * 14;
+      const d = 16 + rand() * 14;
+      const h = blk.hMin + rand() * (blk.hMax - blk.hMin);
+      const px = blk.x + ox;
+      const pz = blk.z + oz;
+
+      const mat = blk.modern ? glassMat : najdiMat;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(px, h * 0.5, pz);
+      mesh.castShadow = !isSoftwareGl && h < 50;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      // Rooftop mechanical crown / Najdi parapet
+      const crown = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.72, 2.2, d * 0.72),
+        new THREE.MeshStandardMaterial({ color: blk.modern ? '#202b3c' : '#c69f73', roughness: 0.7 })
+      );
+      crown.position.set(px, h + 1.1, pz);
+      scene.add(crown);
+
+      collidersBox.push({ minX: px - w * 0.5, maxX: px + w * 0.5, minZ: pz - d * 0.5, maxZ: pz + d * 0.5, maxY: h + 2, isBuilding: true });
+    }
+  }
+}
+
+function populatePalms(
+  scene: THREE.Scene,
+  collidersCircle: ColliderCircle[],
+  isSoftwareGl: boolean
+): void {
+  const palmSpots: Array<{ x: number; z: number; s: number }> = [];
+
+  // Line King Fahd Highway & Tahlia Street with iconic Riyadh date palms!
+  for (let z = -420; z <= 420; z += 36) {
+    if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 160) < 22 || Math.abs(Math.abs(z) - 340) < 38) continue;
+    palmSpots.push({ x: -20.5, z, s: 0.9 + (Math.abs(z) % 5) * 0.05 });
+    palmSpots.push({ x: 20.5, z, s: 0.95 + (Math.abs(z) % 4) * 0.05 });
+  }
+  for (let x = -420; x <= 420; x += 42) {
+    if (Math.abs(x) < 32 || Math.abs(Math.abs(x) - 160) < 22 || Math.abs(Math.abs(x) - 340) < 38) continue;
+    palmSpots.push({ x, z: -18.5, s: 0.92 });
+    palmSpots.push({ x, z: 18.5, s: 0.98 });
+  }
+  // Park palm clusters
+  for (const pk of PARKS) {
+    palmSpots.push({ x: pk.x - pk.w * 0.3, z: pk.z - pk.d * 0.3, s: 1.1 });
+    palmSpots.push({ x: pk.x + pk.w * 0.3, z: pk.z - pk.d * 0.3, s: 1.05 });
+    palmSpots.push({ x: pk.x - pk.w * 0.3, z: pk.z + pk.d * 0.3, s: 1.15 });
+    palmSpots.push({ x: pk.x + pk.w * 0.3, z: pk.z + pk.d * 0.3, s: 0.95 });
+  }
+
+  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 7.2, 7);
+  trunkGeo.translate(0, 3.6, 0);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 0.92 });
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, palmSpots.length);
+  trunks.castShadow = !isSoftwareGl;
+
+  const crownGeo = new THREE.ConeGeometry(2.8, 2.2, 7);
+  crownGeo.rotateX(Math.PI);
+  crownGeo.translate(0, 7.6, 0);
+  const crownMat = new THREE.MeshStandardMaterial({ color: '#2f6e34', roughness: 0.8 });
+  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, palmSpots.length);
+
+  const upperGeo = new THREE.ConeGeometry(2.1, 1.8, 7);
+  upperGeo.translate(0, 8.2, 0);
+  const uppers = new THREE.InstancedMesh(upperGeo, new THREE.MeshStandardMaterial({ color: '#428740', roughness: 0.78 }), palmSpots.length);
+
+  const dummy = new THREE.Object3D();
+  const colorVar = new THREE.Color();
+
+  palmSpots.forEach((p, idx) => {
+    dummy.position.set(p.x, 0, p.z);
+    dummy.rotation.set(0, idx * 1.1, 0);
+    dummy.scale.setScalar(p.s);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(idx, dummy.matrix);
+    crowns.setMatrixAt(idx, dummy.matrix);
+    uppers.setMatrixAt(idx, dummy.matrix);
+
+    colorVar.setHSL(0.32 + ((idx % 5) - 2) * 0.015, 0.42, 0.32 + (idx % 3) * 0.04);
+    crowns.setColorAt(idx, colorVar);
+
+    collidersCircle.push({ x: p.x, z: p.z, r: 0.65, maxY: 7 });
+  });
+
+  trunks.computeBoundingSphere();
+  crowns.computeBoundingSphere();
+  uppers.computeBoundingSphere();
+  scene.add(trunks, crowns, uppers);
+}
+
+function populateStreetlights(scene: THREE.Scene, bulbMat: THREE.MeshStandardMaterial): void {
+  const lampPositions: Array<{ x: number; z: number; rotY: number }> = [];
+  for (let z = -440; z <= 440; z += 48) {
+    if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 340) < 38) continue;
+    lampPositions.push({ x: -18.5, z, rotY: 0 });
+    lampPositions.push({ x: 18.5, z, rotY: Math.PI });
+  }
+  for (let x = -440; x <= 440; x += 56) {
+    if (Math.abs(x) < 28 || Math.abs(Math.abs(x) - 340) < 38) continue;
+    lampPositions.push({ x, z: -16.2, rotY: -Math.PI / 2 });
+    lampPositions.push({ x, z: 16.2, rotY: Math.PI / 2 });
+  }
+
+  const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 8.2, 6);
+  poleGeo.translate(0, 4.1, 0);
+  const armGeo = new THREE.BoxGeometry(2.2, 0.12, 0.14);
+  armGeo.translate(1.0, 8.15, 0);
+  const bulbGeo = new THREE.BoxGeometry(0.65, 0.18, 0.35);
+  bulbGeo.translate(1.85, 8.0, 0);
+
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#3a4250', metalness: 0.72, roughness: 0.38 });
+  const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampPositions.length);
+  const arms = new THREE.InstancedMesh(armGeo, poleMat, lampPositions.length);
+  const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lampPositions.length);
+
+  const dummy = new THREE.Object3D();
+  lampPositions.forEach((p, idx) => {
+    dummy.position.set(p.x, 0, p.z);
+    dummy.rotation.set(0, p.rotY, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    poles.setMatrixAt(idx, dummy.matrix);
+    arms.setMatrixAt(idx, dummy.matrix);
+    bulbs.setMatrixAt(idx, dummy.matrix);
+  });
+
+  poles.computeBoundingSphere();
+  arms.computeBoundingSphere();
+  bulbs.computeBoundingSphere();
+  scene.add(poles, arms, bulbs);
+}

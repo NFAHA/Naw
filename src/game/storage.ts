@@ -1,0 +1,85 @@
+import { SaveData } from './types';
+import { VEHICLE_SPECS } from './vehicleSpecs';
+
+const STORAGE_KEY = 'apex_drop_riyadh_save_v1';
+
+export function getDefaultSave(): SaveData {
+  const vehicleColors: Record<string, string> = {};
+  for (const v of VEHICLE_SPECS) {
+    vehicleColors[v.id] = v.defaultColor;
+  }
+
+  return {
+    coins: 25750,
+    level: 12,
+    xp: 480,
+    ownedUpgrades: [],
+    unlockedVehicles: VEHICLE_SPECS.filter((v) => v.unlockedByDefault).map((v) => v.id),
+    selectedVehicleId: 'sovereign',
+    vehicleColors,
+    completedMissions: [],
+    characterStyle: {
+      outfitId: 'crown_black',
+      hatId: 'none',
+      hairStyle: 'spiky',
+      hairColor: '#452414',
+    },
+    settings: {
+      timeMode: 'night',
+      manualHour: 19.15, // Vibrant electric Riyadh blue-hour twilight!
+      graphicsQuality: 'high',
+      steeringStyle: 'buttons',
+      showTouchControls: true,
+      audio: {
+        masterVolume: 0.78,
+        sfxVolume: 0.7,
+        ambienceVolume: 0.45,
+        radioVolume: 0.65,
+      },
+    },
+  };
+}
+
+export function loadSave(): SaveData {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return getDefaultSave();
+    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const def = getDefaultSave();
+    return {
+      ...def,
+      ...parsed,
+      level: typeof parsed.level === 'number' ? parsed.level : def.level,
+      xp: typeof parsed.xp === 'number' ? parsed.xp : def.xp,
+      ownedUpgrades: Array.isArray(parsed.ownedUpgrades) ? parsed.ownedUpgrades : [],
+      unlockedVehicles:
+        Array.isArray(parsed.unlockedVehicles) && parsed.unlockedVehicles.length > 0
+          ? Array.from(new Set([...def.unlockedVehicles, ...parsed.unlockedVehicles]))
+          : def.unlockedVehicles,
+      vehicleColors: { ...def.vehicleColors, ...(parsed.vehicleColors ?? {}) },
+      completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
+      characterStyle: {
+        ...def.characterStyle,
+        ...(parsed.characterStyle ?? {}),
+      },
+      settings: {
+        ...def.settings,
+        ...(parsed.settings ?? {}),
+        audio: {
+          ...def.settings.audio,
+          ...(parsed.settings?.audio ?? {}),
+        },
+      },
+    };
+  } catch {
+    return getDefaultSave();
+  }
+}
+
+export function persistSave(data: SaveData): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore quota errors
+  }
+}

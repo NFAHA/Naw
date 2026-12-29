@@ -1,0 +1,1464 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { AudioEngine } from './audio';
+import { buildRiyadhCity, CityBuildResult } from './cityBuilder';
+import { MISSIONS } from './missions';
+import { buildPlayerCharacter, PlayerCharacter } from './player';
+import { createSkySystem, SkySystem } from './sky';
+import { loadSave, persistSave } from './storage';
+import { createProceduralTextures, TextureBundle } from './textures';
+import { createCityLife, CityLifeSystem } from './traffic';
+import {
+  CameraMode,
+  CharacterStyle,
+  GameScreen,
+  GameSettings,
+  HudSnapshot,
+  InteractPrompt,
+  NotificationToast,
+  SaveData,
+  TimeMode,
+  TouchInputState,
+  VehicleSpec,
+  WaypointTarget,
+} from './types';
+import { buildVehicleModel, VehicleVisual } from './vehicles';
+import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
+import { getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
+
+interface LiveVehicle {
+  spec: VehicleSpec;
+  visual: VehicleVisual;
+  x: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  speed: number; // forward signed m/s
+  steerAngle: number;
+  wheelSpin: number;
+  paintHex: string;
+}
+
+const _camTarget = new THREE.Vector3();
+const _camDesired = new THREE.Vector3();
+const _tempDir = new THREE.Vector3();
+
+function detectSoftwareGl(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+export class GameEngine {
+  private container: HTMLElement;
+  private onSnapshot: (snap: HudSnapshot) => void;
+
+  private isSoftwareGl = false;
+  private renderer!: THREE.WebGLRenderer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+  private textures!: TextureBundle;
+  private sky!: SkySystem;
+  private city!: CityBuildResult;
+  private cityLife!: CityLifeSystem;
+  private player!: PlayerCharacter;
+  private vehicles: LiveVehicle[] = [];
+  private beaconGroup!: THREE.Group;
+  private beaconRing!: THREE.Mesh;
+  private audio!: AudioEngine;
+
+  // Game state
+  private save: SaveData;
+  private screen: GameScreen = 'menu';
+  private cameraMode: CameraMode = 'chase';
+  private hourOfDay = 15.5;
+  private headlightsManual = false;
+  private nightFactor = 0;
+
+  // Player state
+  private playerX = PLAYER_SPAWN.x;
+  private playerY = 0;
+  private playerZ = PLAYER_SPAWN.z;
+  private playerVy = 0;
+  private playerYaw = PLAYER_SPAWN.yaw;
+  private isGrounded = true;
+  private activeVehicle: LiveVehicle | null = null;
+  private insideBusinessName: string | null = null;
+
+  // Waypoint, missions & wanted heat
+  private customWaypoint: WaypointTarget | null = null;
+  private currentToast: NotificationToast | null = null;
+  private toastTimer = 0;
+  private toastCounter = 0;
+  private wantedLevel = 0;
+  private wantedTimer = 0;
+  private storeRobbedCooldown = 0;
+  private bankWithdrawn = false;
+  private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
+
+  // Camera orbit & zoom
+  private camYawOffset = 0;
+  private walkCamYaw = PLAYER_SPAWN.yaw; // Decoupled from playerYaw so walking never spins the camera!
+  private camPitch = 0.24;
+  private camDistance = 10.5;
+  private garageOrbitAngle = 0.7;
+  private styleOrbitAngle = 0.35;
+  private timeSinceDrag = 10;
+
+  // Inputs
+  private keys: Record<string, boolean> = {};
+  public touchInput: TouchInputState = {
+    moveX: 0,
+    moveY: 0,
+    sprint: false,
+    jump: false,
+    steer: 0,
+    throttle: false,
+    brake: false,
+    reverse: false,
+    handbrake: false,
+  };
+  private isDraggingLook = false;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+
+  // Loop tracking
+  private frameId = 0;
+  private disposed = false;
+  private lastTime = 0;
+  private elapsed = 0;
+  private snapshotAccum = 0;
+  private fpsAccum = 0;
+  private fpsFrames = 0;
+  private fpsEstimate = 60;
+  private interactPrompt: InteractPrompt | null = null;
+
+  // Bound listeners
+  private handleResizeBound: () => void;
+  private handleKeyDownBound: (e: KeyboardEvent) => void;
+  private handleKeyUpBound: (e: KeyboardEvent) => void;
+  private handleWheelBound: (e: WheelEvent) => void;
+  private handleContextLostBound: (e: Event) => void;
+  private handleContextRestoredBound: () => void;
+
+  constructor(container: HTMLElement, onSnapshot: (snap: HudSnapshot) => void) {
+    this.container = container;
+    this.onSnapshot = onSnapshot;
+    this.save = loadSave();
+    this.hourOfDay = this.save.settings.manualHour;
+    this.audio = new AudioEngine(this.save.settings.audio);
+
+    this.handleResizeBound = this.handleResize.bind(this);
+    this.handleKeyDownBound = this.handleKeyDown.bind(this);
+    this.handleKeyUpBound = this.handleKeyUp.bind(this);
+    this.handleWheelBound = this.handleWheel.bind(this);
+    this.handleContextLostBound = (e: Event) => e.preventDefault();
+    this.handleContextRestoredBound = () => this.renderer.resetState();
+
+    this.initScene();
+    this.bindEvents();
+    this.lastTime = performance.now();
+    this.pushSnapshot();
+    this.tick();
+  }
+
+  private initScene(): void {
+    this.isSoftwareGl = detectSoftwareGl();
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.applyQualityPixelRatio();
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
+
+    this.container.innerHTML = '';
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+
+    // Studio environment reflection map for rich car clearcoat & skyscraper glass
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const aspect = (this.container.clientWidth || window.innerWidth) / Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.35, 1800);
+
+    // Zero-404 procedural texture library
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.textures = createProceduralTextures(Math.min(8, maxAniso));
+
+    // Sky & lighting rig
+    this.sky = createSkySystem(this.scene, this.isSoftwareGl);
+
+    // Build sprawling Riyadh city & landmarks
+    this.city = buildRiyadhCity(this.scene, this.textures, this.isSoftwareGl);
+
+    // Traffic & pedestrians
+    this.cityLife = createCityLife(this.scene, this.isSoftwareGl);
+
+    // Spawn all parked/showcase cars around Riyadh
+    for (const sc of SPAWN_CARS) {
+      const spec = getVehicleSpec(sc.vehicleId);
+      const color = sc.color ?? this.save.vehicleColors[spec.id] ?? spec.defaultColor;
+      this.spawnVehicle(spec, sc.x, sc.z, sc.yaw, color);
+    }
+
+    // Player character with customizable outfits, hats & hair!
+    this.player = buildPlayerCharacter(this.textures.contactShadow, this.textures.crownBack);
+    this.player.applyStyle(this.save.characterStyle);
+    this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
+    this.player.root.rotation.y = this.playerYaw;
+    this.scene.add(this.player.root);
+
+    // 3D Glowing Waypoint / Mission Beacon
+    this.beaconGroup = new THREE.Group();
+    this.beaconRing = new THREE.Mesh(
+      new THREE.TorusGeometry(6.5, 0.42, 10, 32),
+      new THREE.MeshBasicMaterial({ color: '#f5b041', transparent: true, opacity: 0.88 })
+    );
+    this.beaconRing.rotation.x = Math.PI / 2;
+    this.beaconRing.position.y = 0.55;
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 3.2, 110, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#f5b041',
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    pillar.position.y = 55;
+    this.beaconGroup.add(this.beaconRing, pillar);
+    this.scene.add(this.beaconGroup);
+
+    // Set initial hero boulevard camera framing Kingdom Centre, Al Faisaliah, Saudi Flag, White Sovereign & Page Shawarma House
+    this.camera.position.set(18.6, 3.1, 60.5);
+    this.camera.lookAt(14, 7.2, -32);
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+  }
+
+  private applyQualityPixelRatio(): void {
+    const q = this.save.settings.graphicsQuality;
+    if (this.isSoftwareGl) {
+      this.renderer.setPixelRatio(1);
+    } else if (q === 'mobile') {
+      this.renderer.setPixelRatio(1);
+    } else if (q === 'balanced') {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    } else {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    }
+  }
+
+  private spawnVehicle(spec: VehicleSpec, x: number, z: number, yaw: number, paintHex: string): LiveVehicle {
+    const visual = buildVehicleModel(spec, paintHex, this.textures.contactShadow, this.isSoftwareGl, this.textures.riyadhPlate);
+    visual.root.position.set(x, 0, z);
+    visual.root.rotation.y = yaw;
+    this.scene.add(visual.root);
+    const v: LiveVehicle = {
+      spec,
+      visual,
+      x,
+      z,
+      yaw,
+      vx: 0,
+      vz: 0,
+      speed: 0,
+      steerAngle: 0,
+      wheelSpin: 0,
+      paintHex,
+    };
+    this.vehicles.push(v);
+    return v;
+  }
+
+  private bindEvents(): void {
+    window.addEventListener('resize', this.handleResizeBound);
+    window.addEventListener('keydown', this.handleKeyDownBound);
+    window.addEventListener('keyup', this.handleKeyUpBound);
+    this.renderer.domElement.addEventListener('wheel', this.handleWheelBound, { passive: true });
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLostBound);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestoredBound);
+  }
+
+  private handleResize(): void {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.applyQualityPixelRatio();
+  }
+
+  private handleWheel(e: WheelEvent): void {
+    if (this.screen !== 'playing' && this.screen !== 'garage') return;
+    this.camDistance = THREE.MathUtils.clamp(this.camDistance + e.deltaY * 0.01, 5.2, 22);
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    this.audio.unlock();
+    const code = e.code;
+    this.keys[code] = true;
+
+    if (this.screen === 'playing') {
+      if (code === 'KeyE' || code === 'KeyF') {
+        this.triggerInteract();
+      } else if (code === 'KeyR' && this.activeVehicle) {
+        this.audio.setRadioOpen(!this.audio.radioState.isOpen);
+        this.pushSnapshot();
+      } else if (code === 'KeyC') {
+        this.cycleCameraMode();
+      } else if (code === 'KeyV') {
+        this.recenterCamera();
+      } else if (code === 'KeyL') {
+        this.toggleHeadlights();
+      } else if (code === 'KeyH' && this.activeVehicle) {
+        this.audio.playHorn();
+      } else if (code === 'KeyM') {
+        this.setScreen('map');
+      } else if (code === 'KeyG') {
+        this.setScreen('garage');
+      } else if (code === 'Escape' || code === 'KeyP') {
+        this.setScreen('paused');
+      } else if (code === 'BracketRight' && this.activeVehicle) {
+        this.audio.nextStation();
+        this.pushSnapshot();
+      } else if (code === 'BracketLeft' && this.activeVehicle) {
+        this.audio.prevStation();
+        this.pushSnapshot();
+      }
+    } else if (code === 'Escape' && this.screen !== 'menu') {
+      this.setScreen('playing');
+    }
+  }
+
+  private handleKeyUp(e: KeyboardEvent): void {
+    this.keys[e.code] = false;
+  }
+
+  // Called by React camera-look touch/mouse surface
+  public onLookStart(x: number, y: number): void {
+    this.isDraggingLook = true;
+    this.lastPointerX = x;
+    this.lastPointerY = y;
+  }
+
+  public onLookMove(x: number, y: number): void {
+    if (!this.isDraggingLook) return;
+    const dx = x - this.lastPointerX;
+    const dy = y - this.lastPointerY;
+    this.lastPointerX = x;
+    this.lastPointerY = y;
+    if (this.screen === 'garage') {
+      this.garageOrbitAngle -= dx * 0.008;
+    } else if (this.screen === 'style') {
+      this.styleOrbitAngle -= dx * 0.01;
+    } else if (!this.activeVehicle) {
+      this.walkCamYaw -= dx * 0.0065;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.08, 0.95);
+    } else {
+      this.camYawOffset -= dx * 0.0065;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.08, 1.05);
+    }
+  }
+
+  public onLookEnd(): void {
+    this.isDraggingLook = false;
+    this.timeSinceDrag = 0;
+  }
+
+  public recenterCamera(): void {
+    this.walkCamYaw = this.playerYaw;
+    this.camYawOffset = 0;
+    this.camPitch = 0.24;
+    this.audio.playButtonClick();
+  }
+
+  public updateCharacterStyle(partial: Partial<CharacterStyle>): void {
+    this.audio.unlock();
+    this.audio.playButtonClick();
+    this.save.characterStyle = { ...this.save.characterStyle, ...partial };
+    this.player.applyStyle(this.save.characterStyle);
+    persistSave(this.save);
+    this.pushSnapshot();
+  }
+
+  // --- Public UI Controls ---
+  public setScreen(screen: GameScreen): void {
+    this.audio.unlock();
+    this.audio.playButtonClick();
+    this.screen = screen;
+    if (screen === 'garage') {
+      this.garageOrbitAngle = 0.68;
+      this.audio.setRadioOpen(false);
+    } else if (screen === 'style') {
+      this.styleOrbitAngle = this.playerYaw + 0.25;
+      this.audio.setRadioOpen(false);
+    }
+    this.pushSnapshot();
+  }
+
+  public cycleCameraMode(): void {
+    const order: CameraMode[] = ['chase', 'far', 'hood', 'topdown', 'cinematic'];
+    const labels: Record<CameraMode, string> = {
+      chase: 'Chase Follow',
+      far: 'Wide View',
+      hood: 'Cabin View',
+      topdown: 'Top-Down View',
+      cinematic: 'Cinematic Orbit',
+    };
+    const idx = order.indexOf(this.cameraMode);
+    this.cameraMode = order[(idx + 1) % order.length];
+    this.camYawOffset = 0;
+    this.walkCamYaw = this.playerYaw;
+    this.audio.playButtonClick();
+    this.showToast(`Camera: ${labels[this.cameraMode]}`, 'Drag anytime to look around · Press V to recenter', 'info');
+    this.pushSnapshot();
+  }
+
+  public toggleHeadlights(): void {
+    this.headlightsManual = !this.headlightsManual;
+    this.audio.playButtonClick();
+    this.pushSnapshot();
+  }
+
+  public playHorn(): void {
+    this.audio.playHorn();
+  }
+
+  public setTimeMode(mode: TimeMode): void {
+    this.save.settings.timeMode = mode;
+    if (mode === 'day') this.hourOfDay = 14.5;
+    else if (mode === 'sunset') this.hourOfDay = 18.0;
+    else if (mode === 'night') this.hourOfDay = 22.0;
+    this.save.settings.manualHour = this.hourOfDay;
+    persistSave(this.save);
+    this.pushSnapshot();
+  }
+
+  public setManualHour(hour: number): void {
+    this.hourOfDay = Math.max(0, Math.min(24, hour));
+    this.save.settings.manualHour = this.hourOfDay;
+    this.save.settings.timeMode =
+      this.hourOfDay >= 7 && this.hourOfDay < 17
+        ? 'day'
+        : this.hourOfDay >= 17 && this.hourOfDay < 20
+        ? 'sunset'
+        : 'night';
+    persistSave(this.save);
+    this.pushSnapshot();
+  }
+
+  public updateSettings(partial: Partial<GameSettings>): void {
+    this.save.settings = {
+      ...this.save.settings,
+      ...partial,
+      audio: partial.audio ? { ...this.save.settings.audio, ...partial.audio } : this.save.settings.audio,
+    };
+    this.audio.applySettings(this.save.settings.audio);
+    this.applyQualityPixelRatio();
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
+    persistSave(this.save);
+    this.pushSnapshot();
+  }
+
+  // --- Radio Controls ---
+  public setRadioOpen(open: boolean): void {
+    this.audio.setRadioOpen(open);
+    this.pushSnapshot();
+  }
+  public toggleRadioPower(): void {
+    this.audio.toggleRadioPower();
+    this.pushSnapshot();
+  }
+  public toggleRadioPlay(): void {
+    this.audio.toggleRadioPlay();
+    this.pushSnapshot();
+  }
+  public nextRadioStation(): void {
+    this.audio.nextStation();
+    this.pushSnapshot();
+  }
+  public prevRadioStation(): void {
+    this.audio.prevStation();
+    this.pushSnapshot();
+  }
+  public selectRadioStation(index: number): void {
+    this.audio.setStation(index);
+    this.pushSnapshot();
+  }
+  public setRadioVolume(volume: number): void {
+    this.audio.setRadioVolume(volume);
+    this.save.settings.audio.radioVolume = volume;
+    persistSave(this.save);
+    this.pushSnapshot();
+  }
+  public getRadioSpectrum(outBars: number[]): void {
+    this.audio.getSpectrumBars(outBars);
+  }
+
+  // --- Garage & Vehicle Management ---
+  public getSaveData(): SaveData {
+    return this.save;
+  }
+
+  public buyOrSelectVehicle(vehicleId: string): boolean {
+    this.audio.unlock();
+    const spec = getVehicleSpec(vehicleId);
+    const unlocked = this.save.unlockedVehicles.includes(vehicleId);
+    if (!unlocked) {
+      if (this.save.coins < spec.price) {
+        this.showToast('Not enough coins', `Need ${spec.price.toLocaleString()} coins to unlock`, 'info');
+        return false;
+      }
+      this.save.coins -= spec.price;
+      this.save.unlockedVehicles.push(vehicleId);
+      this.audio.playMissionComplete();
+      this.showToast(`Unlocked ${spec.name}`, 'Ready to drive from the Garage', 'gold');
+    } else {
+      this.audio.playButtonClick();
+    }
+    this.save.selectedVehicleId = vehicleId;
+    persistSave(this.save);
+
+    // Move or focus preview on that vehicle
+    const live = this.vehicles.find((v) => v.spec.id === vehicleId);
+    if (live && this.screen === 'playing') {
+      this.enterVehicle(live);
+    }
+    this.pushSnapshot();
+    return true;
+  }
+
+  public buyUpgrade(id: string, price: number, label: string, xpReward = 250): boolean {
+    this.audio.unlock();
+    if (this.save.ownedUpgrades.includes(id)) {
+      this.showToast('Already Owned', label, 'info');
+      return true;
+    }
+    if (this.save.coins < price) {
+      this.showToast('Not enough cash', `Need $${price.toLocaleString()} for ${label}`, 'info');
+      return false;
+    }
+    this.save.coins -= price;
+    this.save.ownedUpgrades.push(id);
+    this.awardXp(xpReward);
+    persistSave(this.save);
+    this.audio.playMissionComplete();
+    this.showToast('Purchased!', label, 'gold');
+    this.pushSnapshot();
+    return true;
+  }
+
+  private awardXp(amount: number): void {
+    this.save.xp += amount;
+    let needed = this.save.level * 100;
+    while (this.save.xp >= needed) {
+      this.save.xp -= needed;
+      this.save.level += 1;
+      needed = this.save.level * 100;
+      this.showToast(`Level ${this.save.level}!`, 'Riyadh explorer rank up', 'gold');
+    }
+  }
+
+  public paintVehicle(vehicleId: string, hex: string): void {
+    this.audio.playButtonClick();
+    this.save.vehicleColors[vehicleId] = hex;
+    persistSave(this.save);
+    const live = this.vehicles.find((v) => v.spec.id === vehicleId);
+    if (live) {
+      live.paintHex = hex;
+      live.visual.setColor(hex);
+    }
+    this.pushSnapshot();
+  }
+
+  public spawnAndDriveSelected(vehicleId: string): void {
+    this.audio.unlock();
+    const live = this.vehicles.find((v) => v.spec.id === vehicleId);
+    if (!live) return;
+    if (!this.save.unlockedVehicles.includes(vehicleId)) return;
+    this.save.selectedVehicleId = vehicleId;
+    persistSave(this.save);
+    this.screen = 'playing';
+    this.enterVehicle(live);
+    this.pushSnapshot();
+  }
+
+  public setCustomWaypoint(target: WaypointTarget | null): void {
+    this.audio.playButtonClick();
+    this.customWaypoint = target;
+    if (target) {
+      this.showToast('Navigation set', target.name, 'info');
+    }
+    this.pushSnapshot();
+  }
+
+  public fastTravelTo(x: number, z: number, name: string): void {
+    this.audio.playButtonClick();
+    if (this.activeVehicle) {
+      this.activeVehicle.x = x;
+      this.activeVehicle.z = z;
+      this.activeVehicle.speed = 0;
+      this.activeVehicle.vx = 0;
+      this.activeVehicle.vz = 0;
+      this.activeVehicle.visual.root.position.set(x, 0, z);
+      this.playerX = x;
+      this.playerZ = z;
+    } else {
+      this.playerX = x;
+      this.playerZ = z;
+      this.player.root.position.set(x, 0, z);
+    }
+    this.screen = 'playing';
+    this.showToast('Arrived', name, 'info');
+    this.pushSnapshot();
+  }
+
+  public triggerInteract(): void {
+    if (this.screen !== 'playing') return;
+    this.audio.unlock();
+
+    if (this.activeVehicle) {
+      this.exitVehicle();
+      return;
+    }
+
+    if (!this.interactPrompt) return;
+    if (this.interactPrompt.type === 'vehicle') {
+      const target = this.vehicles.find((v) => v.spec.id === this.interactPrompt!.targetId);
+      if (target) {
+        if (!this.save.unlockedVehicles.includes(target.spec.id)) {
+          // Allow test-driving or direct purchase prompt
+          this.buyOrSelectVehicle(target.spec.id);
+          if (!this.save.unlockedVehicles.includes(target.spec.id)) return;
+        }
+        this.enterVehicle(target);
+      }
+    } else if (this.interactPrompt.type === 'garage') {
+      this.setScreen('garage');
+    } else if (this.interactPrompt.type === 'door') {
+      const door = this.city.doors.find((d) => d.business.id === this.interactPrompt!.targetId);
+      if (door) {
+        door.targetOpen = door.targetOpen > 0.5 ? 0 : 1;
+        this.audio.playDoorSound(door.targetOpen > 0.5);
+        if (door.business.category === 'garage') {
+          this.setScreen('garage');
+        } else if (door.targetOpen > 0.5) {
+          this.showToast(door.business.name, door.business.hasInterior ? 'Door opened — step inside!' : door.business.tagline, 'info');
+        }
+      }
+    } else if (this.interactPrompt.type === 'fuel') {
+      this.showToast('FuelPoint Express', 'Tank topped up! Ready to roll.', 'success');
+      this.audio.playMissionComplete();
+    } else if (this.interactPrompt.type === 'bank_action') {
+      this.bankWithdrawn = true;
+      const bonus = 1500;
+      this.save.coins += bonus;
+      this.awardXp(220);
+      persistSave(this.save);
+      this.audio.playMissionComplete();
+      this.showToast('Bank Withdrawal', 'Cash withdrawn from Al-Riyadh Bank', 'gold', bonus);
+      this.completeMissionByAction('bank_visit');
+    } else if (this.interactPrompt.type === 'rob_store') {
+      if (this.storeRobbedCooldown > 0) {
+        this.showToast('Register Empty', 'Come back later after restock', 'info');
+      } else {
+        this.storeRobbedCooldown = 90;
+        this.wantedLevel = 2;
+        this.wantedTimer = 45;
+        const loot = 4500;
+        this.save.coins += loot;
+        this.awardXp(400);
+        persistSave(this.save);
+        this.audio.playMissionComplete();
+        this.audio.playHorn();
+        this.showToast('GROCERY HEIST!', 'Escape to Boulevard City to lose police!', 'gold', loot);
+        this.completeMissionByAction('rob_store');
+      }
+    }
+    this.pushSnapshot();
+  }
+
+  private completeMissionByAction(action: 'bank_visit' | 'rob_store' | 'escape_heat'): void {
+    const mission = this.getActiveMission();
+    if (!mission || mission.requireAction !== action) return;
+    this.save.completedMissions.push(mission.id);
+    this.save.coins += mission.reward;
+    this.awardXp(450);
+    persistSave(this.save);
+    this.audio.playMissionComplete();
+    this.missionCompleteCard = { title: mission.title, reward: mission.reward, xp: 450 };
+    if (this.customWaypoint && this.customWaypoint.kind === 'mission') {
+      this.customWaypoint = null;
+    }
+  }
+
+  public dismissMissionComplete(): void {
+    this.audio.playButtonClick();
+    this.missionCompleteCard = null;
+    this.pushSnapshot();
+  }
+
+  private enterVehicle(v: LiveVehicle): void {
+    this.activeVehicle = v;
+    this.player.setSeatedScale(v.visual.driverScale);
+    this.player.root.visible = this.cameraMode !== 'hood';
+    v.visual.root.add(this.player.root);
+    this.player.root.position.copy(v.visual.driverSeatPos);
+    this.player.root.rotation.set(0, 0, 0);
+    this.player.updateAnimation(0.016, 0, false, true, true);
+    this.camYawOffset = 0;
+    this.camDistance = 11.2;
+    this.audio.playDoorSound(true);
+    this.insideBusinessName = null;
+  }
+
+  private exitVehicle(): void {
+    if (!this.activeVehicle) return;
+    const v = this.activeVehicle;
+    const sideOffset = v.spec.width * 0.5 + 1.45;
+    const ex = v.x - Math.cos(v.yaw) * sideOffset;
+    const ez = v.z + Math.sin(v.yaw) * sideOffset;
+    this.activeVehicle = null;
+    this.scene.add(this.player.root);
+    this.player.root.visible = true;
+    this.player.setSeatedScale(1);
+    this.playerX = ex;
+    this.playerZ = ez;
+    this.playerY = 0;
+    this.playerYaw = v.yaw;
+    this.player.root.position.set(ex, 0, ez);
+    this.player.root.rotation.y = v.yaw;
+    this.player.updateAnimation(0.016, 0, false, true, false);
+    this.camDistance = 7.4;
+    this.audio.setRadioOpen(false);
+    this.audio.playDoorSound(false);
+    v.speed *= 0.25;
+  }
+
+  private showToast(title: string, subtitle?: string, tone: 'gold' | 'info' | 'success' = 'info', amount?: number): void {
+    this.toastCounter++;
+    this.currentToast = { id: this.toastCounter, title, subtitle, tone, amount };
+    this.toastTimer = 3.8;
+  }
+
+  // --- Collision Resolution (smooth wall sliding) ---
+  private resolveCollisions(x: number, z: number, radius: number): { x: number; z: number; hit: boolean } {
+    let rx = THREE.MathUtils.clamp(x, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
+    let rz = THREE.MathUtils.clamp(z, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
+    let hit = rx !== x || rz !== z;
+
+    for (const b of this.city.collidersBox) {
+      const cx = THREE.MathUtils.clamp(rx, b.minX, b.maxX);
+      const cz = THREE.MathUtils.clamp(rz, b.minZ, b.maxZ);
+      const dx = rx - cx;
+      const dz = rz - cz;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        hit = true;
+        if (distSq > 0.0001) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          rx += (dx / dist) * push;
+          rz += (dz / dist) * push;
+        } else {
+          // Inside box edge fallback
+          const dl = Math.abs(rx - b.minX);
+          const dr = Math.abs(b.maxX - rx);
+          const dt = Math.abs(rz - b.minZ);
+          const db = Math.abs(b.maxZ - rz);
+          const m = Math.min(dl, dr, dt, db);
+          if (m === dl) rx = b.minX - radius;
+          else if (m === dr) rx = b.maxX + radius;
+          else if (m === dt) rz = b.minZ - radius;
+          else rz = b.maxZ + radius;
+        }
+      }
+    }
+
+    for (const c of this.city.collidersCircle) {
+      const dx = rx - c.x;
+      const dz = rz - c.z;
+      const minDist = c.r + radius;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minDist * minDist && dSq > 0.0001) {
+        hit = true;
+        const d = Math.sqrt(dSq);
+        const push = minDist - d;
+        rx += (dx / d) * push;
+        rz += (dz / d) * push;
+      }
+    }
+
+    return { x: rx, z: rz, hit };
+  }
+
+  private getActiveMission() {
+    return MISSIONS.find((m) => !this.save.completedMissions.includes(m.id)) ?? null;
+  }
+
+  // --- Main Render & Physics Loop ---
+  private tick = (): void => {
+    if (this.disposed) return;
+
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+
+    this.fpsAccum += dt;
+    this.fpsFrames++;
+    if (this.fpsAccum >= 0.5) {
+      this.fpsEstimate = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+    }
+
+    if (this.screen !== 'paused') {
+      this.elapsed += dt;
+
+      // Time of day cycle
+      if (this.save.settings.timeMode === 'auto') {
+        this.hourOfDay = (this.hourOfDay + dt * 0.18) % 24; // ~2.2 min full cycle
+      }
+
+      if (this.toastTimer > 0) {
+        this.toastTimer -= dt;
+        if (this.toastTimer <= 0) this.currentToast = null;
+      }
+
+      if (this.storeRobbedCooldown > 0) {
+        this.storeRobbedCooldown = Math.max(0, this.storeRobbedCooldown - dt);
+      }
+
+      if (this.wantedTimer > 0) {
+        this.wantedTimer = Math.max(0, this.wantedTimer - dt);
+        if (this.wantedTimer === 0 && this.wantedLevel > 0) {
+          this.wantedLevel = 0;
+          this.showToast('Heat Cleared', 'You escaped the police!', 'success');
+        }
+      }
+
+      if (!this.isDraggingLook) {
+        this.timeSinceDrag += dt;
+      }
+
+      const focusX = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+      const focusZ = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
+      this.nightFactor = this.sky.update(this.hourOfDay, focusX, focusZ);
+      this.city.setNightFactor(this.nightFactor, this.elapsed);
+
+      if (this.screen === 'playing') {
+        this.updateGameplay(dt);
+      }
+
+      // Animate traffic & pedestrians
+      this.cityLife.update(dt, focusX, focusZ, this.city.signalStateNSGreen(this.elapsed), this.nightFactor);
+
+      // Animate doors
+      for (const d of this.city.doors) {
+        d.openAmount = THREE.MathUtils.lerp(d.openAmount, d.targetOpen, Math.min(1, dt * 6));
+        d.pivot.rotation.y = -d.openAmount * 1.45;
+      }
+
+      // Update vehicle lights & police siren flashers
+      for (const v of this.vehicles) {
+        const isBraking = v === this.activeVehicle && (this.keys['KeyS'] || this.keys['ArrowDown'] || this.keys['Space'] || this.touchInput.brake);
+        v.visual.setLights(this.headlightsManual && v === this.activeVehicle, isBraking, this.nightFactor);
+        v.visual.updateSpecial(this.elapsed);
+      }
+
+      // Update mission / waypoint 3D beacon
+      const activeMission = this.getActiveMission();
+      const target = this.customWaypoint ?? (activeMission ? { id: activeMission.id, name: activeMission.targetName, x: activeMission.targetX, z: activeMission.targetZ, kind: 'mission' as const } : null);
+      if (target) {
+        this.beaconGroup.visible = true;
+        this.beaconGroup.position.set(target.x, 0, target.z);
+        this.beaconRing.scale.setScalar(0.92 + Math.sin(this.elapsed * 3.5) * 0.08);
+      } else {
+        this.beaconGroup.visible = false;
+      }
+
+      this.updateCamera(dt);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+
+    this.snapshotAccum += dt;
+    if (this.snapshotAccum >= 0.065) {
+      this.snapshotAccum = 0;
+      this.pushSnapshot();
+    }
+
+    if (this.isSoftwareGl) {
+      this.scheduleAfterDraw();
+    } else {
+      this.frameId = requestAnimationFrame(this.tick);
+    }
+  };
+
+  private scheduleAfterDraw(): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) {
+        if (sync) gl.deleteSync(sync);
+        return;
+      }
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(this.tick, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private updateGameplay(dt: number): void {
+    let isMovingOnFoot = false;
+    let isSprinting = false;
+    let slipAmount = 0;
+
+    if (this.activeVehicle) {
+      const v = this.activeVehicle;
+      const spec = v.spec;
+
+      const throttle = this.keys['KeyW'] || this.keys['ArrowUp'] || this.touchInput.throttle;
+      const brakeOrRev = this.keys['KeyS'] || this.keys['ArrowDown'] || this.touchInput.brake || this.touchInput.reverse;
+      const handbrake = this.keys['Space'] || this.touchInput.handbrake;
+      let steerInput = this.touchInput.steer;
+      if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerInput -= 1;
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) steerInput += 1;
+      steerInput = THREE.MathUtils.clamp(steerInput, -1, 1);
+
+      const maxSpeedMs = spec.topSpeed / 3.6;
+
+      if (throttle) {
+        v.speed += spec.physicsAccel * dt;
+      } else if (brakeOrRev) {
+        if (v.speed > 1.2) {
+          v.speed -= spec.physicsBrake * dt;
+        } else {
+          v.speed -= spec.physicsAccel * 0.55 * dt; // Reverse
+        }
+      } else {
+        // Natural rolling resistance
+        v.speed *= Math.exp(-0.85 * dt);
+      }
+
+      if (handbrake) {
+        v.speed *= Math.exp(-2.8 * dt);
+      }
+
+      v.speed = THREE.MathUtils.clamp(v.speed, -14, maxSpeedMs);
+
+      // Steering visual & yaw rate scaled smoothly by velocity
+      const targetSteer = -steerInput * 0.48;
+      v.steerAngle = THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * 9));
+      const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 8, 0, 1);
+      const turnDir = v.speed >= -0.1 ? 1 : -1;
+      const yawRate = -steerInput * spec.physicsTurn * speedFactor * turnDir * (handbrake ? 1.38 : 1);
+      v.yaw += yawRate * dt;
+
+      // Subtle lateral drift grip physics
+      const forwardX = Math.sin(v.yaw);
+      const forwardZ = Math.cos(v.yaw);
+      const targetVx = forwardX * v.speed;
+      const targetVz = forwardZ * v.speed;
+      const grip = handbrake ? 2.4 : spec.physicsGrip;
+      v.vx = THREE.MathUtils.lerp(v.vx, targetVx, Math.min(1, grip * dt));
+      v.vz = THREE.MathUtils.lerp(v.vz, targetVz, Math.min(1, grip * dt));
+
+      slipAmount = Math.hypot(v.vx - targetVx, v.vz - targetVz) / 9;
+
+      const nextX = v.x + v.vx * dt;
+      const nextZ = v.z + v.vz * dt;
+      let res = this.resolveCollisions(nextX, nextZ, spec.width * 0.62);
+
+      // STRICT SIDEWALK PROTECTION: prevent cars from driving over pedestrian sidewalks!
+      // Slides smoothly along granite curb edges so cars never hit walking crowds.
+      const curbMargin = Math.max(1.15, spec.width * 0.56);
+      if (!isOnDrivableSurface(res.x, res.z, curbMargin)) {
+        if (isOnDrivableSurface(res.x, v.z, curbMargin)) {
+          res = { x: res.x, z: v.z, hit: true };
+          v.vz *= -0.15;
+          v.speed *= 0.88;
+        } else if (isOnDrivableSurface(v.x, res.z, curbMargin)) {
+          res = { x: v.x, z: res.z, hit: true };
+          v.vx *= -0.15;
+          v.speed *= 0.88;
+        } else if (isOnDrivableSurface(v.x, v.z, curbMargin)) {
+          res = { x: v.x, z: v.z, hit: true };
+          v.vx *= 0.2;
+          v.vz *= 0.2;
+          v.speed *= 0.35;
+        }
+      }
+
+      if (res.hit) {
+        v.speed *= 0.72;
+        v.vx *= 0.72;
+        v.vz *= 0.72;
+      }
+
+      // Check traffic vehicle gentle bounce
+      for (const tc of this.cityLife.getTrafficColliders()) {
+        const dx = res.x - tc.x;
+        const dz = res.z - tc.z;
+        const minR = tc.r + spec.width * 0.55;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minR * minR && dSq > 0.01) {
+          const d = Math.sqrt(dSq);
+          res.x += (dx / d) * (minR - d);
+          res.z += (dz / d) * (minR - d);
+          v.speed *= 0.55;
+        }
+      }
+
+      v.x = res.x;
+      v.z = res.z;
+      v.wheelSpin += v.speed * dt * 2.2;
+      v.visual.root.position.set(v.x, 0, v.z);
+      v.visual.root.rotation.y = v.yaw;
+      v.visual.updateWheels(v.steerAngle, v.wheelSpin);
+
+      this.playerX = v.x;
+      this.playerZ = v.z;
+      this.playerYaw = v.yaw;
+      this.player.updateAnimation(dt, 0, false, true, true);
+      this.insideBusinessName = null;
+    } else {
+      // Third-person walking / sprinting / jumping
+      let ix = this.touchInput.moveX;
+      let iy = this.touchInput.moveY;
+      if (this.keys['KeyW'] || this.keys['ArrowUp']) iy += 1;
+      if (this.keys['KeyS'] || this.keys['ArrowDown']) iy -= 1;
+      if (this.keys['KeyA'] || this.keys['ArrowLeft']) ix -= 1;
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) ix += 1;
+
+      const mag = Math.hypot(ix, iy);
+      isSprinting = this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchInput.sprint;
+      const moveSpeed = isSprinting ? 11.2 : 6.0;
+
+      if (mag > 0.08) {
+        isMovingOnFoot = true;
+        ix /= Math.max(1, mag);
+        iy /= Math.max(1, mag);
+
+        // Move cleanly relative to the STEADY walkCamYaw (never feeds back into camera rotation!)
+        const fwdX = Math.sin(this.walkCamYaw);
+        const fwdZ = Math.cos(this.walkCamYaw);
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
+
+        const dirX = fwdX * iy + rightX * ix;
+        const dirZ = fwdZ * iy + rightZ * ix;
+        const nx = this.playerX + dirX * moveSpeed * dt;
+        const nz = this.playerZ + dirZ * moveSpeed * dt;
+
+        const res = this.resolveCollisions(nx, nz, 0.55);
+        this.playerX = res.x;
+        this.playerZ = res.z;
+
+        const targetYaw = Math.atan2(dirX, dirZ);
+        let diff = targetYaw - this.playerYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.playerYaw += diff * Math.min(1, dt * 11);
+      }
+
+      // Jump & gravity
+      if ((this.keys['Space'] || this.touchInput.jump) && this.isGrounded) {
+        this.playerVy = 8.4;
+        this.isGrounded = false;
+        this.touchInput.jump = false;
+      }
+      this.playerVy -= 21 * dt;
+      this.playerY += this.playerVy * dt;
+      if (this.playerY <= 0) {
+        this.playerY = 0;
+        this.playerVy = 0;
+        this.isGrounded = true;
+      }
+
+      this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
+      this.player.root.rotation.y = this.playerYaw;
+      this.player.updateAnimation(dt, isMovingOnFoot ? moveSpeed : 0, isSprinting, this.isGrounded, false);
+
+      // Check if player walked inside an interior business!
+      let inside: string | null = null;
+      for (const d of this.city.doors) {
+        if (d.interiorCenter && d.interiorRadius) {
+          const dist = Math.hypot(this.playerX - d.interiorCenter.x, this.playerZ - d.interiorCenter.z);
+          if (dist < d.interiorRadius) {
+            inside = d.business.name;
+            break;
+          }
+        }
+      }
+      this.insideBusinessName = inside;
+    }
+
+    // Update nearby interact prompt
+    this.updateInteractPrompt();
+
+    // Check mission completions
+    this.checkMissions();
+
+    // Update procedural audio engine & live radio sequencer
+    const speedNorm = this.activeVehicle ? Math.min(1, Math.abs(this.activeVehicle.speed) / (this.activeVehicle.spec.topSpeed / 3.6)) : 0;
+    this.audio.update(
+      dt,
+      !!this.activeVehicle,
+      this.activeVehicle ? this.activeVehicle.spec : null,
+      speedNorm,
+      slipAmount,
+      isMovingOnFoot,
+      isSprinting,
+      !!this.insideBusinessName,
+      false
+    );
+  }
+
+  private updateInteractPrompt(): void {
+    if (this.activeVehicle) {
+      this.interactPrompt = null;
+      return;
+    }
+
+    // Inside Al-Riyadh Bank: offer cash withdrawal action on foot!
+    if (this.insideBusinessName === 'Al-Riyadh Private Bank') {
+      this.interactPrompt = {
+        type: 'bank_action',
+        label: this.bankWithdrawn ? 'Withdraw Again' : 'Withdraw Cash',
+        sublabel: '+$1,500 · Al-Riyadh Bank',
+        targetId: 'al_riyadh_bank',
+      };
+      return;
+    }
+
+    // Inside Riyadh Fresh Market (Grocery Store): offer Rob Register interaction!
+    if (this.insideBusinessName === 'Riyadh Fresh Market') {
+      this.interactPrompt = {
+        type: 'rob_store',
+        label: this.storeRobbedCooldown > 0 ? 'Register Empty' : 'Rob Grocery Register',
+        sublabel: this.storeRobbedCooldown > 0 ? `Restock in ${Math.ceil(this.storeRobbedCooldown)}s` : '+$4,500 · High Risk',
+        targetId: 'fresh_market',
+      };
+      return;
+    }
+
+    // Check nearest vehicle
+    let bestCar: LiveVehicle | null = null;
+    let bestCarDist = 5.4;
+    for (const v of this.vehicles) {
+      const d = Math.hypot(this.playerX - v.x, this.playerZ - v.z);
+      if (d < bestCarDist) {
+        bestCarDist = d;
+        bestCar = v;
+      }
+    }
+    if (bestCar) {
+      const owned = this.save.unlockedVehicles.includes(bestCar.spec.id);
+      this.interactPrompt = {
+        type: 'vehicle',
+        label: owned ? `Drive ${bestCar.spec.name}` : `Unlock ${bestCar.spec.name}`,
+        sublabel: owned ? bestCar.spec.subtitle : `${bestCar.spec.price.toLocaleString()} coins`,
+        targetId: bestCar.spec.id,
+      };
+      return;
+    }
+
+    // Check nearest business door / garage / gas station
+    for (const d of this.city.doors) {
+      const dist = Math.hypot(this.playerX - d.worldPos.x, this.playerZ - d.worldPos.z);
+      if (dist < 6.4) {
+        if (d.business.category === 'garage') {
+          this.interactPrompt = {
+            type: 'garage',
+            label: 'Open Apex Garage',
+            sublabel: 'Vehicles · Paint · Fleet',
+            targetId: d.business.id,
+          };
+        } else if (d.business.category === 'gas_station') {
+          this.interactPrompt = {
+            type: 'fuel',
+            label: 'FuelPoint Express',
+            sublabel: 'Refuel Vehicle',
+            targetId: d.business.id,
+          };
+        } else {
+          this.interactPrompt = {
+            type: 'door',
+            label: d.targetOpen > 0.5 ? `Close ${d.business.name}` : `Enter ${d.business.name}`,
+            sublabel: d.business.tagline,
+            targetId: d.business.id,
+          };
+        }
+        return;
+      }
+    }
+
+    this.interactPrompt = null;
+  }
+
+  private checkMissions(): void {
+    const mission = this.getActiveMission();
+    if (!mission) return;
+    // Action-based missions (bank withdraw / rob store) complete via Interact button!
+    if (mission.requireAction === 'bank_visit' || mission.requireAction === 'rob_store') return;
+
+    const dist = Math.hypot(this.playerX - mission.targetX, this.playerZ - mission.targetZ);
+    if (dist <= mission.targetRadius) {
+      if (mission.requireNight && this.nightFactor < 0.45) return;
+      if (mission.requireOnFoot && this.activeVehicle) return;
+      if (mission.requireVehicleLuxury && (!this.activeVehicle || !this.activeVehicle.spec.isLuxuryOrSports)) return;
+
+      if (mission.requireAction === 'escape_heat') {
+        this.wantedLevel = 0;
+        this.wantedTimer = 0;
+      }
+
+      this.save.completedMissions.push(mission.id);
+      this.save.coins += mission.reward;
+      this.awardXp(450);
+      persistSave(this.save);
+      this.audio.playMissionComplete();
+      this.missionCompleteCard = { title: mission.title, reward: mission.reward, xp: 450 };
+      if (this.customWaypoint && this.customWaypoint.kind === 'mission') {
+        this.customWaypoint = null;
+      }
+      this.pushSnapshot();
+    }
+  }
+
+  private updateCamera(dt: number): void {
+    if (this.screen === 'menu') {
+      // Hero twilight boulevard shot matching the iconic Riyadh showcase!
+      const t = this.elapsed * 0.25;
+      this.camera.position.set(18.6 + Math.sin(t) * 1.4, 3.1 + Math.sin(t * 0.7) * 0.2, 60.5);
+      this.camera.lookAt(14, 7.2, -32);
+      return;
+    }
+
+    if (this.screen === 'garage') {
+      const targetCar = this.vehicles.find((v) => v.spec.id === this.save.selectedVehicleId) ?? this.vehicles[0];
+      if (!this.isDraggingLook) this.garageOrbitAngle += dt * 0.35;
+      const dist = Math.max(7.2, targetCar.spec.length * 1.55);
+      _camDesired.set(
+        targetCar.x + Math.sin(this.garageOrbitAngle) * dist,
+        2.9,
+        targetCar.z + Math.cos(this.garageOrbitAngle) * dist
+      );
+      this.camera.position.lerp(_camDesired, Math.min(1, dt * 6));
+      _camTarget.set(targetCar.x, 1.15, targetCar.z);
+      this.camera.lookAt(_camTarget);
+      return;
+    }
+
+    if (this.screen === 'style') {
+      // Close-up live portrait camera around the player character for picking outfits, hats & hair!
+      if (!this.isDraggingLook) this.styleOrbitAngle += dt * 0.25;
+      const dist = 3.9;
+      _camDesired.set(
+        this.playerX + Math.sin(this.styleOrbitAngle) * dist,
+        this.playerY + 1.68,
+        this.playerZ + Math.cos(this.styleOrbitAngle) * dist
+      );
+      this.camera.position.lerp(_camDesired, Math.min(1, dt * 8));
+      _camTarget.set(this.playerX, this.playerY + 1.25, this.playerZ);
+      this.camera.lookAt(_camTarget);
+      return;
+    }
+
+    const fx = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+    const fy = this.activeVehicle ? 1.5 : this.playerY + 1.55;
+    const fz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
+    const baseYaw = this.activeVehicle ? this.activeVehicle.yaw : this.walkCamYaw;
+
+    // Auto-recenter ONLY while driving a moving car! On foot, camera stays 100% steady and NEVER spins!
+    if (this.activeVehicle && !this.isDraggingLook && Math.abs(this.activeVehicle.speed) > 1.8) {
+      this.camYawOffset = THREE.MathUtils.lerp(this.camYawOffset, 0, Math.min(1, dt * 2.5));
+    }
+
+    // Hide player mesh only in cabin/hood view so camera never clips inside the driver's head!
+    if (this.activeVehicle) {
+      this.player.root.visible = this.cameraMode !== 'hood';
+    }
+
+    let targetFov = 62;
+    if (this.activeVehicle && this.cameraMode === 'hood') {
+      const hx = fx + Math.sin(baseYaw) * (this.activeVehicle.spec.length * 0.28);
+      const hz = fz + Math.cos(baseYaw) * (this.activeVehicle.spec.length * 0.28);
+      const hy = this.activeVehicle.spec.height * 0.88 + 0.14;
+      this.camera.position.set(hx, hy, hz);
+      _camTarget.set(hx + Math.sin(baseYaw) * 28, hy - 0.18, hz + Math.cos(baseYaw) * 28);
+      this.camera.lookAt(_camTarget);
+      targetFov = 68 + Math.min(12, Math.abs(this.activeVehicle.speed) * 0.18);
+    } else if (this.cameraMode === 'topdown') {
+      const alt = this.activeVehicle ? 34 : 24;
+      _camDesired.set(fx, fy + alt, fz + (this.activeVehicle ? 10 : 6));
+      this.camera.position.lerp(_camDesired, Math.min(1, dt * 6));
+      _camTarget.set(fx, fy, fz);
+      this.camera.lookAt(_camTarget);
+    } else if (this.cameraMode === 'cinematic') {
+      const ang = this.elapsed * 0.38;
+      const dist = this.activeVehicle ? 14 : 9.5;
+      _camDesired.set(fx + Math.sin(ang) * dist, fy + 4.2, fz + Math.cos(ang) * dist);
+      this.camera.position.lerp(_camDesired, Math.min(1, dt * 3.5));
+      _camTarget.set(fx, fy, fz);
+      this.camera.lookAt(_camTarget);
+    } else {
+      const dist = this.activeVehicle
+        ? this.cameraMode === 'far'
+          ? 14.5
+          : this.camDistance
+        : this.insideBusinessName
+        ? 4.6
+        : Math.min(9.5, this.camDistance * 0.72);
+      const yaw = this.activeVehicle ? baseYaw + this.camYawOffset : this.walkCamYaw;
+      const camX = fx - Math.sin(yaw) * Math.cos(this.camPitch) * dist;
+      const camZ = fz - Math.cos(yaw) * Math.cos(this.camPitch) * dist;
+      const camY = Math.max(1.8, fy + Math.sin(this.camPitch) * dist + (this.activeVehicle ? 1.0 : 0.4));
+
+      const safe = this.pullCameraFromBuildings(fx, fy, fz, camX, camY, camZ);
+      _camDesired.set(safe.x, safe.y, safe.z);
+      this.camera.position.lerp(_camDesired, Math.min(1, dt * 7.5));
+      _camTarget.set(fx, fy, fz);
+      this.camera.lookAt(_camTarget);
+
+      if (this.activeVehicle) {
+        targetFov = 62 + Math.min(14, Math.abs(this.activeVehicle.speed) * 0.22);
+      }
+    }
+
+    if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 6));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private pullCameraFromBuildings(
+    ox: number,
+    oy: number,
+    oz: number,
+    cx: number,
+    cy: number,
+    cz: number
+  ): { x: number; y: number; z: number } {
+    for (const b of this.city.collidersBox) {
+      if (!b.isBuilding) continue;
+      if (cx > b.minX - 0.8 && cx < b.maxX + 0.8 && cz > b.minZ - 0.8 && cz < b.maxZ + 0.8 && cy < b.maxY) {
+        return {
+          x: THREE.MathUtils.lerp(ox, cx, 0.35),
+          y: Math.max(oy + 2.2, cy * 0.7),
+          z: THREE.MathUtils.lerp(oz, cz, 0.35),
+        };
+      }
+    }
+    return { x: cx, y: cy, z: cz };
+  }
+
+  private pushSnapshot(): void {
+    const activeMission = this.getActiveMission();
+    const activeDist = activeMission
+      ? Math.round(Math.hypot(this.playerX - activeMission.targetX, this.playerZ - activeMission.targetZ))
+      : 0;
+    const speedKmh = this.activeVehicle ? Math.round(Math.abs(this.activeVehicle.speed) * 3.6) : 0;
+    let gear = 'N';
+    let rpmRatio = 0.12;
+    if (this.activeVehicle) {
+      if (this.activeVehicle.speed < -0.5) {
+        gear = 'R';
+        rpmRatio = Math.min(1, Math.abs(this.activeVehicle.speed) / 14);
+      } else if (speedKmh < 2) {
+        gear = '1';
+        rpmRatio = 0.15;
+      } else {
+        const g = Math.min(7, 1 + Math.floor(speedKmh / 42));
+        gear = String(g);
+        rpmRatio = Math.min(1, 0.28 + ((speedKmh % 42) / 42) * 0.72);
+      }
+    }
+
+    this.onSnapshot({
+      screen: this.screen,
+      coins: this.save.coins,
+      level: this.save.level,
+      xp: this.save.xp,
+      xpNextLevel: this.save.level * 100,
+      playerX: this.playerX,
+      playerZ: this.playerZ,
+      playerYaw: this.playerYaw,
+      isDriving: !!this.activeVehicle,
+      currentVehicleId: this.activeVehicle ? this.activeVehicle.spec.id : null,
+      currentVehicleName: this.activeVehicle ? this.activeVehicle.spec.name : '',
+      speedKmh,
+      gear,
+      rpmRatio,
+      headlightsOn: this.headlightsManual || this.nightFactor > 0.35,
+      hourOfDay: this.hourOfDay,
+      timeMode: this.save.settings.timeMode,
+      cameraMode: this.cameraMode,
+      insideBusinessName: this.insideBusinessName,
+      interactPrompt: this.interactPrompt,
+      activeMission,
+      activeMissionDistance: activeDist,
+      completedMissions: [...this.save.completedMissions],
+      waypoint: this.customWaypoint,
+      wantedLevel: this.wantedLevel,
+      wantedTimer: Math.ceil(this.wantedTimer),
+      storeRobbedCooldown: Math.ceil(this.storeRobbedCooldown),
+      radio: { ...this.audio.radioState },
+      fpsEstimate: this.fpsEstimate,
+      districtName: getDistrictName(this.playerX, this.playerZ),
+      toast: this.currentToast ? { ...this.currentToast } : null,
+      missionCompleteCard: this.missionCompleteCard ? { ...this.missionCompleteCard } : null,
+    });
+  }
+
+  public getVehicleSpecsList(): VehicleSpec[] {
+    return VEHICLE_SPECS;
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    window.removeEventListener('resize', this.handleResizeBound);
+    window.removeEventListener('keydown', this.handleKeyDownBound);
+    window.removeEventListener('keyup', this.handleKeyUpBound);
+    this.renderer.domElement.removeEventListener('wheel', this.handleWheelBound);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLostBound);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestoredBound);
+    this.city.dispose();
+    this.cityLife.dispose();
+    this.sky.dispose();
+    this.textures.dispose();
+    this.audio.dispose();
+    this.renderer.dispose();
+  }
+}

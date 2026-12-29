@@ -1,0 +1,1083 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, Coins, Crown, MapPin, Navigation, Lock, Minus, Plus, RotateCw, Shirt, X } from 'lucide-react';
+import { MISSIONS } from '../game/missions';
+import {
+  CharacterHairStyle,
+  CharacterHatId,
+  CharacterOutfitId,
+  CharacterStyle,
+  GameSettings,
+  HudSnapshot,
+  SaveData,
+  TimeMode,
+  WaypointTarget,
+} from '../game/types';
+import { PAINT_SWATCHES, VEHICLE_SPECS } from '../game/vehicleSpecs';
+import { BUSINESSES, LANDMARKS, PARKS, ROADS, ROUNDABOUTS } from '../game/worldData';
+
+/* ==================== GARAGE ==================== */
+interface GarageModalProps {
+  save: SaveData;
+  coins: number;
+  onSelectOrBuy: (vehicleId: string) => void;
+  onPaint: (vehicleId: string, hex: string) => void;
+  onDriveNow: (vehicleId: string) => void;
+  onClose: () => void;
+}
+
+export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, onClose }: GarageModalProps) {
+  const selected = VEHICLE_SPECS.find((v) => v.id === save.selectedVehicleId) ?? VEHICLE_SPECS[0];
+  const isUnlocked = save.unlockedVehicles.includes(selected.id);
+  const currentHex = save.vehicleColors[selected.id] ?? selected.defaultColor;
+
+  return (
+    <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-3 sm:p-5 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
+      {/* Top Header with Gold Crown GARAGE Emblem */}
+      <div className="pointer-events-auto flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 bg-[#070f1e]/92 border border-[#facc15]/50 rounded-xl px-3.5 py-2 shadow-xl">
+          <div className="w-9 h-9 rounded-lg bg-[#facc15]/20 border border-[#facc15]/60 flex items-center justify-center shrink-0">
+            <Crown className="w-5 h-5 text-[#facc15] fill-[#facc15]/40" />
+          </div>
+          <div className="leading-tight">
+            <div className="font-display text-lg sm:text-xl font-bold text-[#facc15] tracking-wider uppercase flex items-center gap-2">
+              GARAGE
+              <span className="text-[11px] font-medium text-white/90 normal-case tracking-normal hidden sm:inline">· {selected.name}</span>
+            </div>
+            <div className="text-[10px] sm:text-[11px] text-slate-300 truncate max-w-[180px] sm:max-w-none">{selected.name} — {selected.subtitle}</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-[#070f1e]/92 border border-[#facc15]/50 rounded-xl px-3 py-1.5 font-mono-tech text-xs sm:text-sm font-bold text-[#facc15]">
+            <Coins className="w-4 h-4 text-[#facc15]" />
+            ${coins.toLocaleString()}
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close Garage"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#070f1e]/92 border border-white/20 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Right-Side Sleek Showroom Roster + Bottom Paint/Stats Bar */}
+      <div className="pointer-events-auto flex flex-col lg:flex-row-reverse items-stretch lg:items-end justify-between gap-2.5 mt-auto">
+        {/* Right-side vertical car roster (collapsible horizontal strip on narrow portrait phones) */}
+        <div className="bg-[#070f1e]/94 border border-[#facc15]/50 rounded-2xl p-2.5 shadow-2xl w-full lg:w-[248px] max-h-[46vh] lg:max-h-[58vh] flex flex-col">
+          <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-y-auto pb-1 lg:pb-0 custom-scroll">
+            {VEHICLE_SPECS.map((v) => {
+              const owned = save.unlockedVehicles.includes(v.id);
+              const active = v.id === selected.id;
+              return (
+                <button
+                  key={v.id}
+                  onClick={() => onSelectOrBuy(v.id)}
+                  className={`min-w-[138px] lg:min-w-0 text-left px-3 py-2 rounded-xl border transition-colors shrink-0 cursor-pointer flex items-center justify-between gap-2 ${
+                    active
+                      ? 'bg-[#facc15]/20 border-[#facc15] text-white'
+                      : 'bg-[#0c162b] border-white/10 text-slate-200 hover:border-[#facc15]/50'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-display text-xs font-bold truncate">{v.name}</div>
+                    <div className="text-[10px] font-mono-tech text-[#facc15] mt-0.5">
+                      {owned ? 'OWNED' : `$${v.price.toLocaleString()}`}
+                    </div>
+                  </div>
+                  {owned ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Lock className="w-3 h-3 text-[#facc15] shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 mt-2 border-t border-white/10">
+            {isUnlocked ? (
+              <button
+                onClick={() => onDriveNow(selected.id)}
+                className="w-full py-2 rounded-xl bg-[#facc15] hover:bg-[#fde047] text-[#070f1e] font-display font-bold text-sm tracking-wide cursor-pointer shadow-lg"
+              >
+                SELECT & DRIVE
+              </button>
+            ) : (
+              <button
+                onClick={() => onSelectOrBuy(selected.id)}
+                className="w-full py-2 rounded-xl bg-[#192842] hover:bg-[#facc15] hover:text-[#070f1e] border border-[#facc15]/70 text-[#facc15] font-display font-bold text-sm tracking-wide flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Coins className="w-4 h-4" />
+                BUY · ${selected.price.toLocaleString()}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Compact Paint & Performance Bar */}
+        <div className="bg-[#070f1e]/92 border border-[#facc15]/40 rounded-2xl p-2.5 sm:p-3 shadow-2xl flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 max-w-[680px]">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1 shrink-0">Paint</span>
+            {PAINT_SWATCHES.map((sw) => (
+              <button
+                key={sw.id}
+                onClick={() => onPaint(selected.id, sw.hex)}
+                title={sw.name}
+                className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full shrink-0 border-2 transition-transform cursor-pointer ${
+                  currentHex.toLowerCase() === sw.hex.toLowerCase()
+                    ? 'border-[#facc15] scale-110'
+                    : 'border-white/25 hover:scale-105'
+                }`}
+                style={{ backgroundColor: sw.hex }}
+              />
+            ))}
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <StatBar label="Speed" value={Math.min(100, Math.round((selected.topSpeed / 360) * 100))} text={`${selected.topSpeed}`} />
+            <StatBar label="Accel" value={selected.acceleration} />
+            <StatBar label="Grip" value={selected.handling} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatBar({ label, value, text }: { label: string; value: number; text?: string }) {
+  return (
+    <div className="hidden md:flex flex-col w-20">
+      <div className="flex justify-between text-[10px] text-slate-400">
+        <span>{label}</span>
+        <span className="font-mono-tech text-slate-200">{text ?? value}</span>
+      </div>
+      <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden mt-0.5">
+        <div className="h-full bg-[#d4a64a]" style={{ width: `${value}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/* ==================== MISSIONS ==================== */
+interface MissionsModalProps {
+  completed: string[];
+  onTrack: (target: WaypointTarget) => void;
+  onFastTravel: (x: number, z: number, name: string) => void;
+  onClose: () => void;
+}
+
+export function MissionsModal({ completed, onTrack, onFastTravel, onClose }: MissionsModalProps) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+      <div className="w-full max-w-[680px] max-h-[85vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/45 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-white">Riyadh Missions</h2>
+            <p className="text-xs text-slate-400">
+              {completed.length} of {MISSIONS.length} completed
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close Missions"
+            className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-2.5 overflow-y-auto custom-scroll">
+          {MISSIONS.map((m, idx) => {
+            const done = completed.includes(m.id);
+            return (
+              <div
+                key={m.id}
+                className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border ${
+                  done
+                    ? 'bg-emerald-950/25 border-emerald-500/35'
+                    : 'bg-[#0d182d] border-white/10'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <span className="font-mono-tech text-[#d4a64a]">0{idx + 1}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{m.targetName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-tech text-[#f3cf7a]">+{m.reward.toLocaleString()} coins</span>
+                  </div>
+                  <h3 className="font-display text-base font-bold text-white mt-0.5 flex items-center gap-2">
+                    {m.title}
+                    {done && <Check className="w-4 h-4 text-emerald-400" />}
+                  </h3>
+                  <p className="text-xs text-slate-300/85 mt-0.5">{m.description}</p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => {
+                      onTrack({ id: m.id, name: m.targetName, x: m.targetX, z: m.targetZ, kind: 'mission' });
+                      onClose();
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-[#d4a64a] text-[#070f1e] font-display font-bold text-xs whitespace-nowrap cursor-pointer"
+                  >
+                    Track
+                  </button>
+                  <button
+                    onClick={() => onFastTravel(m.targetX, m.targetZ + 8, m.targetName)}
+                    className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    Travel
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== FULL INTERACTIVE 3D CITY MAP ==================== */
+interface CityMapModalProps {
+  snap: HudSnapshot;
+  onSetWaypoint: (target: WaypointTarget) => void;
+  onFastTravel: (x: number, z: number, name: string) => void;
+  onClose: () => void;
+}
+
+export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: CityMapModalProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [is3D, setIs3D] = useState(true);
+  const [yaw, setYaw] = useState(-0.42);
+  const [zoom, setZoom] = useState(0.56);
+  const dragRef = useRef<{ active: boolean; x: number; startYaw: number }>({ active: false, x: 0, startYaw: -0.42 });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const cx = W / 2;
+    const cy = H / 2 + (is3D ? 28 : 0);
+    const tilt = is3D ? 0.56 : 1;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+
+    const project = (wx: number, wz: number, wy = 0) => {
+      const rx = wx * cos - wz * sin;
+      const rz = wx * sin + wz * cos;
+      return {
+        x: cx + rx * zoom,
+        y: cy + rz * zoom * tilt - wy * (is3D ? zoom * 1.1 : 0),
+        depth: rz,
+      };
+    };
+
+    // Deep night-blue studio map backdrop
+    const bg = ctx.createRadialGradient(cx, cy - 30, 40, cx, cy, W * 0.72);
+    bg.addColorStop(0, '#132544');
+    bg.addColorStop(1, '#060c1a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Outer city base plate
+    const plateCorners = [
+      project(-460, -460),
+      project(460, -460),
+      project(460, 460),
+      project(-460, 460),
+    ];
+    ctx.beginPath();
+    plateCorners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fillStyle = '#0f1c33';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(212, 166, 74, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Subtle parks
+    for (const pk of PARKS) {
+      const pts = [
+        project(pk.x - pk.w / 2, pk.z - pk.d / 2),
+        project(pk.x + pk.w / 2, pk.z - pk.d / 2),
+        project(pk.x + pk.w / 2, pk.z + pk.d / 2),
+        project(pk.x - pk.w / 2, pk.z + pk.d / 2),
+      ];
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(22, 101, 52, 0.6)';
+      ctx.fill();
+    }
+
+    // Crowd heat glow around Boulevard City & central Shawarma promenade
+    for (const spot of [
+      { x: -250, z: 82, r: 72, label: 'BOULEVARD CITY' },
+      { x: 26, z: 12, r: 44, label: '' },
+    ]) {
+      const p = project(spot.x, spot.z);
+      const grad = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, spot.r * zoom);
+      grad.addColorStop(0, 'rgba(251, 146, 60, 0.42)');
+      grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, spot.r * zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Road network with glowing highway centerlines
+    for (const r of ROADS) {
+      const hw = (r.axis === 'z' ? r.width : r.length) / 2;
+      const hd = (r.axis === 'z' ? r.length : r.width) / 2;
+      const pts = [
+        project(r.x - hw, r.z - hd),
+        project(r.x + hw, r.z - hd),
+        project(r.x + hw, r.z + hd),
+        project(r.x - hw, r.z + hd),
+      ];
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fillStyle = r.isHighway ? '#334663' : '#24334a';
+      ctx.fill();
+
+      if (r.isHighway) {
+        const a = r.axis === 'z' ? project(r.x, r.z - hd) : project(r.x - hw, r.z);
+        const b = r.axis === 'z' ? project(r.x, r.z + hd) : project(r.x + hw, r.z);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+
+    // Roundabouts
+    for (const rb of ROUNDABOUTS) {
+      const p = project(rb.x, rb.z);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(1, tilt);
+      ctx.beginPath();
+      ctx.arc(0, 0, rb.outerRadius * zoom, 0, Math.PI * 2);
+      ctx.fillStyle = '#334663';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, rb.innerRadius * zoom, 0, Math.PI * 2);
+      ctx.fillStyle = '#1d5e3a';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Collect 3D prisms for painter's-algorithm depth sorting!
+    interface PrismItem {
+      x: number;
+      z: number;
+      w: number;
+      d: number;
+      h: number;
+      top: string;
+      left: string;
+      right: string;
+      label?: string;
+      depth: number;
+    }
+    const prisms: PrismItem[] = [];
+
+    for (let bx = -380; bx <= 340; bx += 84) {
+      for (let bz = -380; bz <= 340; bz += 84) {
+        if (Math.abs(bx) < 62 && Math.abs(bz) < 110) continue;
+        if (Math.hypot(bx - -250, bz - 82) < 75) continue;
+        const p = project(bx, bz);
+        prisms.push({
+          x: bx,
+          z: bz,
+          w: 38,
+          d: 38,
+          h: 22 + (Math.abs(bx * 11 + bz * 7) % 34),
+          top: '#2e456b',
+          left: '#1c2c48',
+          right: '#132036',
+          depth: p.depth,
+        });
+      }
+    }
+
+    for (const lm of LANDMARKS) {
+      const p = project(lm.x, lm.z);
+      const h = lm.type === 'kingdom_centre' ? 128 : lm.type === 'al_faisaliah' ? 112 : lm.type === 'kafd' ? 98 : 42;
+      prisms.push({
+        x: lm.x,
+        z: lm.z,
+        w: Math.min(54, lm.width * 0.65),
+        d: Math.min(46, lm.depth * 0.65),
+        h,
+        top: lm.color,
+        left: '#233b63',
+        right: '#152742',
+        label: lm.name.replace(' of Saudi Arabia', '').replace(' Tower', ''),
+        depth: p.depth,
+      });
+    }
+
+    for (const b of BUSINESSES) {
+      const p = project(b.x, b.z);
+      const col =
+        b.category === 'shawarma'
+          ? '#ef4444'
+          : b.category === 'pharmacy'
+          ? '#22c55e'
+          : b.category === 'bank'
+          ? '#3b82f6'
+          : b.category === 'supermarket'
+          ? '#f97316'
+          : b.category === 'garage'
+          ? '#facc15'
+          : '#38bdf8';
+      prisms.push({
+        x: b.x,
+        z: b.z,
+        w: b.width * 1.15,
+        d: b.depth * 1.15,
+        h: 22,
+        top: col,
+        left: '#1e2c44',
+        right: '#131d2e',
+        depth: p.depth,
+      });
+    }
+
+    prisms.sort((a, b) => a.depth - b.depth);
+
+    const drawFace = (pts: Array<{ x: number; y: number }>, fill: string, stroke?: string) => {
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    };
+
+    for (const item of prisms) {
+      const hw = item.w / 2;
+      const hd = item.d / 2;
+      const b0 = project(item.x - hw, item.z - hd, 0);
+      const b1 = project(item.x + hw, item.z - hd, 0);
+      const b2 = project(item.x + hw, item.z + hd, 0);
+      const b3 = project(item.x - hw, item.z + hd, 0);
+      const t0 = project(item.x - hw, item.z - hd, item.h);
+      const t1 = project(item.x + hw, item.z - hd, item.h);
+      const t2 = project(item.x + hw, item.z + hd, item.h);
+      const t3 = project(item.x - hw, item.z + hd, item.h);
+
+      if (is3D) {
+        const faces = [
+          { pts: [b0, b1, t1, t0], col: item.right, d: (b0.depth + b1.depth) / 2 },
+          { pts: [b1, b2, t2, t1], col: item.left, d: (b1.depth + b2.depth) / 2 },
+          { pts: [b2, b3, t3, t2], col: item.left, d: (b2.depth + b3.depth) / 2 },
+          { pts: [b3, b0, t0, t3], col: item.right, d: (b3.depth + b0.depth) / 2 },
+        ].sort((a, b) => a.d - b.d);
+        for (const f of faces.slice(2)) drawFace(f.pts, f.col);
+      }
+      drawFace([t0, t1, t2, t3], item.top, 'rgba(255,255,255,0.22)');
+
+      if (item.label) {
+        const topCenter = project(item.x, item.z, item.h + 14);
+        ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+        const tw = ctx.measureText(item.label).width;
+        ctx.fillStyle = 'rgba(7, 15, 30, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(topCenter.x - tw / 2 - 5, topCenter.y - 9, tw + 10, 16, 5);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(item.label, topCenter.x, topCenter.y - 1);
+      }
+    }
+
+    // Active GPS route line
+    const target = snap.waypoint ?? (snap.activeMission ? { x: snap.activeMission.targetX, z: snap.activeMission.targetZ } : null);
+    if (target) {
+      const p0 = project(snap.playerX, snap.playerZ, 8);
+      const p1 = project(target.x, target.z, 18);
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = snap.wantedLevel > 0 ? '#ef4444' : '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = snap.wantedLevel > 0 ? '#ef4444' : '#facc15';
+      ctx.strokeStyle = '#070f1e';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(p1.x, p1.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Player glowing beacon
+    const pp = project(snap.playerX, snap.playerZ, 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(pp.x, pp.y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }, [snap.playerX, snap.playerZ, snap.activeMission, snap.waypoint, snap.wantedLevel, is3D, yaw, zoom]);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    dragRef.current = { active: true, x: e.clientX, startYaw: yaw };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!dragRef.current.active) return;
+    setYaw(dragRef.current.startYaw + (e.clientX - dragRef.current.x) * 0.008);
+  };
+  const onPointerUp = () => {
+    dragRef.current.active = false;
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6">
+      <div className="w-full max-w-[960px] max-h-[90vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/50 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
+              Riyadh 3D City Map
+              <span className="text-[10px] font-mono-tech uppercase px-2 py-0.5 rounded bg-[#d4a64a]/20 text-[#fde047]">
+                {is3D ? '3D ORBIT' : '2D TOP'}
+              </span>
+            </h2>
+            <p className="text-xs text-slate-400">Drag the map to rotate 3D towers · Choose a destination to navigate or fast travel</p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close Map"
+            className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_275px] flex-1 min-h-0 overflow-hidden">
+          {/* Interactive 3D Isometric Canvas */}
+          <div className="relative bg-[#060c1a] min-h-[300px] md:min-h-[440px] flex items-center justify-center overflow-hidden border-b md:border-b-0 md:border-r border-white/10">
+            <canvas
+              ref={canvasRef}
+              width={680}
+              height={480}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              className="w-full h-full object-contain cursor-grab active:cursor-grabbing touch-none"
+            />
+            {/* Map Controls Overlay */}
+            <div className="absolute bottom-3 left-3 flex items-center gap-1.5">
+              <button
+                onClick={() => setIs3D((v) => !v)}
+                className="px-3 py-1.5 rounded-lg bg-[#0d182d]/92 border border-[#d4a64a]/50 text-[#fde047] font-display font-bold text-xs cursor-pointer"
+              >
+                {is3D ? '3D' : '2D'}
+              </button>
+              <button
+                onClick={() => setYaw((y) => y + Math.PI / 6)}
+                title="Rotate 3D View"
+                className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
+              >
+                <RotateCw className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setZoom((z) => Math.min(1.05, z + 0.12))}
+                title="Zoom In"
+                className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setZoom((z) => Math.max(0.36, z - 0.12))}
+                title="Zoom Out"
+                className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+            </div>
+            {/* Color legend */}
+            <div className="absolute top-3 left-3 hidden sm:flex items-center gap-3 px-2.5 py-1 rounded-lg bg-[#070f1e]/86 border border-white/10 text-[10px] text-slate-300">
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-red-500" />Food</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-blue-500" />Bank</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-orange-500" />Grocery</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-emerald-500" />Pharmacy</span>
+            </div>
+          </div>
+
+          {/* Destinations sidebar */}
+          <div className="overflow-y-auto custom-scroll p-3 space-y-1.5 max-h-[260px] md:max-h-full">
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-1">Landmarks</div>
+            {LANDMARKS.map((lm) => (
+              <div key={lm.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">{lm.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{lm.arabicHint}</div>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  <button
+                    onClick={() => {
+                      onSetWaypoint({ id: lm.id, name: lm.name, x: lm.x, z: lm.z + 32, kind: 'custom' });
+                      onClose();
+                    }}
+                    title="Set Waypoint"
+                    className="p-1.5 rounded bg-[#d4a64a]/20 text-[#f3cf7a] hover:bg-[#d4a64a] hover:text-[#070f1e] cursor-pointer"
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => onFastTravel(lm.x, lm.z + 36, lm.name)}
+                    title="Fast Travel"
+                    className="p-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-sky-400 px-1 pt-2">Shops, Bank & Grocery</div>
+            {BUSINESSES.map((b) => (
+              <div key={b.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">{b.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{b.tagline}</div>
+                </div>
+                <button
+                  onClick={() => onFastTravel(b.x + (b.rotation === -Math.PI / 2 ? -10 : b.rotation === Math.PI / 2 ? 10 : 0), b.z + (b.rotation === Math.PI ? -12 : b.rotation === 0 ? 12 : 0), b.name)}
+                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
+                >
+                  Go
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== SETTINGS ==================== */
+interface SettingsModalProps {
+  settings: GameSettings;
+  hourOfDay: number;
+  onUpdate: (partial: Partial<GameSettings>) => void;
+  onSetTimeMode: (mode: TimeMode) => void;
+  onSetManualHour: (h: number) => void;
+  onClose: () => void;
+}
+
+export function SettingsModal({
+  settings,
+  hourOfDay,
+  onUpdate,
+  onSetTimeMode,
+  onSetManualHour,
+  onClose,
+}: SettingsModalProps) {
+  const formatHour = (h: number) => {
+    const hh = Math.floor(h) % 24;
+    const mm = Math.floor((h % 1) * 60);
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
+      <div className="w-full max-w-[520px] max-h-[88vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/45 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <h2 className="font-display text-2xl font-bold text-white">Settings</h2>
+          <button
+            onClick={onClose}
+            aria-label="Close Settings"
+            className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5 overflow-y-auto custom-scroll text-sm">
+          {/* Time of Day */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">Time of Day</span>
+              <span className="font-mono-tech text-xs text-slate-300">{formatHour(hourOfDay)}</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['day', 'sunset', 'night', 'auto'] as TimeMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => onSetTimeMode(mode)}
+                  className={`py-2 rounded-lg text-xs font-display font-semibold uppercase border cursor-pointer ${
+                    settings.timeMode === mode
+                      ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                      : 'bg-[#0d182d] text-slate-300 border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={24}
+              step={0.25}
+              value={hourOfDay}
+              onChange={(e) => onSetManualHour(parseFloat(e.target.value))}
+              className="gold-slider w-full"
+            />
+          </section>
+
+          {/* Audio Mixing */}
+          <section className="space-y-3 pt-2 border-t border-white/10">
+            <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">Audio & Radio Mix</span>
+            {[
+              { key: 'masterVolume', label: 'Master Volume' },
+              { key: 'radioVolume', label: 'In-Car Radio & Music' },
+              { key: 'sfxVolume', label: 'Engine & Sound Effects' },
+              { key: 'ambienceVolume', label: 'City & Wind Ambience' },
+            ].map((row) => {
+              const val = settings.audio[row.key as keyof typeof settings.audio];
+              return (
+                <div key={row.key} className="flex items-center gap-3">
+                  <span className="text-xs text-slate-300 w-36 shrink-0">{row.label}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={val}
+                    onChange={(e) =>
+                      onUpdate({
+                        audio: {
+                          ...settings.audio,
+                          [row.key]: parseFloat(e.target.value),
+                        },
+                      })
+                    }
+                    className="gold-slider flex-1"
+                  />
+                  <span className="font-mono-tech text-xs text-slate-400 w-9 text-right">{Math.round(val * 100)}%</span>
+                </div>
+              );
+            })}
+          </section>
+
+          {/* Controls */}
+          <section className="space-y-2.5 pt-2 border-t border-white/10">
+            <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">Controls & Display</span>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-300">Show Touch Controls</span>
+              <button
+                onClick={() => onUpdate({ showTouchControls: !settings.showTouchControls })}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  settings.showTouchControls
+                    ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                    : 'bg-[#0d182d] text-slate-300 border-white/15'
+                }`}
+              >
+                {settings.showTouchControls ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-300">Mobile Steering Style</span>
+              <div className="flex gap-1.5">
+                {(['buttons', 'wheel'] as const).map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => onUpdate({ steeringStyle: st })}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold uppercase border cursor-pointer ${
+                      settings.steeringStyle === st
+                        ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                        : 'bg-[#0d182d] text-slate-300 border-white/10'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-300">Graphics Quality</span>
+              <div className="flex gap-1.5">
+                {(['mobile', 'balanced', 'high'] as const).map((q) => (
+                  <button
+                    key={q}
+                    onClick={() => onUpdate({ graphicsQuality: q })}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold uppercase border cursor-pointer ${
+                      settings.graphicsQuality === q
+                        ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                        : 'bg-[#0d182d] text-slate-300 border-white/10'
+                    }`}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== SHOP ==================== */
+const SHOP_ITEMS = [
+  { id: 'shawarma_combo', name: 'Page Shawarma Royal Combo', desc: 'Extra crispy saj wrap + garlic + mint karak boost.', price: 150, xp: 180 },
+  { id: 'turbo_kit', name: 'Twin-Turbo Tune Kit', desc: 'Sharpen your street presence across King Fahd Road.', price: 3200, xp: 520 },
+  { id: 'gold_rims', name: 'Desert Gold Forged Rims', desc: 'Bespoke luxury wheels forged for Riyadh boulevards.', price: 4500, xp: 650 },
+  { id: 'vip_boulevard', name: 'Riyadh Boulevard VIP Pass', desc: 'Instant access badge to premier skyline events.', price: 6000, xp: 900 },
+  { id: 'najd_coffee', name: 'Diriyah Roast Reserve', desc: 'Artisanal Saudi coffee box for late-night drives.', price: 350, xp: 240 },
+  { id: 'xp_crate', name: 'Explorer Prestige Crate', desc: 'Jump up levels and grow your Riyadh reputation.', price: 2500, xp: 1200 },
+];
+
+interface ShopModalProps {
+  coins: number;
+  ownedUpgrades: string[];
+  onBuy: (id: string, price: number, label: string, xp: number) => void;
+  onClose: () => void;
+}
+
+export function ShopModal({ coins, ownedUpgrades, onBuy, onClose }: ShopModalProps) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
+      <div className="w-full max-w-[620px] max-h-[85vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/45 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-white">Riyadh Shop</h2>
+            <p className="text-xs text-slate-400">Upgrades, luxury items, and food combos</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d182d] border border-[#d4a64a]/40 text-xs font-mono-tech font-semibold text-[#f3cf7a]">
+              <Coins className="w-3.5 h-3.5 text-[#d4a64a]" />${coins.toLocaleString()}
+            </div>
+            <button
+              onClick={onClose}
+              aria-label="Close Shop"
+              className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 overflow-y-auto custom-scroll">
+          {SHOP_ITEMS.map((item) => {
+            const owned = ownedUpgrades.includes(item.id);
+            return (
+              <div
+                key={item.id}
+                className={`flex flex-col justify-between p-4 rounded-xl border ${
+                  owned ? 'bg-emerald-950/25 border-emerald-500/40' : 'bg-[#0d182d] border-white/10'
+                }`}
+              >
+                <div>
+                  <h3 className="font-display text-base font-bold text-white">{item.name}</h3>
+                  <p className="text-xs text-slate-300/85 mt-1">{item.desc}</p>
+                  <div className="text-[11px] font-mono-tech text-[#f3cf7a] mt-2">+{item.xp} XP</div>
+                </div>
+                <button
+                  onClick={() => onBuy(item.id, item.price, item.name, item.xp)}
+                  className={`mt-3 w-full py-2 rounded-lg font-display font-bold text-xs cursor-pointer transition ${
+                    owned
+                      ? 'bg-emerald-700/40 text-emerald-200 border border-emerald-500/40'
+                      : 'bg-[#d4a64a] hover:bg-[#e5be67] text-[#070f1e]'
+                  }`}
+                >
+                  {owned ? 'OWNED' : `BUY · $${item.price.toLocaleString()}`}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== CHARACTER STYLE / WARDROBE ==================== */
+const OUTFITS: Array<{ id: CharacterOutfitId; name: string; color: string }> = [
+  { id: 'crown_black', name: 'Crown Tee', color: '#11151d' },
+  { id: 'saudi_thobe', name: 'Saudi Thobe', color: '#f1f5f9' },
+  { id: 'royal_navy', name: 'Royal Navy', color: '#1e3a5f' },
+  { id: 'desert_sand', name: 'Desert Sand', color: '#c29b6c' },
+  { id: 'emerald_ksa', name: 'Emerald KSA', color: '#065f46' },
+  { id: 'crimson_drift', name: 'Crimson Drift', color: '#7f1d1d' },
+];
+
+const HATS: Array<{ id: CharacterHatId; name: string }> = [
+  { id: 'none', name: 'No Hat' },
+  { id: 'shemagh', name: 'Red Shemagh' },
+  { id: 'ghutra', name: 'White Ghutra' },
+  { id: 'cap_black', name: 'Black Cap' },
+  { id: 'cap_gold', name: 'Gold Cap' },
+  { id: 'bucket_hat', name: 'Bucket Hat' },
+];
+
+const HAIR_STYLES: Array<{ id: CharacterHairStyle; name: string }> = [
+  { id: 'spiky', name: 'Spiky' },
+  { id: 'short', name: 'Short' },
+  { id: 'wavy', name: 'Wavy' },
+  { id: 'buzz', name: 'Buzz' },
+];
+
+const HAIR_COLORS = [
+  { name: 'Chestnut', hex: '#452414' },
+  { name: 'Jet Black', hex: '#141519' },
+  { name: 'Espresso', hex: '#2a1810' },
+  { name: 'Auburn', hex: '#7c2d12' },
+  { name: 'Sandy', hex: '#b48a54' },
+  { name: 'Silver', hex: '#94a3b8' },
+];
+
+interface StyleModalProps {
+  style: CharacterStyle;
+  onChange: (partial: Partial<CharacterStyle>) => void;
+  onClose: () => void;
+}
+
+export function StyleModal({ style, onChange, onClose }: StyleModalProps) {
+  return (
+    <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-3 sm:p-5 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
+      {/* Top Bar */}
+      <div className="pointer-events-auto flex items-center justify-between">
+        <div className="flex items-center gap-2.5 bg-[#070f1e]/92 border border-[#facc15]/50 rounded-xl px-3.5 py-2 shadow-xl">
+          <Shirt className="w-5 h-5 text-[#facc15]" />
+          <div>
+            <h2 className="font-display text-lg font-bold text-white leading-none">Wardrobe & Style</h2>
+            <p className="text-[10px] text-slate-300 mt-0.5">Drag screen to spin character</p>
+          </div>
+        </div>
+        <button
+          onClick={onClose}
+          className="px-4 py-2 rounded-xl bg-[#facc15] hover:bg-[#fde047] text-[#070f1e] font-display font-bold text-sm shadow-lg cursor-pointer"
+        >
+          Done
+        </button>
+      </div>
+
+      {/* Bottom/Right Compact Customizer Deck so 3D Character stays clearly visible! */}
+      <div className="pointer-events-auto self-end lg:self-end w-full lg:w-[340px] max-h-[48vh] lg:max-h-[76vh] overflow-y-auto custom-scroll bg-[#070f1e]/94 border border-[#facc15]/50 rounded-2xl p-3.5 shadow-2xl space-y-3">
+        {/* Outfits */}
+        <div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Clothes & Outfit</div>
+          <div className="grid grid-cols-3 lg:grid-cols-2 gap-1.5">
+            {OUTFITS.map((o) => {
+              const active = style.outfitId === o.id;
+              return (
+                <button
+                  key={o.id}
+                  onClick={() => onChange({ outfitId: o.id })}
+                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs font-display font-semibold cursor-pointer transition ${
+                    active
+                      ? 'bg-[#facc15]/20 border-[#facc15] text-white'
+                      : 'bg-[#0d182d] border-white/10 text-slate-300 hover:border-[#facc15]/50'
+                  }`}
+                >
+                  <span className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0" style={{ backgroundColor: o.color }} />
+                  <span className="truncate">{o.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Headwear / Hats */}
+        <div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Headwear & Hat</div>
+          <div className="grid grid-cols-3 lg:grid-cols-2 gap-1.5">
+            {HATS.map((h) => {
+              const active = style.hatId === h.id;
+              return (
+                <button
+                  key={h.id}
+                  onClick={() => onChange({ hatId: h.id })}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-display font-semibold cursor-pointer transition truncate ${
+                    active
+                      ? 'bg-[#facc15] border-[#fef08a] text-[#070f1e]'
+                      : 'bg-[#0d182d] border-white/10 text-slate-200 hover:border-[#facc15]/50'
+                  }`}
+                >
+                  {h.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Hair Style */}
+        <div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Hair Style</div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {HAIR_STYLES.map((hs) => {
+              const active = style.hairStyle === hs.id;
+              return (
+                <button
+                  key={hs.id}
+                  onClick={() => onChange({ hairStyle: hs.id })}
+                  className={`px-2 py-1.5 rounded-xl border text-xs font-display font-semibold cursor-pointer transition ${
+                    active
+                      ? 'bg-[#facc15] border-[#fef08a] text-[#070f1e]'
+                      : 'bg-[#0d182d] border-white/10 text-slate-200 hover:border-[#facc15]/50'
+                  }`}
+                >
+                  {hs.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Hair Color */}
+        <div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Hair Color</div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {HAIR_COLORS.map((hc) => {
+              const active = style.hairColor.toLowerCase() === hc.hex.toLowerCase();
+              return (
+                <button
+                  key={hc.hex}
+                  title={hc.name}
+                  onClick={() => onChange({ hairColor: hc.hex })}
+                  className={`w-7 h-7 rounded-full border-2 cursor-pointer transition-transform ${
+                    active ? 'border-[#facc15] scale-110' : 'border-white/30 hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: hc.hex }}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
