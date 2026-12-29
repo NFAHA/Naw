@@ -95,10 +95,10 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   scene.add(group);
 
   // Balanced 3-point outdoor lighting rig
-  const hemiLight = new THREE.HemisphereLight('#a8d0f5', '#9e7c52', 0.85);
+  const hemiLight = new THREE.HemisphereLight('#a8d0f5', '#9e7c52', 0.6);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#fff2d6', 2.1);
+  const sunLight = new THREE.DirectionalLight('#fff2d6', 1.9);
   sunLight.castShadow = !isSoftwareGl;
   if (!isSoftwareGl) {
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -116,7 +116,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   scene.add(sunLight.target);
 
   // Cool sky rim light so shaded silhouettes stay sculpted
-  const rimLight = new THREE.DirectionalLight('#8ab4f8', 0.48);
+  const rimLight = new THREE.DirectionalLight('#8ab4f8', 0.3);
   rimLight.position.set(-80, 70, -110);
   scene.add(rimLight);
 
@@ -175,20 +175,20 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
     if (sy > 4) {
       sunLight.position.set(targetX + sx, sy + 20, targetZ + sz);
       sunLight.color.copy(_sunColorDay).lerp(_sunColorSet, sunsetFactor);
-      sunLight.intensity = THREE.MathUtils.lerp(2.2, 0.9, nightFactor) + sunsetFactor * 0.25;
+      sunLight.intensity = THREE.MathUtils.lerp(1.95, 0.45, nightFactor) + sunsetFactor * 0.2;
     } else {
       sunLight.position.set(targetX - 75, 115, targetZ + 65);
       sunLight.color.copy(_sunColorNight);
-      sunLight.intensity = 1.05;
+      sunLight.intensity = 0.5; // moonlight, not daylight
     }
     sunLight.target.position.set(targetX, 0, targetZ);
 
     // Hemisphere ambient fill
-    hemiLight.intensity = THREE.MathUtils.lerp(0.95, 0.72, nightFactor);
+    hemiLight.intensity = THREE.MathUtils.lerp(0.72, 0.34, nightFactor);
     hemiLight.color.set(nightFactor > 0.5 ? '#5582e8' : sunsetFactor > 0.4 ? '#ffbe9a' : '#a8d0f5');
     hemiLight.groundColor.set(nightFactor > 0.5 ? '#3b2c40' : '#a07e52');
 
-    rimLight.intensity = THREE.MathUtils.lerp(0.45, 0.85, nightFactor);
+    rimLight.intensity = THREE.MathUtils.lerp(0.3, 0.32, nightFactor);
 
     return nightFactor;
   };

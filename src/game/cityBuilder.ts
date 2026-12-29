@@ -138,7 +138,7 @@ export function buildRiyadhCity(
       roughness: 0.2,
     }),
     0.05,
-    3.0
+    1.9
   );
   const archGlowMat = registerNightMat(
     new THREE.MeshStandardMaterial({
@@ -762,8 +762,19 @@ export function buildRiyadhCity(
     scene.add(bedLamp);
     hbox(2.6, 5.2, 1.1, '#6b4632', hx - HW / 2 + 1.6, 2.75, hz - 4.5, { collide: true }); // wardrobe
     hbox(7.5, 0.1, 5.5, '#7a1f24', hx + 3.5, 0.24, hz + 1.5, { rough: 0.95 }); // rug
-    hbox(5.6, 1.05, 1.7, '#14532d', hx + 3.5, 0.72, hz + 4.6, { collide: true }); // sofa
-    hbox(5.6, 1.25, 0.4, '#166534', hx + 3.5, 1.45, hz + 5.35);
+    // Sofa with readable detail: base, 3 seat cushions, 3 back cushions,
+    // armrests, contrast pillows and wooden legs
+    hbox(5.6, 0.75, 1.8, '#0f3d24', hx + 3.5, 0.55, hz + 4.6, { collide: true, rough: 0.95 }); // sofa base
+    for (let i = -1; i <= 1; i++) {
+      hbox(1.68, 0.34, 1.55, i === 0 ? '#1d7a45' : '#196b3c', hx + 3.5 + i * 1.78, 1.08, hz + 4.5, { rough: 0.95 }); // seat cushion
+      hbox(1.68, 0.95, 0.34, '#14532d', hx + 3.5 + i * 1.78, 1.62, hz + 5.28, { rough: 0.95 }); // back cushion
+    }
+    hbox(0.55, 1.05, 1.85, '#0f3d24', hx + 0.85, 0.95, hz + 4.6, { rough: 0.95 }); // armrest L
+    hbox(0.55, 1.05, 1.85, '#0f3d24', hx + 6.15, 0.95, hz + 4.6, { rough: 0.95 }); // armrest R
+    hbox(0.72, 0.72, 0.24, '#d4a64a', hx + 1.75, 1.5, hz + 5.05, { rough: 0.9 }); // gold pillow
+    hbox(0.72, 0.72, 0.24, '#f5ead2', hx + 5.25, 1.5, hz + 5.05, { rough: 0.9 }); // cream pillow
+    for (const lx of [hx + 1.0, hx + 6.0]) for (const lz of [hz + 3.85, hz + 5.35])
+      hbox(0.18, 0.34, 0.18, '#4a2c17', lx, 0.17, lz); // legs
     hbox(4.6, 2.5, 0.16, '#0ea5e9', hx + 3.5, 2.7, hz - 1.6, { emissive: '#38bdf8', ei: 0.85 }); // TV
     hbox(5.0, 0.75, 1.0, '#4a2518', hx + 3.5, 0.55, hz - 1.5, { collide: true }); // TV stand
     hbox(6.4, 1.15, 1.5, '#e5e7eb', hx + 8.6, 0.72, hz + HD / 2 - 1.35, { collide: true }); // kitchen counter
@@ -773,7 +784,7 @@ export function buildRiyadhCity(
     hcyl(0.14, 0.95, '#5b3a29', hx - 6.5, 0.55, hz - 4.2, 10);
     collidersCircle.push({ x: hx - 6.5, z: hz - 4.2, r: 1.35, maxY: 1.4 });
     const ceilH = new THREE.Mesh(new THREE.BoxGeometry(9, 0.14, 6),
-      registerNightMat(new THREE.MeshStandardMaterial({ color: '#fff5df', emissive: '#ffcf86', emissiveIntensity: 1.2 }), 0.9, 2.2));
+      registerNightMat(new THREE.MeshStandardMaterial({ color: '#fff5df', emissive: '#ffcf86', emissiveIntensity: 0.8 }), 0.55, 1.35));
     ceilH.position.set(hx, HH - 0.45, hz);
     scene.add(ceilH);
     // Front garden hedges + path + trees
@@ -1945,8 +1956,14 @@ function buildBusiness(
       tableSet(-W * 0.33, D * 0.16, '#8a5a33');
       tableSet(W * 0.33, D * 0.16, '#8a5a33');
       tableSet(-2.7, D * 0.36, '#8a5a33');
-      box(3.4, 0.85, 1.15, '#5b3a29', -W * 0.5 + 2.1, 0.62, -D * 0.32, { collide: true });
-      box(3.4, 0.95, 0.3, '#6b4632', -W * 0.5 + 2.1, 1.25, -D * 0.32 - 0.5);
+      box(3.4, 0.7, 1.2, '#4a2e1f', -W * 0.5 + 2.1, 0.5, -D * 0.32, { collide: true, rough: 0.95 });
+      for (let i = -1; i <= 1; i++) {
+        box(1.02, 0.28, 1.02, i === 0 ? '#8a5a33' : '#7c4f2b', -W * 0.5 + 2.1 + i * 1.08, 0.98, -D * 0.32 + 0.05, { rough: 0.95 });
+        box(1.02, 0.72, 0.26, '#6b4632', -W * 0.5 + 2.1 + i * 1.08, 1.38, -D * 0.32 - 0.48, { rough: 0.95 });
+      }
+      box(0.42, 0.95, 1.22, '#4a2e1f', -W * 0.5 + 0.55, 0.82, -D * 0.32, { rough: 0.95 });
+      box(0.42, 0.95, 1.22, '#4a2e1f', -W * 0.5 + 3.65, 0.82, -D * 0.32, { rough: 0.95 });
+      box(0.55, 0.55, 0.2, '#d4a64a', -W * 0.5 + 1.15, 1.3, -D * 0.32 - 0.3, { rough: 0.9 });
       hangingLamp(-3.6, D * 0.1);
       hangingLamp(3.6, D * 0.1);
       hangingLamp(0, -D * 0.02);

@@ -443,15 +443,18 @@ export function buildVehicleModel(
   const exhaustHoleGeo = new THREE.BoxGeometry(0.24, 0.07, 0.18);
   const exhaustHoleMat = new THREE.MeshBasicMaterial({ color: '#06070a' });
   const headlightCones: THREE.Mesh[] = [];
-  const coneGeo = new THREE.ConeGeometry(2.8, 12, 14, 1, true);
-  coneGeo.rotateX(Math.PI / 2);
-  const coneMat = new THREE.MeshBasicMaterial({
-    color: '#fff3cc',
+  const coneGeo = new THREE.ConeGeometry(1.55, 9, 14, 1, true);
+  coneGeo.rotateX(-Math.PI / 2);
+  // Fading beam: bright at the lamp, dissolving down the road (no white blob)
+  const coneMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0,
-    side: THREE.DoubleSide,
     depthWrite: false,
+    side: THREE.FrontSide,
     blending: THREE.AdditiveBlending,
+    uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color('#ffe9bd') } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform float uOpacity; uniform vec3 uColor; varying vec2 vUv;
+      void main(){ float fade = pow(vUv.y, 1.8); gl_FragColor = vec4(uColor, uOpacity * fade); }`,
   });
 
   for (const sx of [-W * 0.34, W * 0.34]) {
@@ -479,7 +482,8 @@ export function buildVehicleModel(
 
     if (!isSimplified) {
       const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.position.set(sx, lowerY - 0.1, L * 0.5 + 5.8);
+      cone.position.set(sx, lowerY - 0.22, L * 0.5 + 4.4);
+      cone.rotation.x = 0.045; // beam tips down onto the road
       root.add(cone);
       headlightCones.push(cone);
     }
@@ -610,11 +614,11 @@ export function buildVehicleModel(
     },
     setLights: (headlightsOn: boolean, braking: boolean, nightFactor: number) => {
       const hlOn = headlightsOn || nightFactor > 0.35;
-      headlightMat.emissiveIntensity = hlOn ? 2.6 : 0.2;
+      headlightMat.emissiveIntensity = hlOn ? 1.7 : 0.15;
       brakeLightMat.emissiveIntensity = braking ? 3.2 : hlOn ? 1.1 : 0.2;
-      const coneOpacity = hlOn ? Math.max(0.06, nightFactor * 0.2) : 0;
+      const coneOpacity = hlOn ? Math.max(0.02, nightFactor * 0.075) : 0;
       for (const c of headlightCones) {
-        (c.material as THREE.MeshBasicMaterial).opacity = coneOpacity;
+        ((c.material as THREE.ShaderMaterial).uniforms.uOpacity as { value: number }).value = coneOpacity;
         c.visible = coneOpacity > 0.01;
       }
     },

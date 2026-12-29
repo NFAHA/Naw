@@ -203,16 +203,16 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 3. Limestone Riyadh Sidewalk pavers
   const [sc, sctx] = makeCanvas(256, 256);
-  sctx.fillStyle = '#cfc3b0';
+  sctx.fillStyle = '#a89a82';
   sctx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 32) {
     for (let x = 0; x < 256; x += 32) {
       const shade = Math.floor(Math.random() * 14) - 7;
-      sctx.fillStyle = `rgb(${208 + shade},${194 + shade},${174 + shade})`;
+      sctx.fillStyle = `rgb(${176 + shade},${163 + shade},${141 + shade})`;
       sctx.fillRect(x + 1, y + 1, 30, 30);
     }
   }
-  sctx.strokeStyle = 'rgba(110,96,78,0.28)';
+  sctx.strokeStyle = 'rgba(84,72,56,0.5)';
   sctx.lineWidth = 2;
   for (let i = 0; i <= 256; i += 32) {
     sctx.beginPath();
