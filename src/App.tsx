@@ -280,6 +280,7 @@ export default function App() {
                   { label: 'المتجر', icon: ShoppingCart, onClick: () => { setShowMenu(false); engine?.setScreen('shop'); } },
                   { label: 'الخريطة', icon: MapPin, onClick: () => { setShowMenu(false); engine?.setScreen('map'); } },
                   { label: 'الإعدادات', icon: Settings, onClick: () => { setShowMenu(false); engine?.setScreen('settings'); } },
+                  { label: 'استدعي سيارتي', icon: CarFront, onClick: () => { setShowMenu(false); engine?.summonCar(); } },
                   { label: 'بيتي 🏡', icon: MapPin, onClick: () => { setShowMenu(false); engine?.setCustomWaypoint({ id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت حي البحيرة 🏠', x: 600, z: 436.5, kind: 'custom' }); } },
                   { label: 'ريسباون', icon: RotateCcw, onClick: () => { setShowMenu(false); engine?.respawnPlayer(); } },
                   { label: snap.timeMode === 'night' ? 'الليل' : snap.timeMode === 'sunset' ? 'الغروب' : snap.timeMode === 'day' ? 'النهار' : 'تلقائي', icon: snap.timeMode === 'night' ? Moon : snap.timeMode === 'sunset' ? Sunset : Sun, onClick: cycleTimeQuick },

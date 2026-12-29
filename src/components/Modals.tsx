@@ -83,7 +83,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
                   <div className="min-w-0">
                     <div className="font-display text-xs font-bold truncate">{v.name}</div>
                     <div className="text-[10px] font-mono-tech text-[#facc15] mt-0.5">
-                      {owned ? 'مملوكة' : `$${v.price.toLocaleString()}`}
+                      {owned ? 'مملوكة · تجيك عندك' : `$${v.price.toLocaleString()}`}
                     </div>
                   </div>
                   {owned ? (
@@ -102,7 +102,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
                 onClick={() => onDriveNow(selected.id)}
                 className="w-full py-2 rounded-xl bg-[#facc15] hover:bg-[#fde047] text-[#070f1e] font-display font-bold text-sm tracking-wide cursor-pointer shadow-lg"
               >
-                اختر وسُق
+                استدعها عندي وسُق 🚗
               </button>
             ) : (
               <button

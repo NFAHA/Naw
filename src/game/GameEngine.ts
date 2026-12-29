@@ -460,6 +460,8 @@ export class GameEngine {
         this.selectWeapon('slipper');
       } else if (code === 'KeyX') {
         this.swingWeapon();
+      } else if (code === 'KeyT') {
+        this.summonCar();
       } else if (code === 'KeyM') {
         this.setScreen('map');
       } else if (code === 'KeyG') {
@@ -921,17 +923,17 @@ export class GameEngine {
       this.save.coins -= spec.price;
       this.save.unlockedVehicles.push(vehicleId);
       this.audio.playMissionComplete();
-      this.showToast(`فتحت ${spec.name} 🎉`, 'جاهزة للسواقة من القراج', 'gold');
     } else {
       this.audio.playButtonClick();
     }
     this.save.selectedVehicleId = vehicleId;
     persistSave(this.save);
 
-    // Move or focus preview on that vehicle
-    const live = this.vehicles.find((v) => v.spec.id === vehicleId);
-    if (live && this.screen === 'playing') {
-      this.enterVehicle(live);
+    // السيارة تجي عندك: اختيار/شراء سيارة مملوكة يرسبنها جنبك جاهزة،
+    // مو أنت تروح لها. بالقراج تبقى بالقراج وتشوفها، وباللعب توصل جنبك.
+    this.summonCar(vehicleId, { enter: false, quiet: !unlocked, stayPut: this.screen === 'garage' });
+    if (!unlocked) {
+      this.showToast(`فتحت ${spec.name} 🎉`, 'وصلت عندك، جاهزة للسواقة', 'gold');
     }
     this.pushSnapshot();
     return true;
@@ -980,16 +982,108 @@ export class GameEngine {
     this.pushSnapshot();
   }
 
-  public spawnAndDriveSelected(vehicleId: string): void {
+  /** Safe spot on a road right beside the player for a summoned car. */
+  private findSummonSpot(v: LiveVehicle): { x: number; z: number; yaw: number } {
+    const px = this.playerX;
+    const pz = this.playerZ;
+    const facing = this.activeVehicle ? this.activeVehicle.yaw : this.playerYaw;
+    const savedYaw = v.yaw;
+    let best: { x: number; z: number; yaw: number; score: number } | null = null;
+    const consider = (x: number, z: number, yaw: number) => {
+      const dist = Math.hypot(x - px, z - pz);
+      if (dist < 4.2 || dist > 30) return;
+      const res = this.resolveCollisions(x, z, v.spec.width * 0.62, true);
+      if (Math.hypot(res.x - x, res.z - z) > 0.6) return; // inside a wall/prop
+      v.yaw = yaw;
+      const blocked = this.vehicleBlockedAt(v, res.x, res.z);
+      v.yaw = savedYaw;
+      if (blocked) return; // would land inside another car
+      const onRoad = isOnDrivableSurface(res.x, res.z, 1.6);
+      // Prefer: on a road, ~7m beside the player, to his side not in his face
+      const side = Math.abs(Math.sin(Math.atan2(res.x - px, res.z - pz) - facing));
+      const score = (onRoad ? 0 : 100) + Math.abs(dist - 7) * 2 - side * 3;
+      if (!best || score < best.score) best = { x: res.x, z: res.z, yaw, score };
+    };
+    // Ring of candidates around the player, aligned to his facing / road grid
+    for (const dist of [6, 7.5, 9, 11, 14, 18, 23]) {
+      for (let i = 0; i < 16; i++) {
+        const a = facing + (i / 16) * Math.PI * 2;
+        const x = px + Math.sin(a) * dist;
+        const z = pz + Math.cos(a) * dist;
+        consider(x, z, facing);
+        consider(x, z, Math.round(facing / (Math.PI / 2)) * (Math.PI / 2));
+      }
+      if (best && (best as { score: number }).score < 20) break;
+    }
+    if (best) return best;
+    // Fallback: nearest road point, nudged along the road until free
+    const road = this.nearestRoadPoint(px, pz);
+    for (const off of [8, -8, 14, -14, 20, -20, 0]) {
+      const x = road.x + Math.sin(road.yaw) * off;
+      const z = road.z + Math.cos(road.yaw) * off;
+      const res = this.resolveCollisions(x, z, v.spec.width * 0.62, true);
+      v.yaw = road.yaw;
+      const blocked = this.vehicleBlockedAt(v, res.x, res.z);
+      v.yaw = savedYaw;
+      if (!blocked) return { x: res.x, z: res.z, yaw: road.yaw };
+    }
+    return { x: road.x, z: road.z, yaw: road.yaw };
+  }
+
+  /**
+   * «استدعي سيارتي»: the chosen owned car respawns right beside the player,
+   * ready to enter — he never has to go to the car. If he is driving another
+   * car, it swaps cleanly (old car parked where it is, new car beside him,
+   * and he ends up driving the new one).
+   */
+  public summonCar(
+    vehicleId: string = this.save.selectedVehicleId,
+    opts: { enter?: boolean; quiet?: boolean; stayPut?: boolean } = {}
+  ): boolean {
     this.audio.unlock();
     const live = this.vehicles.find((v) => v.spec.id === vehicleId);
-    if (!live) return;
-    if (!this.save.unlockedVehicles.includes(vehicleId)) return;
+    if (!live || !this.save.unlockedVehicles.includes(vehicleId)) {
+      if (!opts.quiet) this.showToast('هذي السيارة مو لك بعد', 'اشتريها من القراج أول', 'info');
+      return false;
+    }
     this.save.selectedVehicleId = vehicleId;
     persistSave(this.save);
-    this.screen = 'playing';
-    this.enterVehicle(live);
+    if (this.activeVehicle === live) {
+      if (!opts.quiet) this.showToast('أنت تسوقها أصلًا 🚗', live.spec.name, 'info');
+      this.pushSnapshot();
+      return true;
+    }
+    const wasDriving = !!this.activeVehicle && !opts.stayPut;
+    if (wasDriving) this.exitVehicle(); // old car stays parked, player steps out
+    const spot = this.findSummonSpot(live);
+    live.x = spot.x;
+    live.z = spot.z;
+    live.yaw = spot.yaw;
+    live.speed = 0;
+    live.vx = 0;
+    live.vz = 0;
+    live.steerAngle = 0;
+    this.syncVehicleVisual(live);
+    this.audio.playDoorSound(true);
+    if (opts.enter || wasDriving) {
+      this.screen = 'playing';
+      this.enterVehicle(live);
+      if (!opts.quiet) {
+        this.showToast(
+          wasDriving ? 'بدّلت سيارتك 🔄' : 'وصلت سيارتك عندك 🚗',
+          `${live.spec.name} — سوق على طول`,
+          'success'
+        );
+      }
+    } else if (!opts.quiet) {
+      this.showToast('وصلت سيارتك عندك 🚗', `${live.spec.name} جنبك — اضغط «تفاعل» واركبها`, 'success');
+    }
     this.pushSnapshot();
+    return true;
+  }
+
+  public spawnAndDriveSelected(vehicleId: string): void {
+    this.summonCar(vehicleId, { enter: true });
   }
 
   public setCustomWaypoint(target: WaypointTarget | null): void {
