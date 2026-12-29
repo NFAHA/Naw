@@ -14,6 +14,7 @@ export interface VehicleVisual {
   driverSeatPos: THREE.Vector3;
   driverScale: number;
   setColor: (hex: string) => void;
+  setDamage: (level: number) => void; // 0..1
   setLights: (headlightsOn: boolean, braking: boolean, nightFactor: number) => void;
   updateWheels: (steerAngle: number, spinAngle: number) => void;
   updateSpecial: (elapsed: number) => void;
@@ -520,6 +521,47 @@ export function buildVehicleModel(
   rearPlate.position.set(0, groundClearance + 0.28, -L * 0.506);
   root.add(frontPlate, rearPlate);
 
+  // --- Crash damage visuals: dark dents + hood smoke, shown by setDamage ---
+  const dentMat = new THREE.MeshStandardMaterial({ color: '#1a1c20', roughness: 0.95, metalness: 0.1 });
+  const dents: THREE.Mesh[] = [];
+  const dentSpots: Array<[number, number, number, number, number]> = [
+    // x, y, z, scaleX, rotY — front corners, sides, rear
+    [-W * 0.36, 0.62, L * 0.5, 1.0, 0],
+    [W * 0.36, 0.62, L * 0.5, 0.85, 0],
+    [-W * 0.52, 0.66, L * 0.12, 1.15, Math.PI / 2],
+    [W * 0.52, 0.66, -L * 0.1, 1.0, Math.PI / 2],
+    [W * 0.3, 0.64, -L * 0.5, 0.9, 0],
+  ];
+  for (const [dx, dy, dz, ds, ry] of dentSpots) {
+    const dent = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), dentMat);
+    dent.position.set(dx, dy, dz);
+    dent.scale.set(ds, 0.75, 0.32);
+    dent.rotation.y = ry;
+    dent.visible = false;
+    root.add(dent);
+    dents.push(dent);
+  }
+  const smokeCanvas = document.createElement('canvas');
+  smokeCanvas.width = 64; smokeCanvas.height = 64;
+  const sctx = smokeCanvas.getContext('2d')!;
+  const grad = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(70,72,78,0.75)');
+  grad.addColorStop(1, 'rgba(70,72,78,0)');
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, 64, 64);
+  const smokeTex = new THREE.CanvasTexture(smokeCanvas);
+  const smokePuffs: THREE.Sprite[] = [];
+  for (let i = 0; i < 7; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false }));
+    sp.position.set(0, H * 0.72, L * 0.36);
+    sp.scale.setScalar(0.7);
+    sp.visible = false;
+    root.add(sp);
+    smokePuffs.push(sp);
+  }
+  let damageLevel = 0;
+  const basePaint = new THREE.Color(paintHex);
+
   // Calibrated driver seat & scale so top of spiky hair NEVER clips above the roof on any vehicle!
   // Seated rig local top of hair ≈ (-0.82 + 2.16) * driverScale = 1.34 * driverScale.
   const driverScale = THREE.MathUtils.clamp((cabinH * 0.78) / 0.84, 0.32, 0.48);
@@ -538,7 +580,16 @@ export function buildVehicleModel(
     driverSeatPos,
     driverScale,
     setColor: (hex: string) => {
-      paintMat.color.set(hex);
+      basePaint.set(hex);
+      paintMat.color.copy(basePaint).multiplyScalar(1 - damageLevel * 0.35);
+    },
+    setDamage: (level: number) => {
+      damageLevel = THREE.MathUtils.clamp(level, 0, 1);
+      paintMat.color.copy(basePaint).multiplyScalar(1 - damageLevel * 0.35);
+      paintMat.roughness = 0.2 + damageLevel * 0.55;
+      paintMat.clearcoat = 1 - damageLevel * 0.8;
+      dents.forEach((d, i) => { d.visible = damageLevel > 0.12 + i * 0.16; });
+      for (const sp of smokePuffs) sp.visible = damageLevel > 0.45;
     },
     setLights: (headlightsOn: boolean, braking: boolean, nightFactor: number) => {
       const hlOn = headlightsOn || nightFactor > 0.35;
@@ -555,6 +606,14 @@ export function buildVehicleModel(
       for (const w of wheelMeshes) w.rotation.x = spinAngle;
     },
     updateSpecial: (elapsed: number) => {
+      if (damageLevel > 0.45) {
+        smokePuffs.forEach((sp, i) => {
+          const t = (elapsed * 0.55 + i / smokePuffs.length) % 1;
+          sp.position.set(Math.sin(elapsed * 2 + i * 2.1) * 0.22, H * 0.72 + t * 1.9, L * 0.36 - t * 0.5);
+          sp.scale.setScalar(0.6 + t * 1.7);
+          (sp.material as THREE.SpriteMaterial).opacity = (1 - t) * 0.55 * damageLevel;
+        });
+      }
       if (policeLightRed && policeLightBlue) {
         const flash = Math.sin(elapsed * 14) > 0;
         policeLightRed.emissiveIntensity = flash ? 3.5 : 0.2;

@@ -125,7 +125,8 @@ export interface BusinessDef {
     | 'bank'
     | 'mall'
     | 'gas_station'
-    | 'garage';
+    | 'garage'
+    | 'workshop';
   x: number;
   z: number;
   width: number;
@@ -210,7 +211,7 @@ export interface GameSettings {
 }
 
 export interface InteractPrompt {
-  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action';
+  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair';
   label: string;
   sublabel?: string;
   targetId: string;
@@ -240,6 +241,7 @@ export interface SaveData {
   unlockedVehicles: string[];
   selectedVehicleId: string;
   vehicleColors: Record<string, string>;
+  vehicleDamage?: Record<string, number>; // 0..100 per vehicle
   completedMissions: string[];
   characterStyle: CharacterStyle;
   settings: GameSettings;
@@ -272,6 +274,7 @@ export interface HudSnapshot {
   waypoint: WaypointTarget | null;
   wantedLevel: number;
   playerHp: number;
+  vehicleDamage: number; // 0..100 for current/selected car
   weapon: WeaponId;
   hitCount: number;
   wantedTimer: number;

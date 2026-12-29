@@ -35,7 +35,7 @@ import {
 import { buildVehicleModel, VehicleVisual } from './vehicles';
 import { VoiceChat } from './voice';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
-import { getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
+import { BUSINESSES, getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
 
 interface LiveVehicle {
   spec: VehicleSpec;
@@ -127,6 +127,10 @@ export class GameEngine {
   private knockVz = 0;
   private stuckTimer = 0;
   private ramCrimeCooldown = 0;
+  private crashCooldown = 0;
+  private sparkPoints: THREE.Points | null = null;
+  private sparkVel: Float32Array | null = null;
+  private sparkLife = 0;
   private swingSeq = 0;
 
   // Online multiplayer (free public broker, see multiplayer.ts)
@@ -334,6 +338,7 @@ export class GameEngine {
 
   private spawnVehicle(spec: VehicleSpec, x: number, z: number, yaw: number, paintHex: string): LiveVehicle {
     const visual = buildVehicleModel(spec, paintHex, this.textures.contactShadow, this.isSoftwareGl, this.textures.riyadhPlate);
+    visual.setDamage((this.save.vehicleDamage?.[spec.id] ?? 0) / 100);
     visual.root.position.set(x, 0, z);
     visual.root.rotation.y = yaw;
     this.scene.add(visual.root);
@@ -964,10 +969,124 @@ export class GameEngine {
     this.pushSnapshot();
   }
 
+
+  private vehicleDamageOf(id: string): number {
+    return Math.round(this.save.vehicleDamage?.[id] ?? 0);
+  }
+
+  private repairCost(damage: number): number {
+    return Math.max(50, Math.round(damage * 18));
+  }
+
+  private nearestWorkshop(): { name: string; x: number; z: number; dist: number } | null {
+    let best: { name: string; x: number; z: number; dist: number } | null = null;
+    for (const b of BUSINESSES) {
+      if (b.category !== 'workshop') continue;
+      const dist = Math.hypot(this.playerX - b.x, this.playerZ - b.z);
+      if (!best || dist < best.dist) best = { name: b.name, x: b.x, z: b.z, dist };
+    }
+    return best;
+  }
+
+  // Crash damage: dents/smoke (visual), weaker performance, repair at workshop.
+  private applyCrashDamage(v: LiveVehicle, impactSpeed: number, atX: number, atZ: number): void {
+    if (impactSpeed < 6 || this.crashCooldown > 0) return;
+    this.crashCooldown = 0.9;
+    const added = Math.min(38, Math.round((impactSpeed - 5) * 1.9));
+    if (added <= 0) return;
+    if (!this.save.vehicleDamage) this.save.vehicleDamage = {};
+    const before = this.save.vehicleDamage[v.spec.id] ?? 0;
+    const after = Math.min(100, before + added);
+    this.save.vehicleDamage[v.spec.id] = after;
+    v.visual.setDamage(after / 100);
+    persistSave(this.save);
+    this.burstSparks(atX, atZ);
+    this.audio.playHorn();
+    if (after >= 70) {
+      this.showToast('سيارتك تضررت مرة! 🔧', `الضرر ${after}% — روح الورشة صلّحها`, 'gold');
+    } else if (after >= 35) {
+      this.showToast('انصدمت سيارتك 💥', `الضرر ${after}% — التصليح بالورشة`, 'info');
+    } else {
+      this.showToast('صدمة خفيفة 💥', `ضرر السيارة ${after}%`, 'info');
+    }
+    this.pushSnapshot();
+  }
+
+  private burstSparks(x: number, z: number): void {
+    const count = 42;
+    const pos = new Float32Array(count * 3);
+    this.sparkVel = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = x; pos[i * 3 + 1] = 0.8; pos[i * 3 + 2] = z;
+      const a = Math.random() * Math.PI * 2;
+      const sp = 3 + Math.random() * 7;
+      this.sparkVel[i * 3] = Math.cos(a) * sp;
+      this.sparkVel[i * 3 + 1] = 2 + Math.random() * 4.5;
+      this.sparkVel[i * 3 + 2] = Math.sin(a) * sp;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (this.sparkPoints) {
+      this.scene.remove(this.sparkPoints);
+      this.sparkPoints.geometry.dispose();
+    }
+    this.sparkPoints = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: '#fbbf24', size: 0.22, transparent: true, opacity: 1, depthWrite: false,
+    }));
+    this.sparkPoints.frustumCulled = false;
+    this.scene.add(this.sparkPoints);
+    this.sparkLife = 0.75;
+  }
+
+  private updateSparks(dt: number): void {
+    if (!this.sparkPoints || !this.sparkVel || this.sparkLife <= 0) return;
+    this.sparkLife -= dt;
+    const attr = this.sparkPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    for (let i = 0; i < arr.length / 3; i++) {
+      this.sparkVel[i * 3 + 1] -= 13 * dt;
+      arr[i * 3] += this.sparkVel[i * 3] * dt;
+      arr[i * 3 + 1] = Math.max(0.06, arr[i * 3 + 1] + this.sparkVel[i * 3 + 1] * dt);
+      arr[i * 3 + 2] += this.sparkVel[i * 3 + 2] * dt;
+    }
+    attr.needsUpdate = true;
+    (this.sparkPoints.material as THREE.PointsMaterial).opacity = Math.max(0, this.sparkLife / 0.75);
+    if (this.sparkLife <= 0) this.sparkPoints.visible = false;
+  }
+
+  public repairCurrentVehicle(): void {
+    const v = this.activeVehicle
+      ?? this.vehicles.find((x) => x.spec.id === this.save.selectedVehicleId)
+      ?? null;
+    if (!v) return;
+    const damage = this.vehicleDamageOf(v.spec.id);
+    if (damage <= 0) {
+      this.showToast('سيارتك سليمة ✅', 'ما تحتاج تصليح', 'success');
+      return;
+    }
+    const cost = this.repairCost(damage);
+    if (this.save.coins < cost) {
+      this.showToast('فلوسك ما تكفي 🔧', `التصليح يحتاج ${cost.toLocaleString()} عملة`, 'gold');
+      return;
+    }
+    this.save.coins -= cost;
+    if (!this.save.vehicleDamage) this.save.vehicleDamage = {};
+    this.save.vehicleDamage[v.spec.id] = 0;
+    v.visual.setDamage(0);
+    persistSave(this.save);
+    this.audio.playMissionComplete();
+    this.showToast('تصلّحت السيارة 🔧✨', `رجعت جديدة — دفعت ${cost.toLocaleString()} عملة`, 'success');
+    this.pushSnapshot();
+  }
+
   public triggerInteract(): void {
     if (this.screen !== 'playing') return;
     this.audio.unlock();
 
+    if (this.interactPrompt?.type === 'repair') {
+      this.repairCurrentVehicle();
+      return;
+    }
     if (this.activeVehicle) {
       this.exitVehicle();
       return;
@@ -1473,7 +1592,9 @@ export class GameEngine {
       }
 
       // Animate traffic & pedestrians
-      this.cityLife.update(dt, focusX, focusZ, this.city.signalStateNSGreen(this.elapsed), this.nightFactor);
+      this.cityLife.update(dt, focusX, focusZ, this.city.signalPhase(this.elapsed), this.nightFactor);
+      if (this.crashCooldown > 0) this.crashCooldown -= dt;
+      this.updateSparks(dt);
 
       this.updateRemotePlayers(dt);
 
@@ -1511,7 +1632,7 @@ export class GameEngine {
       }
       const navTarget = this.customWaypoint ?? (activeMission ? { x: activeMission.targetX, z: activeMission.targetZ } : null);
       this.navLine.setTarget(navTarget);
-      this.navLine.update(this.playerX, this.playerZ, dt, this.elapsed);
+      this.navLine.update(this.playerX, this.playerZ, dt, this.elapsed, this.activeVehicle ? this.activeVehicle.yaw : this.playerYaw);
 
       this.updateCamera(dt);
     }
@@ -1568,10 +1689,11 @@ export class GameEngine {
       if (this.keys['KeyD'] || this.keys['ArrowRight']) steerInput += 1;
       steerInput = THREE.MathUtils.clamp(steerInput, -1, 1);
 
-      const maxSpeedMs = spec.topSpeed / 3.6;
+      const damage01 = this.vehicleDamageOf(spec.id) / 100;
+      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.45);
 
       if (throttle) {
-        v.speed += spec.physicsAccel * dt;
+        v.speed += spec.physicsAccel * (1 - damage01 * 0.4) * dt;
       } else if (brakeOrRev) {
         if (v.speed > 1.2) {
           v.speed -= spec.physicsBrake * dt;
@@ -1594,7 +1716,7 @@ export class GameEngine {
       v.steerAngle = THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * 9));
       const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 8, throttle || brakeOrRev ? 0.32 : 0, 1);
       const turnDir = v.speed >= -0.1 ? 1 : -1;
-      const yawRate = -steerInput * spec.physicsTurn * speedFactor * turnDir * (handbrake ? 1.38 : 1);
+      const yawRate = -steerInput * spec.physicsTurn * (1 - damage01 * 0.3) * speedFactor * turnDir * (handbrake ? 1.38 : 1);
       v.yaw += yawRate * dt;
 
       // Subtle lateral drift grip physics
@@ -1664,6 +1786,7 @@ export class GameEngine {
       }
 
       if (res.hit) {
+        this.applyCrashDamage(v, Math.abs(v.speed), res.x, res.z);
         v.speed *= 0.72;
         v.vx *= 0.72;
         v.vz *= 0.72;
@@ -1679,10 +1802,10 @@ export class GameEngine {
           const d = Math.sqrt(dSq);
           res.x += (dx / d) * (minR - d);
           res.z += (dz / d) * (minR - d);
+          this.applyCrashDamage(v, Math.abs(v.speed), tc.x, tc.z);
           if (Math.abs(v.speed) > 11 && this.ramCrimeCooldown <= 0) {
             this.ramCrimeCooldown = 6;
             this.addCrime(2);
-            this.showToast('صدمت سيارة! 💥', 'الشرطة انتبهت لك', 'gold');
           }
           v.speed *= 0.55;
         }
@@ -1849,6 +1972,23 @@ export class GameEngine {
   }
 
   private updateInteractPrompt(): void {
+    // Workshop repair prompt (driving or on foot) when the car is damaged.
+    const workshop = this.nearestWorkshop();
+    const damageCar = this.activeVehicle
+      ?? this.vehicles.find((x) => x.spec.id === this.save.selectedVehicleId)
+      ?? null;
+    if (workshop && workshop.dist < 24 && damageCar) {
+      const damage = this.vehicleDamageOf(damageCar.spec.id);
+      if (damage > 0) {
+        this.interactPrompt = {
+          type: 'repair',
+          label: `صلّح السيارة 🔧 (${damage}%)`,
+          sublabel: `${workshop.name} · ${this.repairCost(damage).toLocaleString()} عملة`,
+          targetId: damageCar.spec.id,
+        };
+        return;
+      }
+    }
     if (this.activeVehicle) {
       this.interactPrompt = null;
       return;
@@ -2135,6 +2275,7 @@ export class GameEngine {
       waypoint: this.customWaypoint,
       wantedLevel: this.wantedLevel,
       playerHp: Math.round(this.playerHp),
+      vehicleDamage: this.vehicleDamageOf(this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId),
       weapon: this.weapon,
       hitCount: this.hitCount,
       wantedTimer: Math.ceil(this.wantedTimer),

@@ -141,6 +141,8 @@ export function MiniMap({ snap, onClick }: MiniMapProps) {
           ? '#3b82f6'
           : b.category === 'supermarket'
           ? '#f97316'
+          : b.category === 'workshop'
+          ? '#fb923c'
           : b.category === 'garage'
           ? '#f5b041'
           : '#38bdf8';

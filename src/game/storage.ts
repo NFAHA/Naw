@@ -17,6 +17,7 @@ export function getDefaultSave(): SaveData {
     unlockedVehicles: VEHICLE_SPECS.filter((v) => v.unlockedByDefault).map((v) => v.id),
     selectedVehicleId: 'sovereign',
     vehicleColors,
+    vehicleDamage: {},
     completedMissions: [],
     characterStyle: {
       outfitId: 'crown_black',
@@ -57,6 +58,7 @@ export function loadSave(): SaveData {
           ? Array.from(new Set([...def.unlockedVehicles, ...parsed.unlockedVehicles]))
           : def.unlockedVehicles,
       vehicleColors: { ...def.vehicleColors, ...(parsed.vehicleColors ?? {}) },
+      vehicleDamage: { ...(parsed.vehicleDamage ?? {}) },
       completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
       characterStyle: {
         ...def.characterStyle,

@@ -249,6 +249,24 @@ export default function App() {
               </div>
             </div>
 
+            {/* Car damage bar — repair at the workshop 🔧 */}
+            {snap.vehicleDamage > 0 && (
+              <div className="flex items-center gap-2 bg-[#0a101d]/86 border border-orange-400/50 rounded-xl px-2 py-1 shadow-lg">
+                <span className="text-sm shrink-0" aria-hidden="true">🔧</span>
+                <div className="w-20 sm:w-28">
+                  <div className="text-[10px] sm:text-[11px] font-display font-bold text-orange-200 leading-none">
+                    ضرر السيارة {snap.vehicleDamage}% — صلّحها بالورشة
+                  </div>
+                  <div className="h-1.5 sm:h-2 bg-slate-800 rounded-full overflow-hidden mt-1 border border-white/10">
+                    <div
+                      className={`h-full transition-all duration-300 ${snap.vehicleDamage > 65 ? 'bg-red-500' : 'bg-gradient-to-r from-orange-600 to-amber-400'}`}
+                      style={{ width: `${Math.max(0, Math.min(100, snap.vehicleDamage))}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Vertical Left Quick-Action Menu Stack (Garage, Style, Missions, Shop, Map, Settings) */}
             <div className="hud-menu-stack pointer-events-auto flex flex-col gap-1 sm:gap-1.5 mt-0.5">
               {[

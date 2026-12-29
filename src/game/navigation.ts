@@ -32,7 +32,7 @@ function snapToRoad(p: Pt): Pt {
 }
 
 // Shortest road route between two snapped points on the grid.
-function roadRoute(from: Pt, to: Pt): Pt[] {
+function roadRoute(from: Pt, to: Pt, heading?: { x: number; z: number }): Pt[] {
   const nodes: Pt[] = [from, to];
   const ns = ROADS.filter((r) => r.axis === 'z');
   const ew = ROADS.filter((r) => r.axis === 'x');
@@ -47,8 +47,21 @@ function roadRoute(from: Pt, to: Pt): Pt[] {
   const adj: Array<Array<{ to: number; w: number }>> = Array.from({ length: n }, () => []);
   const link = (i: number, j: number) => {
     const w = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
-    adj[i].push({ to: j, w });
-    adj[j].push({ to: i, w });
+    // Heading-aware start: heavily penalise a first leg that sends the
+    // driver BACKWARD (عكس) — route forward and loop around instead.
+    let wIJ = w;
+    let wJI = w;
+    if (heading && (i === 0 || j === 0)) {
+      const other = i === 0 ? nodes[j] : nodes[i];
+      const dx = other.x - nodes[0].x;
+      const dz = other.z - nodes[0].z;
+      const len = Math.hypot(dx, dz) || 1;
+      const dot = (dx / len) * heading.x + (dz / len) * heading.z;
+      const penalty = dot < -0.25 ? 420 : dot < 0.25 ? 60 : 0;
+      if (i === 0) wIJ += penalty; else wJI += penalty;
+    }
+    adj[i].push({ to: j, w: wIJ });
+    adj[j].push({ to: i, w: wJI });
   };
   // Connect consecutive nodes lying on each road.
   for (const r of ROADS) {
@@ -92,6 +105,22 @@ function roadRoute(from: Pt, to: Pt): Pt[] {
   for (let cur = 1; cur >= 0; cur = prev[cur]) path.push(nodes[cur]);
   path.reverse();
   return path;
+}
+
+// Shift the route into the correct right-hand driving lane so the line
+// sits in YOUR lane and flows with traffic, not down the road centre.
+function offsetToRightLane(pts: Pt[], offset = 4.4): Pt[] {
+  if (pts.length < 2) return pts;
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[Math.min(pts.length - 1, i + 1)];
+    let dx = b.x - a.x;
+    let dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len; dz /= len;
+    // Right of travel direction (x,z) is (dz, -dx) in this world (yaw: sin,cos).
+    return { x: p.x + dz * offset, z: p.z - dx * offset };
+  });
 }
 
 // Round sharp corners so the ribbon sweeps like a racing line.
@@ -168,6 +197,8 @@ export class GroundNavLine {
   private target: Pt | null = null;
   private routeStart: Pt | null = null;
   private checkTimer = 0;
+  private routePts: Pt[] = [];
+  private lastHeading: { x: number; z: number } | null = null;
 
   constructor() {
     this.chevronMat = new THREE.MeshBasicMaterial({
@@ -204,17 +235,25 @@ export class GroundNavLine {
     }
   }
 
-  update(playerX: number, playerZ: number, dt: number, elapsed: number): void {
+  update(playerX: number, playerZ: number, dt: number, elapsed: number, headingYaw?: number): void {
     if (!this.target) return;
     // Arrows flow toward the destination.
     if (this.chevronMat.map) this.chevronMat.map.offset.y = -((elapsed * 0.85) % 1);
+    if (headingYaw !== undefined) {
+      this.lastHeading = { x: Math.sin(headingYaw), z: Math.cos(headingYaw) };
+    }
     this.checkTimer -= dt;
     if (this.checkTimer > 0 && this.routeStart) return;
-    this.checkTimer = 0.5;
+    this.checkTimer = 0.35;
     const moved = this.routeStart
       ? Math.hypot(playerX - this.routeStart.x, playerZ - this.routeStart.z)
       : Infinity;
-    if (moved < 26) return;
+    // Off-route? Reroute immediately instead of pointing back the wrong way.
+    let offRoute = Infinity;
+    for (const p of this.routePts) {
+      offRoute = Math.min(offRoute, Math.hypot(playerX - p.x, playerZ - p.z));
+    }
+    if (moved < 11 && offRoute < 16) return;
     this.rebuild(playerX, playerZ);
   }
 
@@ -223,7 +262,7 @@ export class GroundNavLine {
     this.routeStart = { x: playerX, z: playerZ };
     const startSnap = snapToRoad({ x: playerX, z: playerZ });
     const endSnap = snapToRoad(this.target);
-    let pts = roadRoute(startSnap, endSnap);
+    let pts = offsetToRightLane(roadRoute(startSnap, endSnap, this.lastHeading ?? undefined));
     // Short connector from the player to the road, and final approach tail.
     if (Math.hypot(playerX - startSnap.x, playerZ - startSnap.z) > 4) {
       pts = [{ x: playerX, z: playerZ }, ...pts];
@@ -234,6 +273,7 @@ export class GroundNavLine {
     // Drop near-duplicate points, then round corners.
     pts = pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) > 2);
     pts = roundCorners(pts);
+    this.routePts = pts;
     if (pts.length < 2) {
       this.group.visible = false;
       return;

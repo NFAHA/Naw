@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SignalPhase } from './cityBuilder';
 
 interface TrafficCar {
   mesh: THREE.Group;
@@ -19,7 +20,7 @@ interface Pedestrian {
   rightLeg: THREE.Mesh;
   leftArm?: THREE.Mesh;
   rightArm?: THREE.Mesh;
-  mode: 'line' | 'circle' | 'idle';
+  mode: 'line' | 'circle' | 'idle' | 'cross';
   axis: 'x' | 'z';
   fixedCoord: number;
   pos: number;
@@ -42,7 +43,7 @@ export interface CityLifeSystem {
     dt: number,
     playerX: number,
     playerZ: number,
-    nsGreen: boolean,
+    phase: { ns: SignalPhase; ew: SignalPhase },
     nightFactor: number
   ) => void;
   getTrafficColliders: () => Array<{ x: number; z: number; r: number }>;
@@ -188,7 +189,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   ].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 }));
 
   const spawnPedestrian = (opts: {
-    mode: 'line' | 'circle' | 'idle';
+    mode: 'line' | 'circle' | 'idle' | 'cross';
     axis?: 'x' | 'z';
     fixed?: number;
     start?: number;
@@ -287,13 +288,14 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
 
   // 1) PACKED HERO PROMENADE (East sidewalk: Page Shawarma House, CarePlus Pharmacy, Boulevard Pavilion, Fresh Market)
   for (let z = -88; z <= 58; z += 7.5) {
+    if (z > -20 && z < 20) continue; // never stroll through Tahlia traffic
     spawnPedestrian({
       mode: z % 15 === 0 ? 'idle' : 'line',
       axis: 'z',
       fixed: 22.8 + ((idx % 3) * 1.4),
       start: z,
-      minPos: -96,
-      maxPos: 68,
+      minPos: z < 0 ? -96 : 21,
+      maxPos: z < 0 ? -21 : 68,
       dir: idx % 2 === 0 ? -1 : 1,
       speed: 1.3 + (idx % 3) * 0.45,
       thobe: idx % 3 === 0,
@@ -328,13 +330,14 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
 
   // 2) WEST SIDEWALK CROWD (Outside Al-Riyadh Bank, Apex Garage & Diriyah Coffee)
   for (let z = -76; z <= 56; z += 11) {
+    if (z > -20 && z < 20) continue;
     spawnPedestrian({
       mode: 'line',
       axis: 'z',
       fixed: -22.2 - ((idx % 2) * 1.8),
       start: z,
-      minPos: -88,
-      maxPos: 74,
+      minPos: z < 0 ? -88 : 21,
+      maxPos: z < 0 ? -21 : 74,
       dir: idx % 2 === 0 ? 1 : -1,
       speed: 1.45 + (idx % 3) * 0.35,
       thobe: idx % 3 === 0,
@@ -387,8 +390,8 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       axis: 'x',
       fixed: 18.5,
       start: x,
-      minPos: -135,
-      maxPos: 135,
+      minPos: x < 0 ? -135 : 22,
+      maxPos: x < 0 ? -22 : 135,
       dir: idx % 2 === 0 ? 1 : -1,
       thobe: idx % 3 === 0,
       abaya: idx % 3 === 1,
@@ -400,8 +403,8 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       axis: 'x',
       fixed: -18.5,
       start: x + 8,
-      minPos: -135,
-      maxPos: 135,
+      minPos: x < 0 ? -135 : 22,
+      maxPos: x < 0 ? -22 : 135,
       dir: idx % 2 === 0 ? -1 : 1,
       thobe: idx % 3 === 0,
       abaya: idx % 3 === 1,
@@ -410,8 +413,28 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     });
   }
 
+  // 5) CROSSWALK PEDESTRIANS: wait at the curb, cross on their green only.
+  // Crossing King Fahd Rd (walk along x at z=±20.2) while NS traffic is red.
+  for (let i = 0; i < 6; i++) {
+    spawnPedestrian({
+      mode: 'cross', axis: 'x', fixed: i % 2 === 0 ? 20.2 : -20.2,
+      start: i % 2 === 0 ? -21 : 21, minPos: -21, maxPos: 21,
+      dir: i % 2 === 0 ? 1 : -1, speed: 2.1 + (i % 3) * 0.3,
+      thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++,
+    });
+  }
+  // Crossing Tahlia St (walk along z at x=±20.2) while EW traffic is red.
+  for (let i = 0; i < 6; i++) {
+    spawnPedestrian({
+      mode: 'cross', axis: 'z', fixed: i % 2 === 0 ? 20.2 : -20.2,
+      start: i % 2 === 0 ? 21 : -21, minPos: -21, maxPos: 21,
+      dir: i % 2 === 0 ? -1 : 1, speed: 2.1 + (i % 3) * 0.3,
+      thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++,
+    });
+  }
+
   return {
-    update: (dt, playerX, playerZ, nsGreen, nightFactor) => {
+    update: (dt, playerX, playerZ, phase, nightFactor) => {
       for (const m of headlightMats) {
         m.emissiveIntensity = THREE.MathUtils.lerp(0.2, 2.5, nightFactor);
       }
@@ -430,22 +453,30 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           if (ahead > 0 && ahead < c.length + 5.5) shouldStop = true;
         }
 
-        // Obey red traffic lights at intersections
+        // Obey traffic lights: stop AT the stop line on red/yellow,
+        // never creep into the intersection.
         const stopsAt = [-160, 0, 160];
-        const isMyGreen = c.axis === 'z' ? nsGreen : !nsGreen;
-        if (!isMyGreen) {
+        const myPhase = c.axis === 'z' ? phase.ns : phase.ew;
+        let stopLineDist = Infinity;
+        if (myPhase !== 'green') {
           for (const inter of stopsAt) {
-            const diff = (inter - c.pos) * c.dir;
-            if (diff > 18 && diff < 28) {
-              shouldStop = true;
-              break;
-            }
+            const stopPos = inter - c.dir * 24; // stop line before crossing
+            const diff = (stopPos - c.pos) * c.dir;
+            if (diff > 0.5 && diff < stopLineDist) stopLineDist = diff; // already past line: clear the junction
           }
         }
+        if (stopLineDist < 34) shouldStop = true;
 
-        const targetSpeed = shouldStop ? 0 : c.baseSpeed;
+        const targetSpeed = shouldStop
+          ? Math.max(0, Math.min(c.baseSpeed, stopLineDist * 0.55))
+          : c.baseSpeed;
         c.speed = THREE.MathUtils.lerp(c.speed, targetSpeed, Math.min(1, dt * 4.5));
-        c.pos += c.speed * c.dir * dt;
+        let advance = c.speed * c.dir * dt;
+        if (stopLineDist !== Infinity && advance * c.dir > Math.max(0, stopLineDist)) {
+          advance = Math.max(0, stopLineDist) * c.dir;
+          c.speed = 0;
+        }
+        c.pos += advance;
         if (c.pos > 470) c.pos = -470;
         if (c.pos < -470) c.pos = 470;
 
@@ -501,6 +532,25 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           const vz = Math.cos(p.orbitAngle) * p.dir;
           p.mesh.position.set(nx, 0, nz);
           p.mesh.rotation.y = Math.atan2(vx, vz);
+        } else if (p.mode === 'cross') {
+          // Cross only while the road being crossed has red for cars.
+          const carsRed = p.axis === 'x' ? phase.ns === 'red' : phase.ew === 'red';
+          const atCurb = p.pos <= p.minPos + 0.2 || p.pos >= p.maxPos - 0.2;
+          if (!atCurb || carsRed) {
+            p.pos += p.speed * p.dir * dt;
+            if (p.pos >= p.maxPos) { p.pos = p.maxPos; p.dir = -1; }
+            if (p.pos <= p.minPos) { p.pos = p.minPos; p.dir = 1; }
+          }
+          if (p.axis === 'x') {
+            p.mesh.position.x = p.pos;
+            p.mesh.position.z = p.fixedCoord;
+            p.mesh.rotation.y = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+          } else {
+            p.mesh.position.z = p.pos;
+            p.mesh.position.x = p.fixedCoord;
+            p.mesh.rotation.y = p.dir === 1 ? 0 : Math.PI;
+          }
+          if (atCurb && !carsRed) continue; // waiting at curb, no leg swing
         } else {
           p.pos += p.speed * p.dir * dt;
           if (p.pos > p.maxPos) p.dir = -1;

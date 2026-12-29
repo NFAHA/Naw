@@ -26,9 +26,21 @@ export interface SignalGroup {
   x: number;
   z: number;
   nsGreen: THREE.MeshStandardMaterial;
+  nsYellow: THREE.MeshStandardMaterial;
   nsRed: THREE.MeshStandardMaterial;
   ewGreen: THREE.MeshStandardMaterial;
+  ewYellow: THREE.MeshStandardMaterial;
   ewRed: THREE.MeshStandardMaterial;
+}
+
+export type SignalPhase = 'green' | 'yellow' | 'red';
+// 19s cycle: NS green 8s, NS yellow 1.5s, EW green 8s, EW yellow 1.5s.
+export function signalPhaseAt(elapsed: number): { ns: SignalPhase; ew: SignalPhase } {
+  const t = elapsed % 19;
+  if (t < 8) return { ns: 'green', ew: 'red' };
+  if (t < 9.5) return { ns: 'yellow', ew: 'red' };
+  if (t < 17.5) return { ns: 'red', ew: 'green' };
+  return { ns: 'red', ew: 'yellow' };
 }
 
 export interface CityBuildResult {
@@ -38,6 +50,7 @@ export interface CityBuildResult {
   signals: SignalGroup[];
   setNightFactor: (nightFactor: number, elapsed: number) => void;
   signalStateNSGreen: (elapsed: number) => boolean;
+  signalPhase: (elapsed: number) => { ns: SignalPhase; ew: SignalPhase };
   dispose: () => void;
 }
 
@@ -322,8 +335,10 @@ export function buildRiyadhCity(
     // Traffic Lights
     if (inter.hasSignals) {
       const nsGreen = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#22c55e', emissiveIntensity: 2.2 });
+      const nsYellow = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#facc15', emissiveIntensity: 0.1 });
       const nsRed = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ef4444', emissiveIntensity: 0.1 });
       const ewGreen = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#22c55e', emissiveIntensity: 0.1 });
+      const ewYellow = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#facc15', emissiveIntensity: 0.1 });
       const ewRed = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ef4444', emissiveIntensity: 2.2 });
       const poleMat = new THREE.MeshStandardMaterial({ color: '#2b313c', metalness: 0.7, roughness: 0.4 });
 
@@ -343,13 +358,15 @@ export function buildRiyadhCity(
         const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.35, 0.55), poleMat);
         housing.position.set(arm.position.x * 1.4, 6.1, arm.position.z * 1.4);
         const topLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsRed : ewRed);
-        topLight.position.set(housing.position.x, 6.4, housing.position.z);
+        topLight.position.set(housing.position.x, 6.55, housing.position.z);
+        const midLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsYellow : ewYellow);
+        midLight.position.set(housing.position.x, 6.1, housing.position.z);
         const botLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsGreen : ewGreen);
-        botLight.position.set(housing.position.x, 5.8, housing.position.z);
-        g.add(pole, arm, housing, topLight, botLight);
+        botLight.position.set(housing.position.x, 5.65, housing.position.z);
+        g.add(pole, arm, housing, topLight, midLight, botLight);
         scene.add(g);
       }
-      signals.push({ x: inter.x, z: inter.z, nsGreen, nsRed, ewGreen, ewRed });
+      signals.push({ x: inter.x, z: inter.z, nsGreen, nsYellow, nsRed, ewGreen, ewYellow, ewRed });
       // Green Saudi direction sign on one corner
       const signNames: Array<[string, string]> = [
         ['طريق الملك فهد', 'شمال · كافد'],
@@ -660,7 +677,7 @@ export function buildRiyadhCity(
   }
 
   // Pre-build signal timing
-  const signalStateNSGreen = (elapsed: number) => Math.floor(elapsed / 9) % 2 === 0;
+  const signalStateNSGreen = (elapsed: number) => signalPhaseAt(elapsed).ns === 'green';
 
   return {
     collidersBox,
@@ -668,19 +685,22 @@ export function buildRiyadhCity(
     doors,
     signals,
     signalStateNSGreen,
+    signalPhase: signalPhaseAt,
     setNightFactor: (nightFactor: number, elapsed: number) => {
       for (const item of nightEmissiveMats) {
         item.mat.emissiveIntensity = THREE.MathUtils.lerp(item.day, item.night, nightFactor);
       }
       for (const fn of animatedObjects) fn(elapsed);
 
-      // Update traffic signals (9s green / 9s red cycle)
-      const nsIsGreen = signalStateNSGreen(elapsed);
+      // Update traffic signals (green / yellow / red cycle)
+      const phase = signalPhaseAt(elapsed);
       for (const s of signals) {
-        s.nsGreen.emissiveIntensity = nsIsGreen ? 2.6 : 0.08;
-        s.nsRed.emissiveIntensity = nsIsGreen ? 0.08 : 2.6;
-        s.ewGreen.emissiveIntensity = nsIsGreen ? 0.08 : 2.6;
-        s.ewRed.emissiveIntensity = nsIsGreen ? 2.6 : 0.08;
+        s.nsGreen.emissiveIntensity = phase.ns === 'green' ? 2.6 : 0.08;
+        s.nsYellow.emissiveIntensity = phase.ns === 'yellow' ? 2.6 : 0.08;
+        s.nsRed.emissiveIntensity = phase.ns === 'red' ? 2.6 : 0.08;
+        s.ewGreen.emissiveIntensity = phase.ew === 'green' ? 2.6 : 0.08;
+        s.ewYellow.emissiveIntensity = phase.ew === 'yellow' ? 2.6 : 0.08;
+        s.ewRed.emissiveIntensity = phase.ew === 'red' ? 2.6 : 0.08;
       }
     },
     dispose: () => {
