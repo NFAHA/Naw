@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { WeaponId } from './types';
 
 /**
- * Hostile bots («بوتات»): on-foot NPCs that chase the player and swing a
- * خيزرانة (cane) or شبشب (slipper) at him. The player can hit them back
- * with his own اضرب button; after 3 hits a bot falls, then respawns nearby
- * after a few seconds. Lightweight shared geometry/materials for iPhone.
+ * «بوتات» — mostly normal people wandering the city. Every so often one
+ * suddenly notices the player, shouts «هيه ورع وش عندك تناظر؟» (speech
+ * bubble + spoken Arabic voice via speechSynthesis), then comes over and
+ * hits him with a شبشب/خيزرانة. The player can hit back; after enough
+ * hits the bot flees or falls. Long cooldown between encounters so it
+ * stays sudden and funny, not constant chasing.
  */
 
 export interface BotHitPlayerEvent {
@@ -33,8 +35,12 @@ export interface BotsSystem {
     range: number
   ) => 'hit' | 'down' | null;
   aliveCount: () => number;
+  setVoiceMuted: (muted: boolean) => void;
+  isVoiceMuted: () => boolean;
   dispose: () => void;
 }
+
+type BotState = 'wander' | 'idle' | 'notice' | 'attack' | 'stun' | 'flee' | 'down';
 
 interface Bot {
   root: THREE.Group;
@@ -42,6 +48,8 @@ interface Bot {
   rightLeg: THREE.Mesh;
   leftArm: THREE.Mesh;
   rightArmPivot: THREE.Group;
+  badge: THREE.Sprite;
+  bubble: THREE.Sprite;
   weapon: WeaponId;
   x: number;
   z: number;
@@ -49,17 +57,28 @@ interface Bot {
   hp: number;
   speed: number;
   phase: number;
-  state: 'chase' | 'stun' | 'down';
-  stunTimer: number;
-  downTimer: number;
+  state: BotState;
+  stateTimer: number;
   attackCooldown: number;
   swingT: number; // 0..1 swing animation, -1 idle
   knockVx: number;
   knockVz: number;
   fallT: number; // 0 standing .. 1 flat
+  targetX: number;
+  targetZ: number;
 }
 
 const BOT_COLORS = ['#dc2626', '#7c3aed', '#ea580c', '#0f766e', '#be185d', '#1d4ed8'];
+
+const TAUNTS = [
+  'هيه ورع! وش عندك تناظر؟',
+  'وش تناظر فيني؟ تعال هنا!',
+  'يا ورع، عيونك عليّ؟',
+  'هيه! وش فيك تطالع؟',
+  'تناظرني؟ خذ الشبشب!',
+];
+const HURT_TAUNT = 'آخ! تعال هنا يا ورع!';
+const FLEE_TAUNT = 'خلاص خلاص! آسف!';
 
 function angrySpriteTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -70,6 +89,47 @@ function angrySpriteTexture(): THREE.CanvasTexture {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('😡', 48, 52);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** White speech-bubble sprite with Arabic text. */
+function bubbleTexture(text: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 190;
+  const ctx = c.getContext('2d')!;
+  // Bubble body
+  ctx.fillStyle = 'rgba(255,255,255,0.96)';
+  ctx.strokeStyle = '#111827';
+  ctx.lineWidth = 7;
+  const r = 42;
+  const x = 10;
+  const y = 8;
+  const w = 620;
+  const h = 132;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + w / 2 + 34, y + h);
+  ctx.lineTo(x + w / 2, y + h + 42); // tail
+  ctx.lineTo(x + w / 2 - 34, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#111827';
+  ctx.font = 'bold 52px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 320, y + h / 2 + 2, 580);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -92,6 +152,50 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
   const caneGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.95, 6);
   const slipperGeo = new THREE.BoxGeometry(0.16, 0.05, 0.34);
   const angryTex = angrySpriteTexture();
+  const bubbleTexCache = new Map<string, THREE.CanvasTexture>();
+  const getBubbleTex = (text: string) => {
+    let t = bubbleTexCache.get(text);
+    if (!t) {
+      t = bubbleTexture(text);
+      bubbleTexCache.set(text, t);
+    }
+    return t;
+  };
+
+  // ---- Spoken Arabic voice (Web Speech API) ----
+  let voiceMuted = false;
+  let arabicVoice: SpeechSynthesisVoice | null = null;
+  const pickVoice = () => {
+    try {
+      const voices = window.speechSynthesis?.getVoices() ?? [];
+      arabicVoice =
+        voices.find((v) => v.lang?.toLowerCase().startsWith('ar-sa')) ??
+        voices.find((v) => v.lang?.toLowerCase().startsWith('ar')) ??
+        null;
+    } catch {
+      arabicVoice = null;
+    }
+  };
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    pickVoice();
+    window.speechSynthesis.onvoiceschanged = pickVoice;
+  }
+  const speak = (text: string) => {
+    if (voiceMuted) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth) return;
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'ar-SA';
+      if (arabicVoice) utter.voice = arabicVoice;
+      utter.rate = 1.02;
+      utter.pitch = 0.82; // gruff uncle voice
+      utter.volume = 1;
+      synth.speak(utter);
+    } catch {
+      // iOS may block until user interaction — bubble still shows.
+    }
+  };
 
   const buildBot = (idx: number): Bot => {
     const weapon: WeaponId = idx % 2 === 0 ? 'cane' : 'slipper';
@@ -118,7 +222,6 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
     leftArm.position.set(-0.35, 1.12, 0);
     root.add(leftLeg, rightLeg, leftArm);
 
-    // Right arm pivots at the shoulder so the swing reads clearly.
     const rightArmPivot = new THREE.Group();
     rightArmPivot.position.set(0.35, 1.4, 0);
     const rightArm = new THREE.Mesh(armGeo, mat);
@@ -143,7 +246,16 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
     );
     badge.scale.set(0.62, 0.62, 1);
     badge.position.y = 2.35;
+    badge.visible = false; // only when he notices you!
     root.add(badge);
+
+    const bubble = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: getBubbleTex(TAUNTS[0]), transparent: true, depthWrite: false })
+    );
+    bubble.scale.set(3.6, 1.07, 1);
+    bubble.position.y = 3.15;
+    bubble.visible = false;
+    root.add(bubble);
 
     scene.add(root);
     return {
@@ -152,21 +264,24 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
       rightLeg,
       leftArm,
       rightArmPivot,
+      badge,
+      bubble,
       weapon,
       x: 0,
       z: 0,
-      yaw: 0,
+      yaw: Math.random() * Math.PI * 2,
       hp: 3,
       speed: 5.1 + (idx % 3) * 0.55,
       phase: idx * 1.7,
-      state: 'chase',
-      stunTimer: 0,
-      downTimer: 0,
-      attackCooldown: 0.6 + idx * 0.25,
+      state: 'wander',
+      stateTimer: 0,
+      attackCooldown: 0,
       swingT: -1,
       knockVx: 0,
       knockVz: 0,
       fallT: 0,
+      targetX: 0,
+      targetZ: 0,
     };
   };
 
@@ -189,19 +304,77 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
       const res = resolve(nx, nz, 0.55);
       bot.x = res.x;
       bot.z = res.z;
+      bot.targetX = res.x;
+      bot.targetZ = res.z;
       return;
     }
     bot.x = playerX + minDist;
     bot.z = playerZ;
+    bot.targetX = bot.x;
+    bot.targetZ = bot.z;
   };
 
+  const showBubble = (bot: Bot, text: string) => {
+    (bot.bubble.material as THREE.SpriteMaterial).map = getBubbleTex(text);
+    (bot.bubble.material as THREE.SpriteMaterial).needsUpdate = true;
+    bot.bubble.visible = true;
+  };
+
+  // Encounter pacing: first surprise after ~15s on foot, then every 28-48s.
+  let encounterCooldown = 15;
+  let activeBot: Bot | null = null;
   let initialized = false;
+
+  const endEncounter = (bot: Bot) => {
+    if (activeBot === bot) {
+      activeBot = null;
+      encounterCooldown = 28 + Math.random() * 20;
+    }
+    bot.badge.visible = false;
+    bot.bubble.visible = false;
+  };
+
+  const startNotice = (bot: Bot, phrase: string) => {
+    bot.state = 'notice';
+    bot.stateTimer = 2.4;
+    bot.badge.visible = true;
+    showBubble(bot, phrase);
+    speak(phrase);
+    activeBot = bot;
+  };
 
   return {
     update: (dt, playerX, playerZ, playerDriving, playerSpeed, resolve, onHitPlayer) => {
       if (!initialized) {
         initialized = true;
-        for (const bot of bots) placeNearPlayer(bot, playerX, playerZ, resolve, 34, 58);
+        for (const bot of bots) placeNearPlayer(bot, playerX, playerZ, resolve, 26, 60);
+      }
+
+      // ---- Sudden encounter trigger ----
+      if (!activeBot) {
+        encounterCooldown -= dt;
+        if (encounterCooldown <= 0 && !playerDriving) {
+          // Nearest calm bot; if none close, quietly place one nearby.
+          let candidate: Bot | null = null;
+          let best = Infinity;
+          for (const bot of bots) {
+            if (bot.state !== 'wander' && bot.state !== 'idle') continue;
+            const d = Math.hypot(playerX - bot.x, playerZ - bot.z);
+            if (d < best) {
+              best = d;
+              candidate = bot;
+            }
+          }
+          if (candidate) {
+            if (best > 55) placeNearPlayer(candidate, playerX, playerZ, resolve, 20, 30);
+            candidate.hp = 3;
+            startNotice(candidate, TAUNTS[Math.floor(Math.random() * TAUNTS.length)]);
+          } else {
+            encounterCooldown = 6;
+          }
+        } else if (encounterCooldown <= 0 && playerDriving) {
+          encounterCooldown = 5; // wait until he's on foot
+        }
       }
 
       for (const bot of bots) {
@@ -209,25 +382,26 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
         const dz = playerZ - bot.z;
         const dist = Math.hypot(dx, dz);
 
-        // --- Down: fall flat, then respawn near the player ---
+        // --- Down: fall flat, then get up far away as a normal person ---
         if (bot.state === 'down') {
           bot.fallT = Math.min(1, bot.fallT + dt * 3.2);
           bot.root.rotation.x = -bot.fallT * (Math.PI / 2) * 0.92;
           bot.root.position.set(bot.x, 0.12 * bot.fallT, bot.z);
-          bot.downTimer -= dt;
-          if (bot.downTimer <= 0) {
+          bot.stateTimer -= dt;
+          if (bot.stateTimer <= 0) {
             bot.hp = 3;
-            bot.state = 'chase';
+            bot.state = 'wander';
             bot.fallT = 0;
             bot.root.rotation.x = 0;
-            placeNearPlayer(bot, playerX, playerZ, resolve, 42, 66);
+            placeNearPlayer(bot, playerX, playerZ, resolve, 48, 75);
           }
           continue;
         }
 
-        // Too far away (player drove off): recycle near the player.
-        if (dist > 130) {
-          placeNearPlayer(bot, playerX, playerZ, resolve, 46, 70);
+        // Too far away (player drove off): recycle as a wandering person.
+        if (dist > 140 && bot !== activeBot) {
+          placeNearPlayer(bot, playerX, playerZ, resolve, 48, 80);
+          bot.state = 'wander';
           continue;
         }
 
@@ -244,47 +418,129 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
         }
 
         let moving = 0;
-        if (bot.state === 'stun') {
-          bot.stunTimer -= dt;
-          if (bot.stunTimer <= 0) bot.state = 'chase';
-        } else {
-          // Face the player
-          const targetYaw = Math.atan2(dx, dz);
+        let moveSpeed = 0;
+        const faceToward = (tx: number, tz: number, rate = 5.5) => {
+          const targetYaw = Math.atan2(tx - bot.x, tz - bot.z);
           let diff = targetYaw - bot.yaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          bot.yaw += THREE.MathUtils.clamp(diff, -5.5 * dt, 5.5 * dt);
+          bot.yaw += THREE.MathUtils.clamp(diff, -rate * dt, rate * dt);
+        };
+        const stepToward = (tx: number, tz: number, speed: number) => {
+          const ddx = tx - bot.x;
+          const ddz = tz - bot.z;
+          const d = Math.hypot(ddx, ddz);
+          if (d < 0.05) return;
+          const res = resolve(bot.x + (ddx / d) * speed * dt, bot.z + (ddz / d) * speed * dt, 0.55);
+          bot.x = res.x;
+          bot.z = res.z;
+          moving = 1;
+          moveSpeed = speed;
+        };
 
-          const attackRange = playerDriving ? 3.1 : 2.25;
-          // Fast car: dodge aside instead of getting run over.
-          const carThreat = playerDriving && playerSpeed > 9 && dist < 13;
-          if (carThreat) {
-            const side = bot.x > playerX ? 1 : -1;
-            const res = resolve(bot.x + side * 6.5 * dt, bot.z - Math.sign(dz || 1) * 2 * dt, 0.55);
-            bot.x = res.x;
-            bot.z = res.z;
-            moving = 1;
-          } else if (dist > attackRange) {
-            // Chase (only aggro inside 75m; farther bots jog toward the area)
-            const chaseSpeed = dist < 75 ? bot.speed : bot.speed * 0.72;
-            const vx = (dx / Math.max(0.001, dist)) * chaseSpeed;
-            const vz = (dz / Math.max(0.001, dist)) * chaseSpeed;
-            const res = resolve(bot.x + vx * dt, bot.z + vz * dt, 0.55);
-            bot.x = res.x;
-            bot.z = res.z;
-            moving = 1;
-          } else if (bot.attackCooldown <= 0 && bot.swingT < 0) {
-            // Swing at the player!
-            bot.swingT = 0;
-            bot.attackCooldown = 1.15 + Math.random() * 0.45;
-            if (!playerDriving || playerSpeed < 4) {
-              const d = Math.max(0.001, dist);
-              onHitPlayer({ weapon: bot.weapon, dirX: dx / d, dirZ: dz / d });
+        switch (bot.state) {
+          case 'wander': {
+            const td = Math.hypot(bot.targetX - bot.x, bot.targetZ - bot.z);
+            if (td < 1.2) {
+              bot.state = 'idle';
+              bot.stateTimer = 2 + Math.random() * 4;
+            } else {
+              faceToward(bot.targetX, bot.targetZ, 3);
+              stepToward(bot.targetX, bot.targetZ, 1.7);
             }
+            // Step aside from a fast car / the player bumping into him
+            if (dist < 3.2 && (!playerDriving || playerSpeed > 3)) {
+              const side = bot.x > playerX ? 1 : -1;
+              const res = resolve(bot.x + side * 4.5 * dt, bot.z, 0.55);
+              bot.x = res.x;
+              bot.z = res.z;
+              moving = 1;
+              moveSpeed = 4.5;
+            }
+            break;
           }
+          case 'idle': {
+            bot.stateTimer -= dt;
+            if (bot.stateTimer <= 0) {
+              bot.state = 'wander';
+              const ang = Math.random() * Math.PI * 2;
+              const r = 8 + Math.random() * 20;
+              bot.targetX = THREE.MathUtils.clamp(bot.x + Math.sin(ang) * r, -515, 515);
+              bot.targetZ = THREE.MathUtils.clamp(bot.z + Math.cos(ang) * r, -515, 515);
+            }
+            break;
+          }
+          case 'notice': {
+            // Stands, stares at you, shouts — then comes for you.
+            faceToward(playerX, playerZ, 7);
+            bot.stateTimer -= dt;
+            if (bot.stateTimer <= 0) {
+              bot.state = 'attack';
+              bot.stateTimer = 26; // gives up after this
+              bot.bubble.visible = false;
+            }
+            break;
+          }
+          case 'attack': {
+            bot.stateTimer -= dt;
+            faceToward(playerX, playerZ);
+            const attackRange = playerDriving ? 3.1 : 2.25;
+            const carThreat = playerDriving && playerSpeed > 9 && dist < 13;
+            if (bot.stateTimer <= 0 || dist > 42) {
+              // He gives up and walks off like nothing happened.
+              endEncounter(bot);
+              bot.state = 'wander';
+              bot.targetX = bot.x + (Math.random() - 0.5) * 30;
+              bot.targetZ = bot.z + (Math.random() - 0.5) * 30;
+            } else if (carThreat) {
+              const side = bot.x > playerX ? 1 : -1;
+              const res = resolve(bot.x + side * 6.5 * dt, bot.z - Math.sign(dz || 1) * 2 * dt, 0.55);
+              bot.x = res.x;
+              bot.z = res.z;
+              moving = 1;
+              moveSpeed = 6.5;
+            } else if (dist > attackRange) {
+              stepToward(playerX, playerZ, bot.speed);
+            } else if (bot.attackCooldown <= 0 && bot.swingT < 0) {
+              bot.swingT = 0;
+              bot.attackCooldown = 1.15 + Math.random() * 0.45;
+              if (!playerDriving || playerSpeed < 4) {
+                const d = Math.max(0.001, dist);
+                onHitPlayer({ weapon: bot.weapon, dirX: dx / d, dirZ: dz / d });
+              }
+            }
+            break;
+          }
+          case 'stun': {
+            bot.stateTimer -= dt;
+            if (bot.stateTimer <= 0) {
+              bot.state = bot.hp <= 1 ? 'flee' : 'attack';
+              if (bot.state === 'flee') {
+                bot.stateTimer = 7;
+                showBubble(bot, FLEE_TAUNT);
+                speak(FLEE_TAUNT);
+              }
+            }
+            break;
+          }
+          case 'flee': {
+            bot.stateTimer -= dt;
+            faceToward(bot.x - dx, bot.z - dz, 7);
+            stepToward(bot.x - dx * 2, bot.z - dz * 2, bot.speed * 1.25);
+            if (bot.stateTimer <= 0 || dist > 45) {
+              endEncounter(bot);
+              bot.hp = 3;
+              bot.state = 'wander';
+              bot.targetX = bot.x;
+              bot.targetZ = bot.z;
+            }
+            break;
+          }
+          default:
+            break;
         }
 
-        // Separation so bots don't stack into one body
+        // Separation so people don't stack into one body
         for (const other of bots) {
           if (other === bot || other.state === 'down') continue;
           const sx = bot.x - other.x;
@@ -297,21 +553,23 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
         }
 
         // --- Animation ---
-        bot.phase += dt * (moving ? 11.5 : 2.2);
-        const swing = Math.sin(bot.phase) * (moving ? 0.8 : 0.06);
+        bot.phase += dt * (moving ? 6 + moveSpeed * 1.4 : 2.2);
+        const swing = Math.sin(bot.phase) * (moving ? 0.75 : 0.06);
         bot.leftLeg.rotation.x = swing;
         bot.rightLeg.rotation.x = -swing;
         bot.leftArm.rotation.x = -swing * 0.8;
         if (bot.swingT >= 0) {
           bot.swingT += dt / 0.38;
           const t = Math.min(1, bot.swingT);
-          // Wind up back, then chop down fast
           bot.rightArmPivot.rotation.x =
             t < 0.35 ? -2.3 * (t / 0.35) : -2.3 + 3.0 * ((t - 0.35) / 0.65);
           if (bot.swingT >= 1) {
             bot.swingT = -1;
             bot.rightArmPivot.rotation.x = 0;
           }
+        } else if (bot.state === 'notice') {
+          // Shaking the slipper/cane at you while shouting
+          bot.rightArmPivot.rotation.x = -2.4 + Math.sin(bot.phase * 3.2) * 0.45;
         } else {
           bot.rightArmPivot.rotation.x = swing * 0.8 - 0.35;
         }
@@ -346,21 +604,45 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
       best.rightArmPivot.rotation.x = -2.7; // hands up briefly
       if (best.hp <= 0) {
         best.state = 'down';
-        best.downTimer = 9;
+        best.stateTimer = 9;
         best.fallT = 0;
+        endEncounter(best);
         return 'down';
       }
+      const wasCalm = best.state === 'wander' || best.state === 'idle';
       best.state = 'stun';
-      best.stunTimer = 0.55;
+      best.stateTimer = 0.55;
       best.attackCooldown = Math.max(best.attackCooldown, 0.8);
+      if (wasCalm && !activeBot) {
+        // You hit a normal person — now he's mad at you!
+        best.badge.visible = true;
+        showBubble(best, HURT_TAUNT);
+        speak(HURT_TAUNT);
+        activeBot = best;
+      } else if (best === activeBot) {
+        best.badge.visible = true;
+      }
       return 'hit';
     },
 
     aliveCount: () => bots.filter((b) => b.state !== 'down').length,
 
+    setVoiceMuted: (muted: boolean) => {
+      voiceMuted = muted;
+      if (muted) {
+        try {
+          window.speechSynthesis?.cancel();
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+    isVoiceMuted: () => voiceMuted,
+
     dispose: () => {
       for (const bot of bots) scene.remove(bot.root);
       angryTex.dispose();
+      for (const t of bubbleTexCache.values()) t.dispose();
     },
   };
 }

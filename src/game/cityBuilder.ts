@@ -377,6 +377,11 @@ export function buildRiyadhCity(
   // 7. Ambient City Skyline Blocks (Najdi villas + mid-rise & high-rise towers)
   populateDistrictBuildings(scene, glassTowerMat, najdiMat, collidersBox, isSoftwareGl);
 
+  // 7b. Saudi heritage filling the empty corners/blocks: جبل الفيل (Elephant
+  // Rock), العلا (AlUla mesas + Hegra facade), الدرعية (Diriyah mud-brick
+  // old town), a Najdi fort oasis, and Najdi houses in empty mid blocks.
+  populateSaudiHeritage(scene, najdiMat, collidersBox, collidersCircle, isSoftwareGl);
+
   // 8. Instanced Date Palm Trees lining highways, parks & boulevards!
   populatePalms(scene, collidersCircle, isSoftwareGl);
 
@@ -1551,4 +1556,371 @@ function populateStreetlights(scene: THREE.Scene, bulbMat: THREE.MeshStandardMat
   arms.computeBoundingSphere();
   bulbs.computeBoundingSphere();
   scene.add(poles, arms, bulbs);
+}
+
+/**
+ * Saudi heritage landmarks in the empty corners and mid blocks:
+ * جبل الفيل (Elephant Rock arch), العلا (AlUla sandstone mesas + Hegra
+ * tomb facade), الدرعية (Diriyah Najdi mud-brick old town), a Najdi fort
+ * oasis, and Najdi houses with white triangular crenellations filling
+ * empty blocks. Low-poly shared geometry/materials + instanced trim and
+ * palms for iPhone performance. All solid objects get colliders.
+ */
+function populateSaudiHeritage(
+  scene: THREE.Scene,
+  najdiMat: THREE.MeshStandardMaterial,
+  collidersBox: ColliderBox[],
+  collidersCircle: ColliderCircle[],
+  isSoftwareGl: boolean
+): void {
+  const rockMat = new THREE.MeshStandardMaterial({ color: '#c08352', roughness: 0.96, flatShading: true });
+  const rockMat2 = new THREE.MeshStandardMaterial({ color: '#a96f42', roughness: 0.97, flatShading: true });
+  const rockMat3 = new THREE.MeshStandardMaterial({ color: '#d29a66', roughness: 0.95, flatShading: true });
+  const mudMat = new THREE.MeshStandardMaterial({ color: '#b98a5e', roughness: 0.92 });
+  const mudDarkMat = new THREE.MeshStandardMaterial({ color: '#9a7148', roughness: 0.94 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: '#f5efe2', roughness: 0.8 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: '#241a10', roughness: 0.95 });
+  const sandMat = new THREE.MeshStandardMaterial({ color: '#dcb27e', roughness: 0.97 });
+
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  const mesaGeo = new THREE.CylinderGeometry(0.72, 1, 1, 7);
+  mesaGeo.translate(0, 0.5, 0);
+
+  // Instanced white Najdi triangles + palms collected across all sites
+  const triangleXforms: Array<{ x: number; y: number; z: number; s: number }> = [];
+  const palmSpots: Array<{ x: number; z: number; s: number }> = [];
+
+  const addRock = (x: number, z: number, sx: number, sy: number, sz: number, mat = rockMat, rotY = 0) => {
+    const m = new THREE.Mesh(rockGeo, mat);
+    m.position.set(x, sy * 0.55, z);
+    m.scale.set(sx, sy, sz);
+    m.rotation.y = rotY;
+    m.castShadow = !isSoftwareGl;
+    m.receiveShadow = true;
+    scene.add(m);
+    collidersCircle.push({ x, z, r: Math.max(sx, sz) * 0.82, maxY: sy * 1.6 });
+    return m;
+  };
+
+  const addMesa = (x: number, z: number, r: number, h: number, mat = rockMat) => {
+    const m = new THREE.Mesh(mesaGeo, mat);
+    m.position.set(x, 0, z);
+    m.scale.set(r, h, r * (0.8 + ((x * 7 + z * 13) % 10) / 25));
+    m.rotation.y = (x + z) * 0.37;
+    m.castShadow = !isSoftwareGl;
+    m.receiveShadow = true;
+    scene.add(m);
+    // Flat cap rock
+    const cap = new THREE.Mesh(rockGeo, rockMat3);
+    cap.position.set(x, h + r * 0.08, z);
+    cap.scale.set(r * 0.78, r * 0.22, r * 0.66);
+    scene.add(cap);
+    collidersCircle.push({ x, z, r: r * 0.92, maxY: h + 4 });
+  };
+
+  const addSign = (x: number, z: number, title: string, subtitle: string, rotY: number) => {
+    const tex = createSignTexture(title, subtitle, '#3a2413', '#e8b45a');
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(17, 5.2, 0.5),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 })
+    );
+    board.position.set(x, 6.4, z);
+    board.rotation.y = rotY;
+    const postMat = new THREE.MeshStandardMaterial({ color: '#4a3420', roughness: 0.85 });
+    for (const off of [-6.5, 6.5]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 6.4, 7), postMat);
+      post.position.set(x + Math.cos(rotY) * off, 3.2, z - Math.sin(rotY) * off);
+      scene.add(post);
+      collidersCircle.push({ x: post.position.x, z: post.position.z, r: 0.55, maxY: 7 });
+    }
+    scene.add(board);
+  };
+
+  const addSandDisc = (x: number, z: number, r: number) => {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 28), sandMat);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(x, 0.03, z);
+    disc.receiveShadow = true;
+    scene.add(disc);
+  };
+
+  /** Najdi mud-brick house: tapered walls, white triangle crenellations, tiny windows, wooden door. Axis-aligned (rotY 0 or PI/2 swaps w/d). */
+  const addNajdiHouse = (x: number, z: number, w: number, d: number, h: number, swap = false) => {
+    const W = swap ? d : w;
+    const D = swap ? w : d;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, h, D), Math.random() > 0.5 ? najdiMat : mudMat);
+    body.position.set(x, h / 2, z);
+    body.castShadow = !isSoftwareGl;
+    body.receiveShadow = true;
+    scene.add(body);
+    // Roof parapet
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.7, D + 0.5), mudDarkMat);
+    parapet.position.set(x, h + 0.3, z);
+    scene.add(parapet);
+    // White triangles along both long roof edges
+    const n = Math.max(3, Math.floor(W / 2.4));
+    for (let i = 0; i < n; i++) {
+      const tx = x - W / 2 + ((i + 0.5) / n) * W;
+      triangleXforms.push({ x: tx, y: h + 1.05, z: z - D / 2 - 0.1, s: 1 });
+      triangleXforms.push({ x: tx, y: h + 1.05, z: z + D / 2 + 0.1, s: 1 });
+    }
+    // Door + small windows on the south face
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.7, 3.1, 0.24), darkMat);
+    door.position.set(x, 1.55, z + D / 2 + 0.1);
+    scene.add(door);
+    const winGeo = new THREE.BoxGeometry(0.85, 1.15, 0.2);
+    for (const off of [-W * 0.3, W * 0.3]) {
+      const win = new THREE.Mesh(winGeo, darkMat);
+      win.position.set(x + off, h * 0.68, z + D / 2 + 0.1);
+      scene.add(win);
+      const win2 = new THREE.Mesh(winGeo, darkMat);
+      win2.position.set(x + off, h * 0.68, z - D / 2 - 0.1);
+      scene.add(win2);
+    }
+    collidersBox.push({ minX: x - W / 2, maxX: x + W / 2, minZ: z - D / 2, maxZ: z + D / 2, maxY: h + 1.6, isBuilding: true });
+  };
+
+  const addWatchtower = (x: number, z: number, h: number) => {
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.9, h, 4), mudMat);
+    tower.position.set(x, h / 2, z);
+    tower.rotation.y = Math.PI / 4;
+    tower.castShadow = !isSoftwareGl;
+    scene.add(tower);
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.1, 6.4), mudDarkMat);
+    crown.position.set(x, h + 0.5, z);
+    scene.add(crown);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      triangleXforms.push({ x: x + Math.cos(a) * 2.9, y: h + 1.6, z: z + Math.sin(a) * 2.9, s: 1.5 });
+    }
+    collidersCircle.push({ x, z, r: 4.1, maxY: h + 2.4 });
+  };
+
+  // ============ 1) جبل الفيل — Elephant Rock (NW corner) ============
+  {
+    const cx = -432;
+    const cz = -432;
+    addSandDisc(cx, cz, 78);
+    // Body: two massive rock pillars + top slab forming the arch opening
+    addRock(cx - 17, cz, 15, 21, 17, rockMat, 0.4);
+    addRock(cx + 18, cz - 2, 14, 19, 16, rockMat2, 1.1);
+    const slab = new THREE.Mesh(rockGeo, rockMat3);
+    slab.position.set(cx, 27, cz - 1);
+    slab.scale.set(34, 11, 18);
+    slab.rotation.y = 0.15;
+    slab.castShadow = !isSoftwareGl;
+    scene.add(slab);
+    // Head bump on top
+    addRock(cx - 22, cz - 4, 10, 9, 11, rockMat3, 0.8).position.y = 33;
+    // Trunk: curved tube sweeping down from the head to the ground
+    const trunkCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(cx - 27, 30, cz + 6),
+      new THREE.Vector3(cx - 36, 21, cz + 11),
+      new THREE.Vector3(cx - 39, 11, cz + 14),
+      new THREE.Vector3(cx - 37, 2.5, cz + 17),
+    ]);
+    const trunk = new THREE.Mesh(new THREE.TubeGeometry(trunkCurve, 14, 3.4, 7), rockMat2);
+    trunk.castShadow = !isSoftwareGl;
+    scene.add(trunk);
+    collidersCircle.push({ x: cx - 38, z: cz + 13, r: 4.2, maxY: 22 });
+    collidersCircle.push({ x: cx - 34, z: cz + 9, r: 4.2, maxY: 28 });
+    // Scattered AlUla boulders around it
+    addRock(cx + 42, cz + 26, 8, 7, 9, rockMat2, 2.0);
+    addRock(cx - 44, cz - 30, 9, 8, 8, rockMat, 0.7);
+    addRock(cx + 30, cz - 38, 7, 10, 7, rockMat3, 1.6);
+    addMesa(cx + 55, cz - 18, 13, 30, rockMat2);
+    addSign(cx + 34, cz + 44, 'جبل الفيل', 'ELEPHANT ROCK · ALULA', Math.PI / 4);
+    palmSpots.push({ x: cx + 26, z: cz + 34, s: 1.05 }, { x: cx - 30, z: cz + 36, s: 0.95 });
+  }
+
+  // ============ 2) العلا — AlUla mesas + Hegra facade (NE corner) ============
+  {
+    const cx = 432;
+    const cz = -432;
+    addSandDisc(cx, cz, 80);
+    addMesa(cx - 42, cz - 30, 17, 38, rockMat);
+    addMesa(cx + 40, cz - 36, 15, 32, rockMat2);
+    addMesa(cx + 48, cz + 22, 12, 24, rockMat3);
+    addMesa(cx - 50, cz + 28, 11, 20, rockMat2);
+    addRock(cx - 18, cz + 44, 8, 7, 9, rockMat3, 1.3);
+    addRock(cx + 24, cz + 46, 6, 5, 7, rockMat, 0.5);
+    // Hegra tomb facade carved into a cliff block
+    const cliff = new THREE.Mesh(new THREE.BoxGeometry(46, 27, 15), rockMat2);
+    cliff.position.set(cx, 13.5, cz - 6);
+    cliff.castShadow = !isSoftwareGl;
+    cliff.receiveShadow = true;
+    scene.add(cliff);
+    collidersBox.push({ minX: cx - 23, maxX: cx + 23, minZ: cz - 13.5, maxZ: cz + 1.5, maxY: 28, isBuilding: true });
+    const faceZ = cz + 1.7;
+    // Stepped pediment (Hegra crow-step motif)
+    for (let i = 0; i < 4; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(30 - i * 6.5, 2.1, 1.1), rockMat3);
+      step.position.set(cx, 21.5 + i * 2.1, faceZ);
+      scene.add(step);
+    }
+    // Doorway + frame columns
+    const doorway = new THREE.Mesh(new THREE.BoxGeometry(5.4, 11, 0.8), darkMat);
+    doorway.position.set(cx, 5.5, faceZ);
+    scene.add(doorway);
+    for (const off of [-5.2, 5.2]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(2.1, 15, 1.1), rockMat3);
+      col.position.set(cx + off, 7.5, faceZ);
+      scene.add(col);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(13.5, 2.2, 1.1), rockMat3);
+    lintel.position.set(cx, 16.2, faceZ);
+    scene.add(lintel);
+    addSign(cx - 34, cz + 44, 'العلا', 'ALULA · HEGRA', -Math.PI / 4);
+    palmSpots.push(
+      { x: cx - 28, z: cz + 30, s: 1.1 },
+      { x: cx + 30, z: cz + 34, s: 1.0 },
+      { x: cx, z: cz + 40, s: 0.92 }
+    );
+  }
+
+  // ============ 3) الدرعية — Diriyah mud-brick old town (SW corner) ============
+  {
+    const cx = -432;
+    const cz = 432;
+    addSandDisc(cx, cz, 78);
+    const houses: Array<[number, number, number, number, number, boolean]> = [
+      [-34, -30, 20, 15, 11, false], [-6, -34, 17, 14, 9, false], [24, -30, 19, 15, 12, false],
+      [-38, -2, 16, 18, 10, true], [-8, -4, 21, 15, 13, false], [26, 0, 16, 17, 9, true],
+      [-30, 28, 19, 14, 10, false], [2, 30, 17, 15, 12, false], [32, 28, 18, 14, 9, false],
+      [-52, 14, 14, 12, 8, false], [52, -14, 14, 12, 8, true],
+    ];
+    for (const [ox, oz, w, d, h, swap] of houses) addNajdiHouse(cx + ox, cz + oz, w, d, h, swap);
+    addWatchtower(cx - 50, cz - 44, 19);
+    addWatchtower(cx + 50, cz + 44, 17);
+    addSign(cx + 36, cz - 50, 'الدرعية', 'DIRIYAH · AT-TURAIF', Math.PI * 0.78);
+    palmSpots.push(
+      { x: cx - 18, z: cz + 14, s: 1.05 }, { x: cx + 14, z: cz - 16, s: 0.95 },
+      { x: cx + 44, z: cz + 16, s: 1.1 }, { x: cx - 46, z: cz - 16, s: 1.0 }
+    );
+  }
+
+  // ============ 4) قصر نجد — Najdi fort + palm oasis (SE corner) ============
+  {
+    const cx = 432;
+    const cz = 432;
+    addSandDisc(cx, cz, 78);
+    // Fort: four walls with a gate gap on the north side + corner towers
+    const wallH = 12;
+    const half = 30;
+    const walls: Array<[number, number, number, number]> = [
+      [cx - 17, cz - half, 26, 3.4], [cx + 17, cz - half, 26, 3.4], // north (gate in middle)
+      [cx, cz + half, 63, 3.4], // south
+      [cx - half, cz, 3.4, 63], [cx + half, cz, 3.4, 63], // west/east
+    ];
+    for (const [wx, wz, ww, wd] of walls) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, wallH, wd), mudMat);
+      wall.position.set(wx, wallH / 2, wz);
+      wall.castShadow = !isSoftwareGl;
+      wall.receiveShadow = true;
+      scene.add(wall);
+      collidersBox.push({ minX: wx - ww / 2, maxX: wx + ww / 2, minZ: wz - wd / 2, maxZ: wz + wd / 2, maxY: wallH + 1, isBuilding: true });
+      const n = Math.max(3, Math.floor(Math.max(ww, wd) / 3));
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n - 0.5;
+        triangleXforms.push({
+          x: wx + (ww > wd ? t * ww : 0),
+          y: wallH + 0.75,
+          z: wz + (wd > ww ? t * wd : 0),
+          s: 1.25,
+        });
+      }
+    }
+    for (const [ox, oz] of [[-half, -half], [half, -half], [-half, half], [half, half]] as const) {
+      addWatchtower(cx + ox, cz + oz, 17);
+    }
+    // Palace house inside + oasis palms
+    addNajdiHouse(cx, cz + 8, 26, 18, 14, false);
+    addNajdiHouse(cx - 17, cz - 14, 14, 11, 9, false);
+    addNajdiHouse(cx + 17, cz - 14, 14, 11, 10, false);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      palmSpots.push({ x: cx + Math.cos(a) * 48, z: cz + Math.sin(a) * 48, s: 0.95 + (i % 3) * 0.09 });
+    }
+    addSign(cx - 40, cz - 48, 'قصر نجد', 'NAJD FORT OASIS', -Math.PI * 0.78);
+  }
+
+  // ============ 5) Najdi houses filling empty mid blocks ============
+  // West-mid block (-250,-85), between KAFD and Boulevard
+  addNajdiHouse(-292, -92, 22, 16, 12, false);
+  addNajdiHouse(-252, -100, 19, 15, 10, false);
+  addNajdiHouse(-214, -90, 20, 16, 13, true);
+  addNajdiHouse(-272, -58, 17, 13, 9, false);
+  addNajdiHouse(-232, -56, 18, 14, 11, false);
+  addWatchtower(-196, -118, 16);
+  palmSpots.push({ x: -252, z: -76, s: 1.05 }, { x: -216, z: -66, s: 0.95 }, { x: -290, z: -64, s: 1.0 });
+
+  // East-mid block (82,86) edges, around Faisaliah Gardens park
+  addNajdiHouse(46, 92, 18, 15, 11, true);
+  addNajdiHouse(46, 130, 19, 14, 9, false);
+  addNajdiHouse(130, 132, 20, 15, 12, false);
+  palmSpots.push({ x: 64, z: 116, s: 1.0 }, { x: 112, z: 70, s: 0.95 });
+
+  // Inner blocks beside Kingdom Centre / Al Faisaliah
+  addNajdiHouse(-118, -68, 19, 15, 12, false);
+  addNajdiHouse(-118, -110, 18, 14, 10, false);
+  addNajdiHouse(124, -68, 19, 15, 11, false);
+  addNajdiHouse(124, -110, 18, 14, 13, false);
+  palmSpots.push({ x: -96, z: -88, s: 1.0 }, { x: 102, z: -88, s: 1.05 });
+
+  // Desert rocks scattered along the outer edges (between ring road and corners)
+  const edgeRocks: Array<[number, number, number]> = [
+    [-452, -170, 7], [-448, 150, 8], [452, -150, 7], [448, 180, 9],
+    [-170, -452, 8], [160, -448, 7], [-150, 452, 9], [180, 448, 7],
+    [-455, 0, 6], [455, -20, 6], [0, -455, 7], [-20, 455, 6],
+  ];
+  edgeRocks.forEach(([x, z, s], i) => addRock(x, z, s, s * 0.85, s * 0.9, i % 2 ? rockMat2 : rockMat, i * 0.9));
+
+  // ---- Instanced white triangles (Najdi crenellations) ----
+  if (triangleXforms.length) {
+    const triGeo = new THREE.ConeGeometry(0.85, 1.5, 4);
+    const tris = new THREE.InstancedMesh(triGeo, whiteMat, triangleXforms.length);
+    const dummy = new THREE.Object3D();
+    triangleXforms.forEach((t, i) => {
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(0, Math.PI / 4, 0);
+      dummy.scale.setScalar(t.s);
+      dummy.updateMatrix();
+      tris.setMatrixAt(i, dummy.matrix);
+    });
+    tris.computeBoundingSphere();
+    scene.add(tris);
+  }
+
+  // ---- Instanced oasis palms ----
+  if (palmSpots.length) {
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 7.2, 7);
+    trunkGeo.translate(0, 3.6, 0);
+    const trunks = new THREE.InstancedMesh(
+      trunkGeo,
+      new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 0.92 }),
+      palmSpots.length
+    );
+    trunks.castShadow = !isSoftwareGl;
+    const crownGeo = new THREE.ConeGeometry(2.8, 2.2, 7);
+    crownGeo.rotateX(Math.PI);
+    crownGeo.translate(0, 7.6, 0);
+    const crowns = new THREE.InstancedMesh(
+      crownGeo,
+      new THREE.MeshStandardMaterial({ color: '#2f6e34', roughness: 0.8 }),
+      palmSpots.length
+    );
+    const dummy = new THREE.Object3D();
+    palmSpots.forEach((p, i) => {
+      dummy.position.set(p.x, 0, p.z);
+      dummy.rotation.set(0, i * 1.3, 0);
+      dummy.scale.setScalar(p.s);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      crowns.setMatrixAt(i, dummy.matrix);
+      collidersCircle.push({ x: p.x, z: p.z, r: 0.65, maxY: 7 });
+    });
+    trunks.computeBoundingSphere();
+    crowns.computeBoundingSphere();
+    scene.add(trunks, crowns);
+  }
 }

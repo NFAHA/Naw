@@ -265,7 +265,7 @@ export class GameEngine {
     // Traffic & pedestrians
     this.cityLife = createCityLife(this.scene, this.isSoftwareGl);
 
-    // Hostile bots that chase and hit the player («بوتات»)
+    // «بوتات»: wandering people, one suddenly shouts and attacks now and then
     this.bots = createBots(this.scene, this.isSoftwareGl);
 
     // Spawn all parked/showcase cars around Riyadh
@@ -1247,6 +1247,16 @@ export class GameEngine {
     return best;
   }
 
+  /** Mute/unmute the bots' spoken Arabic taunts («هيه ورع وش عندك تناظر؟»). */
+  public setBotVoiceMuted(muted: boolean): void {
+    this.bots.setVoiceMuted(muted);
+    this.showToast(
+      muted ? 'صوت البوتات مكتوم 🔇' : 'صوت البوتات شغال 🔊',
+      muted ? 'فقاعة الكلام بس' : 'بيصرخون عليك بالعربي',
+      'info'
+    );
+  }
+
   /** «ريسباون»: unstick the player (and car) onto the nearest safe road. */
   public respawnPlayer(): void {
     this.audio.unlock();
@@ -1778,7 +1788,7 @@ export class GameEngine {
 
     this.updatePoliceChase(dt);
 
-    // Hostile bots chase and hit the player
+    // Bots wander; sudden «هيه ورع وش عندك تناظر؟» encounters
     this.bots.update(
       dt,
       this.playerX,

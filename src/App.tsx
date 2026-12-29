@@ -28,6 +28,8 @@ import {
   Star,
   Sun,
   Sunset,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { MiniMap } from './components/MiniMap';
@@ -98,6 +100,7 @@ export default function App() {
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState('');
+  const [botVoiceMuted, setBotVoiceMuted] = useState(false);
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -270,6 +273,27 @@ export default function App() {
                   </span>
                 </button>
               ))}
+              <button
+                onClick={() => {
+                  const next = !botVoiceMuted;
+                  setBotVoiceMuted(next);
+                  engine?.setBotVoiceMuted(next);
+                }}
+                title="صوت البوتات"
+                aria-label="كتم صوت البوتات"
+                className="hud-menu-btn flex items-center gap-2 pl-1.5 pr-1.5 sm:pr-3 py-1 sm:py-1.5 rounded-xl bg-[#0b1120]/86 hover:bg-[#16223b] border border-white/20 text-white shadow-lg cursor-pointer transition active:scale-95"
+              >
+                <span className="w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center">
+                  {botVoiceMuted ? (
+                    <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300" />
+                  )}
+                </span>
+                <span className="hud-menu-label font-display font-semibold text-xs hidden sm:inline whitespace-nowrap">
+                  {botVoiceMuted ? 'صوت البوتات: مكتوم' : 'صوت البوتات'}
+                </span>
+              </button>
             </div>
           </div>
 
