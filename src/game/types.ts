@@ -148,6 +148,8 @@ export interface ColliderBox {
   maxZ: number;
   maxY: number;
   isBuilding?: boolean;
+  /** Blocks vehicles only (doorways): player walks in, car never can. */
+  vehicleOnly?: boolean;
 }
 
 export interface ColliderCircle {
@@ -155,6 +157,16 @@ export interface ColliderCircle {
   z: number;
   r: number;
   maxY?: number;
+}
+
+export interface InteriorTaskDef {
+  businessName: string;
+  kind: 'equation' | 'talk' | 'find';
+  promptLabel: string;
+  question: string;
+  choices: string[];
+  correctIndex: number;
+  successText: string;
 }
 
 export interface MissionDef {
@@ -171,6 +183,7 @@ export interface MissionDef {
   requireOnFoot?: boolean;
   requireInsideBusiness?: string;
   requireAction?: 'bank_visit' | 'rob_store' | 'escape_heat';
+  interiorTask?: InteriorTaskDef;
 }
 
 export interface RadioStation {
@@ -211,7 +224,7 @@ export interface GameSettings {
 }
 
 export interface InteractPrompt {
-  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair';
+  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task';
   label: string;
   sublabel?: string;
   targetId: string;
@@ -289,6 +302,8 @@ export interface HudSnapshot {
   onlineNames: string[];
   playerName: string;
   roomCode: string | null;
+  puzzle: { title: string; question: string; choices: string[] } | null;
+  gamepad: { connected: boolean; name: string };
   voice: {
     status: 'off' | 'joining' | 'on' | 'error';
     muted: boolean;

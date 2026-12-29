@@ -986,6 +986,41 @@ export default function App() {
         />
       )}
 
+      {/* Gamepad connected indicator */}
+      {snap?.gamepad.connected && snap.screen === 'playing' && (
+        <div className="fixed bottom-3 left-3 z-40 bg-[#0a101d]/90 border border-sky-400/50 rounded-full px-3 py-1.5 text-white text-xs font-bold shadow-xl pointer-events-none">
+          {snap.gamepad.name} متصلة
+        </div>
+      )}
+
+      {/* ==================== INTERIOR MISSION PUZZLE ==================== */}
+      {snap?.puzzle && snap.screen === 'playing' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" dir="rtl">
+          <div className="w-full max-w-[380px] bg-gradient-to-b from-[#171d2c] to-[#0a101d] border-2 border-sky-400 rounded-2xl p-6 text-center shadow-2xl">
+            <div className="text-4xl">🧩</div>
+            <h2 className="font-display text-xl font-bold text-sky-300 mt-2">{snap.puzzle.title}</h2>
+            <p className="text-white font-semibold mt-3 leading-relaxed">{snap.puzzle.question}</p>
+            <div className="flex flex-col gap-2.5 mt-5">
+              {snap.puzzle.choices.map((c, i) => (
+                <button
+                  key={i}
+                  onClick={() => engine?.answerPuzzle(i)}
+                  className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-display font-bold text-lg shadow cursor-pointer active:scale-95 transition"
+                >
+                  {c}
+                </button>
+              ))}
+              <button
+                onClick={() => engine?.closePuzzle()}
+                className="w-full py-2 rounded-xl bg-white/10 text-slate-300 font-bold cursor-pointer active:scale-95 transition"
+              >
+                بعدين
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ==================== CELEBRATORY MISSION COMPLETE! OVERLAY CARD ==================== */}
       {snap?.missionCompleteCard && snap.screen === 'playing' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">

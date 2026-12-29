@@ -34,6 +34,7 @@ import {
 } from './types';
 import { buildVehicleModel, VehicleVisual } from './vehicles';
 import { VoiceChat } from './voice';
+import { createWeatherSystem, WeatherSystem, WEATHER_LABELS } from './weather';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
 import { BUSINESSES, getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
 
@@ -87,6 +88,7 @@ export class GameEngine {
   private beaconGroup!: THREE.Group;
   private beaconRing!: THREE.Mesh;
   private navLine!: GroundNavLine;
+  private weather!: WeatherSystem;
   private audio!: AudioEngine;
 
   // Game state
@@ -153,6 +155,17 @@ export class GameEngine {
   private storeRobbedCooldown = 0;
   private bankWithdrawn = false;
   private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
+  private puzzleOpen = false;
+  // PlayStation / gamepad state
+  private padConnected = false;
+  private padName = '';
+  private padPrevButtons: boolean[] = [];
+  private padSteer = 0;
+  private padThrottle = 0;
+  private padBrake = 0;
+  private padMoveX = 0;
+  private padMoveY = 0;
+  private padSprint = false;
 
   // Camera orbit & zoom
   private camYawOffset = 0;
@@ -237,7 +250,7 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.14;
     this.applyQualityPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -265,6 +278,7 @@ export class GameEngine {
 
     // Build sprawling Riyadh city & landmarks
     this.city = buildRiyadhCity(this.scene, this.textures, this.isSoftwareGl);
+    this.weather = createWeatherSystem(this.scene, this.city.roadMats);
 
     // Traffic & pedestrians
     this.cityLife = createCityLife(this.scene, this.isSoftwareGl);
@@ -1119,6 +1133,9 @@ export class GameEngine {
     } else if (this.interactPrompt.type === 'fuel') {
       this.showToast('محطة البنزين ⛽', 'عبّيت التانكي! جاهز تمشي.', 'success');
       this.audio.playMissionComplete();
+    } else if (this.interactPrompt.type === 'interior_task') {
+      this.puzzleOpen = true;
+      this.audio.playButtonClick();
     } else if (this.interactPrompt.type === 'bank_action') {
       this.bankWithdrawn = true;
       const bonus = 1500;
@@ -1160,6 +1177,89 @@ export class GameEngine {
     if (this.customWaypoint && this.customWaypoint.kind === 'mission') {
       this.customWaypoint = null;
     }
+  }
+
+  public answerPuzzle(choiceIndex: number): void {
+    const mission = this.getActiveMission();
+    if (!mission?.interiorTask || !this.puzzleOpen) return;
+    if (choiceIndex !== mission.interiorTask.correctIndex) {
+      this.audio.playHorn();
+      this.showToast('غلط ❌', 'حاول مرة ثانية، فكر زين', 'info');
+      this.pushSnapshot();
+      return;
+    }
+    this.puzzleOpen = false;
+    if (mission.requireAction === 'rob_store') {
+      this.storeRobbedCooldown = 90;
+      this.crimePoints = Math.max(this.crimePoints, 11);
+      this.addCrime(0);
+    }
+    if (mission.requireAction === 'bank_visit') this.bankWithdrawn = true;
+    this.save.completedMissions.push(mission.id);
+    this.save.coins += mission.reward;
+    this.awardXp(450);
+    persistSave(this.save);
+    this.audio.playMissionComplete();
+    this.showToast(mission.interiorTask.successText, mission.title, 'gold', mission.reward);
+    this.missionCompleteCard = { title: mission.title, reward: mission.reward, xp: 450 };
+    if (this.customWaypoint && this.customWaypoint.kind === 'mission') this.customWaypoint = null;
+    this.pushSnapshot();
+  }
+
+  public closePuzzle(): void {
+    this.puzzleOpen = false;
+    this.pushSnapshot();
+  }
+
+  /** PlayStation (DualSense/DualShock) + any standard gamepad.
+   *  R2 بنزين · L2 فرامل · عصا يسار توجيه/مشي · عصا يمين كاميرا
+   *  ✕ تفاعل · ○ خروج من السيارة · □ اضرب · △ تبديل السلاح · L3 ركض · Options إيقاف */
+  private pollGamepad(dt: number): void {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pad: Gamepad | null = null;
+    for (const g of pads) { if (g && g.connected) { pad = g; break; } }
+    if (!pad) {
+      if (this.padConnected) { this.padConnected = false; this.padName = ''; this.pushSnapshot(); }
+      this.padSteer = 0; this.padThrottle = 0; this.padBrake = 0;
+      this.padMoveX = 0; this.padMoveY = 0; this.padSprint = false;
+      return;
+    }
+    if (!this.padConnected) {
+      this.padConnected = true;
+      this.padName = /dual|playstation|sony|wireless controller/i.test(pad.id) ? 'يد سوني 🎮' : 'يد تحكم 🎮';
+      this.showToast('اتصلت يد التحكم 🎮', 'R2 بنزين · L2 فرامل · ✕ تفاعل · □ اضرب', 'success');
+      this.pushSnapshot();
+    }
+    const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
+    const lx = dz(pad.axes[0] ?? 0);
+    const ly = dz(pad.axes[1] ?? 0);
+    const rx = dz(pad.axes[2] ?? 0);
+    this.padSteer = lx;
+    this.padMoveX = lx;
+    this.padMoveY = -ly;
+    this.padThrottle = pad.buttons[7]?.value ?? 0; // R2
+    this.padBrake = pad.buttons[6]?.value ?? 0; // L2
+    this.padSprint = !!pad.buttons[10]?.pressed; // L3
+    if (rx !== 0) {
+      if (this.activeVehicle) this.camYawOffset += rx * dt * 2.2;
+      else this.walkCamYaw -= rx * dt * 2.2;
+    }
+    const pressed = (i: number) => !!pad!.buttons[i]?.pressed;
+    const edge = (i: number) => pressed(i) && !this.padPrevButtons[i];
+    if (this.screen === 'playing') {
+      if (edge(0)) this.triggerInteract(); // ✕
+      if (edge(1) && this.activeVehicle) this.exitVehicle(); // ○
+      if (edge(2)) this.swingWeapon(); // □
+      if (edge(3)) this.selectWeapon(this.weapon === 'cane' ? 'slipper' : 'cane'); // △
+      if (edge(4)) this.prevRadioStation(); // L1
+      if (edge(5)) this.nextRadioStation(); // R1
+      if (edge(9)) this.setScreen('paused'); // Options
+      if (edge(14)) this.selectWeapon('cane');
+      if (edge(15)) this.selectWeapon('slipper');
+    } else if (this.screen === 'paused' && edge(9)) {
+      this.setScreen('playing');
+    }
+    this.padPrevButtons = pad.buttons.map((b) => b.pressed);
   }
 
   public dismissMissionComplete(): void {
@@ -1434,7 +1534,7 @@ export class GameEngine {
       const bx = this.playerX - Math.sin(this.playerYaw) * backDist + Math.cos(this.playerYaw) * side;
       const bz = this.playerZ - Math.cos(this.playerYaw) * backDist - Math.sin(this.playerYaw) * side;
       const spot = this.nearestRoadPoint(bx, bz);
-      const res = this.resolveCollisions(spot.x, spot.z, 1.4);
+      const res = this.resolveCollisions(spot.x, spot.z, 1.4, true);
       this.policeVehicles.push(this.spawnVehicle(spec, res.x, res.z, this.playerYaw, spec.defaultColor));
     }
   }
@@ -1467,7 +1567,7 @@ export class GameEngine {
       cop.speed = THREE.MathUtils.lerp(cop.speed, targetSpeed, Math.min(1, dt * 2.4));
       const nx = cop.x + Math.sin(cop.yaw) * cop.speed * dt;
       const nz = cop.z + Math.cos(cop.yaw) * cop.speed * dt;
-      const res = this.resolveCollisions(nx, nz, 1.25);
+      const res = this.resolveCollisions(nx, nz, 1.25, true);
       cop.x = res.x;
       cop.z = res.z;
       cop.wheelSpin += cop.speed * dt * 2.2;
@@ -1484,12 +1584,13 @@ export class GameEngine {
   }
 
   // --- Collision Resolution (smooth wall sliding) ---
-  private resolveCollisions(x: number, z: number, radius: number): { x: number; z: number; hit: boolean } {
+  private resolveCollisions(x: number, z: number, radius: number, forVehicle = false): { x: number; z: number; hit: boolean } {
     let rx = THREE.MathUtils.clamp(x, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
     let rz = THREE.MathUtils.clamp(z, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
     let hit = rx !== x || rz !== z;
 
     for (const b of this.city.collidersBox) {
+      if (b.vehicleOnly && !forVehicle) continue;
       const cx = THREE.MathUtils.clamp(rx, b.minX, b.maxX);
       const cz = THREE.MathUtils.clamp(rz, b.minZ, b.maxZ);
       const dx = rx - cx;
@@ -1586,6 +1687,11 @@ export class GameEngine {
       const focusZ = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
       this.nightFactor = this.sky.update(this.hourOfDay, focusX, focusZ);
       this.city.setNightFactor(this.nightFactor, this.elapsed);
+      const w = this.weather.update(dt, focusX, focusZ, this.scene, this.sky.sunLight, this.sky.hemiLight);
+      if (w.changed && this.screen === 'playing') {
+        this.showToast(WEATHER_LABELS[w.changed], w.changed === 'rain' ? 'الشوارع صارت مبللة وتلمع' : w.changed === 'sandstorm' ? 'انتبه، الرؤية ضعيفة' : '', 'info');
+      }
+      this.pollGamepad(dt);
 
       if (this.screen === 'playing') {
         this.updateGameplay(dt);
@@ -1681,10 +1787,10 @@ export class GameEngine {
       const v = this.activeVehicle;
       const spec = v.spec;
 
-      const throttle = this.keys['KeyW'] || this.keys['ArrowUp'] || this.touchInput.throttle;
-      const brakeOrRev = this.keys['KeyS'] || this.keys['ArrowDown'] || this.touchInput.brake || this.touchInput.reverse;
+      const throttle = this.keys['KeyW'] || this.keys['ArrowUp'] || this.touchInput.throttle || this.padThrottle > 0.12;
+      const brakeOrRev = this.keys['KeyS'] || this.keys['ArrowDown'] || this.touchInput.brake || this.touchInput.reverse || this.padBrake > 0.12;
       const handbrake = this.keys['Space'] || this.touchInput.handbrake;
-      let steerInput = this.touchInput.steer;
+      let steerInput = this.touchInput.steer + this.padSteer;
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerInput -= 1;
       if (this.keys['KeyD'] || this.keys['ArrowRight']) steerInput += 1;
       steerInput = THREE.MathUtils.clamp(steerInput, -1, 1);
@@ -1693,7 +1799,7 @@ export class GameEngine {
       const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.45);
 
       if (throttle) {
-        v.speed += spec.physicsAccel * (1 - damage01 * 0.4) * dt;
+        v.speed += spec.physicsAccel * (1 - damage01 * 0.4) * dt * (this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] ? 0.35 + this.padThrottle * 0.65 : 1);
       } else if (brakeOrRev) {
         if (v.speed > 1.2) {
           v.speed -= spec.physicsBrake * dt;
@@ -1730,9 +1836,19 @@ export class GameEngine {
 
       slipAmount = Math.hypot(v.vx - targetVx, v.vz - targetVz) / 9;
 
-      const nextX = v.x + v.vx * dt;
-      const nextZ = v.z + v.vz * dt;
-      let res = this.resolveCollisions(nextX, nextZ, spec.width * 0.62);
+      // Sub-stepped movement: at top speed a frame moves ~6m, which used to
+      // tunnel through thin walls into buildings. Steps of <=0.45m + the
+      // vehicle-only doorway blockers make buildings fully solid for cars.
+      const stepDist = Math.hypot(v.vx, v.vz) * dt;
+      const steps = Math.max(1, Math.ceil(stepDist / 0.45));
+      let res = { x: v.x, z: v.z, hit: false };
+      for (let i = 0; i < steps; i++) {
+        const sx = res.x + (v.vx * dt) / steps;
+        const sz = res.z + (v.vz * dt) / steps;
+        const r = this.resolveCollisions(sx, sz, spec.width * 0.62, true);
+        res = { x: r.x, z: r.z, hit: res.hit || r.hit };
+        if (r.hit) break;
+      }
 
       // SIDEWALK CURB: mounting the curb is allowed but slow and bumpy, so
       // the car can always climb off again — it must NEVER get trapped on
@@ -1776,7 +1892,7 @@ export class GameEngine {
           const ud = Math.hypot(ux, uz);
           if (ud > 0.4) {
             const push = Math.min(ud, 3.2 * dt);
-            const nudged = this.resolveCollisions(v.x + (ux / ud) * push, v.z + (uz / ud) * push, spec.width * 0.55);
+            const nudged = this.resolveCollisions(v.x + (ux / ud) * push, v.z + (uz / ud) * push, spec.width * 0.55, true);
             res = { x: nudged.x, z: nudged.z, hit: res.hit };
           }
           v.speed += (throttle ? 1 : -1) * 2.6 * dt;
@@ -1825,15 +1941,15 @@ export class GameEngine {
       this.insideBusinessName = null;
     } else {
       // Third-person walking / sprinting / jumping
-      let ix = this.touchInput.moveX;
-      let iy = this.touchInput.moveY;
+      let ix = this.touchInput.moveX + this.padMoveX;
+      let iy = this.touchInput.moveY + this.padMoveY;
       if (this.keys['KeyW'] || this.keys['ArrowUp']) iy += 1;
       if (this.keys['KeyS'] || this.keys['ArrowDown']) iy -= 1;
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) ix -= 1;
       if (this.keys['KeyD'] || this.keys['ArrowRight']) ix += 1;
 
       const mag = Math.hypot(ix, iy);
-      isSprinting = this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchInput.sprint;
+      isSprinting = this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchInput.sprint || this.padSprint;
       const moveSpeed = isSprinting ? 11.2 : 6.0;
 
       if (mag > 0.08) {
@@ -1994,6 +2110,18 @@ export class GameEngine {
       return;
     }
 
+    // Interior mission task: must be INSIDE the building on foot.
+    const taskMission = this.getActiveMission();
+    if (taskMission?.interiorTask && this.insideBusinessName === taskMission.interiorTask.businessName) {
+      this.interactPrompt = {
+        type: 'interior_task',
+        label: taskMission.interiorTask.promptLabel,
+        sublabel: taskMission.title,
+        targetId: taskMission.id,
+      };
+      return;
+    }
+
     // Inside Al-Riyadh Bank: offer cash withdrawal action on foot!
     if (this.insideBusinessName === 'بنك الرياض') {
       this.interactPrompt = {
@@ -2073,7 +2201,8 @@ export class GameEngine {
   private checkMissions(): void {
     const mission = this.getActiveMission();
     if (!mission) return;
-    // Action-based missions (bank withdraw / rob store) complete via Interact button!
+    // Interior-task missions complete only by solving the task INSIDE.
+    if (mission.interiorTask) return;
     if (mission.requireAction === 'bank_visit' || mission.requireAction === 'rob_store') return;
 
     const dist = Math.hypot(this.playerX - mission.targetX, this.playerZ - mission.targetZ);
@@ -2290,6 +2419,10 @@ export class GameEngine {
       onlineNames: [...this.remotePlayers.values()].map((rp) => rp.state.name),
       playerName: this.mp ? this.mp.name : '',
       roomCode: this.mp ? this.mp.roomCode : null,
+      puzzle: this.puzzleOpen && activeMission?.interiorTask
+        ? { title: activeMission.title, question: activeMission.interiorTask.question, choices: activeMission.interiorTask.choices }
+        : null,
+      gamepad: { connected: this.padConnected, name: this.padName },
       voice: this.voice
         ? this.voice.snapshot(this.mp ? this.mp.name : '')
         : { status: 'off', muted: false, talkingNames: [], peerCount: 0, error: '' },

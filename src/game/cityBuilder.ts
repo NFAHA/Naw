@@ -9,6 +9,7 @@ import {
   ROADS,
   ROUNDABOUTS,
   TERRAIN_SIZE,
+  isOnRoadSurface,
   WORLD_HALF_SIZE,
 } from './worldData';
 
@@ -49,6 +50,7 @@ export interface CityBuildResult {
   doors: DoorEntry[];
   signals: SignalGroup[];
   setNightFactor: (nightFactor: number, elapsed: number) => void;
+  roadMats: THREE.MeshStandardMaterial[];
   signalStateNSGreen: (elapsed: number) => boolean;
   signalPhase: (elapsed: number) => { ns: SignalPhase; ew: SignalPhase };
   dispose: () => void;
@@ -526,7 +528,7 @@ export function buildRiyadhCity(
   {
     // Tall waving Saudi Arabian flag on brushed steel mast right in center-distance of hero promenade!
     const flagGroup = new THREE.Group();
-    flagGroup.position.set(18.5, 0, 14);
+    flagGroup.position.set(21.5, 0, 21.5);
     const mast = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.22, 16.5, 10),
       new THREE.MeshStandardMaterial({ color: '#c8d1de', metalness: 0.9, roughness: 0.2 })
@@ -552,7 +554,7 @@ export function buildRiyadhCity(
     flagMesh.rotation.y = 0.12;
     flagGroup.add(mast, finial, flagBase, flagMesh);
     scene.add(flagGroup);
-    collidersCircle.push({ x: 18.5, z: 14, r: 0.75, maxY: 16 });
+    collidersCircle.push({ x: 21.5, z: 21.5, r: 0.75, maxY: 16 });
 
     animatedObjects.push((elapsed) => {
       const posAttr = flagGeo.attributes.position;
@@ -576,6 +578,7 @@ export function buildRiyadhCity(
       2.2
     );
     for (let bz = -18; bz <= 56; bz += 9.5) {
+      if (Math.abs(bz) < 19) continue; // never in Tahlia street lanes
       const b = new THREE.Mesh(bollardGeo, bollardMat);
       b.position.set(22.4, 0.52, bz);
       const r = new THREE.Mesh(ringGeo, ringMat);
@@ -686,6 +689,7 @@ export function buildRiyadhCity(
     signals,
     signalStateNSGreen,
     signalPhase: signalPhaseAt,
+    roadMats: [roadMat, highwayMat, asphaltPlainMat],
     setNightFactor: (nightFactor: number, elapsed: number) => {
       for (const item of nightEmissiveMats) {
         item.mat.emissiveIntensity = THREE.MathUtils.lerp(item.day, item.night, nightFactor);
@@ -1301,6 +1305,44 @@ function buildBusiness(
       g.add(staffBody, staffHead);
     }
 
+    // Facade dressing: striped awning over the door, glowing shop windows,
+    // and a row of white Najdi triangles (Saudi style) above the entrance.
+    const awning = new THREE.Mesh(
+      new THREE.BoxGeometry(6.4, 0.18, 2.0),
+      new THREE.MeshStandardMaterial({ color: biz.signAccent, roughness: 0.7 })
+    );
+    awning.position.set(0, 3.9, D * 0.5 + 0.85);
+    awning.rotation.x = 0.32;
+    g.add(awning);
+    const shopWinMat = new THREE.MeshStandardMaterial({
+      color: '#16283f', emissive: '#ffca7a', emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.2,
+    });
+    nightMats.push({ mat: shopWinMat, day: 0.35, night: 1.5 });
+    for (const wx of [-W * 0.33, W * 0.33]) {
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(Math.max(2.4, W * 0.2), 2.9, 0.16), shopWinMat);
+      pane.position.set(wx, 1.85, D * 0.5 + 0.04);
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(2.7, W * 0.22), 3.2, 0.1),
+        new THREE.MeshStandardMaterial({ color: '#2a2118', roughness: 0.6 })
+      );
+      frame.position.set(wx, 1.85, D * 0.5 - 0.02);
+      g.add(frame, pane);
+    }
+    const triMat = new THREE.MeshStandardMaterial({ color: '#f5ead2', roughness: 0.8 });
+    for (let i = -3; i <= 3; i++) {
+      const tri = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.8, 3), triMat);
+      tri.position.set(i * 1.15, H - 0.75, D * 0.5 + 0.12);
+      tri.rotation.z = Math.PI;
+      g.add(tri);
+    }
+    // Roof parapet trim in accent colour
+    const parapet = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.9, 0.5, D + 0.9),
+      new THREE.MeshStandardMaterial({ color: biz.signColor, roughness: 0.65 })
+    );
+    parapet.position.y = H + 0.28;
+    g.add(parapet);
+
     // Detailed interior props by theme!
     if (biz.interiorTheme === 'shawarma') {
       // Service counter
@@ -1426,6 +1468,23 @@ function buildBusiness(
       collidersBox.push({ minX: side1Pt.x - D * 0.5, maxX: side1Pt.x + D * 0.5, minZ: side1Pt.z - 0.6, maxZ: side1Pt.z + 0.6, maxY: H });
       collidersBox.push({ minX: side2Pt.x - D * 0.5, maxX: side2Pt.x + D * 0.5, minZ: side2Pt.z - 0.6, maxZ: side2Pt.z + 0.6, maxY: H });
     }
+    // FRONT wall colliders (were missing — cars/people walked through the
+    // front wall anywhere). Two segments leave only the doorway open.
+    const segLen = (W - 4.0) * 0.5;
+    for (const sgn of [-1, 1]) {
+      const c = toWorld(sgn * (2.0 + segLen * 0.5), D * 0.5 - 0.4);
+      if (isFlippedZ) {
+        collidersBox.push({ minX: c.x - segLen * 0.5, maxX: c.x + segLen * 0.5, minZ: c.z - 0.6, maxZ: c.z + 0.6, maxY: H, isBuilding: true });
+      } else {
+        collidersBox.push({ minX: c.x - 0.6, maxX: c.x + 0.6, minZ: c.z - segLen * 0.5, maxZ: c.z + segLen * 0.5, maxY: H, isBuilding: true });
+      }
+    }
+    // VEHICLE-ONLY full footprint: the player walks in through the door,
+    // but a car can NEVER enter the building.
+    const rot90v = Math.abs(Math.sin(biz.rotation)) > 0.5;
+    const vhw = rot90v ? D * 0.5 : W * 0.5;
+    const vhd = rot90v ? W * 0.5 : D * 0.5;
+    collidersBox.push({ minX: biz.x - vhw, maxX: biz.x + vhw, minZ: biz.z - vhd, maxZ: biz.z + vhd, maxY: H, isBuilding: true, vehicleOnly: true });
   } else {
     // Exterior retail storefront with illuminated window facade
     const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
@@ -1556,6 +1615,27 @@ function populateDistrictBuildings(
     return (seed - 1) / 2147483646;
   };
 
+  // Shared lit-window facade texture (some windows warm-lit, Saudi towers)
+  const winCanvas = document.createElement('canvas');
+  winCanvas.width = 128; winCanvas.height = 256;
+  const wctx = winCanvas.getContext('2d')!;
+  wctx.fillStyle = '#101c2c'; wctx.fillRect(0, 0, 128, 256);
+  let wseed = 4242;
+  const wrand = () => { wseed = (wseed * 16807) % 2147483647; return (wseed - 1) / 2147483646; };
+  for (let fy = 0; fy < 16; fy++) {
+    for (let fx = 0; fx < 6; fx++) {
+      const lit = wrand() > 0.45;
+      wctx.fillStyle = lit ? (wrand() > 0.5 ? '#ffd98a' : '#bfe3ff') : '#1d2f47';
+      wctx.fillRect(8 + fx * 20, 8 + fy * 15, 13, 9);
+    }
+  }
+  const winTex = new THREE.CanvasTexture(winCanvas);
+  const winFacadeMat = new THREE.MeshStandardMaterial({
+    map: winTex, emissive: '#ffffff', emissiveMap: winTex, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.3,
+  });
+  const winPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  const acMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: 0.8 });
+
   for (const blk of blockCenters) {
     const count = 3;
     for (let i = 0; i < count; i++) {
@@ -1581,6 +1661,28 @@ function populateDistrictBuildings(
       );
       crown.position.set(px, h + 1.1, pz);
       scene.add(crown);
+
+      // Lit window facades on all four sides
+      const faces: Array<[number, number, number, number]> = [
+        [px, pz + d * 0.5 + 0.06, 0, w], [px, pz - d * 0.5 - 0.06, Math.PI, w],
+        [px + w * 0.5 + 0.06, pz, Math.PI / 2, d], [px - w * 0.5 - 0.06, pz, -Math.PI / 2, d],
+      ];
+      for (const [fx, fz, ry, fw] of faces) {
+        const fp = new THREE.Mesh(winPlaneGeo, winFacadeMat);
+        fp.position.set(fx, h * 0.52, fz);
+        fp.rotation.y = ry;
+        fp.scale.set(fw * 0.86, h * 0.88, 1);
+        scene.add(fp);
+      }
+      // Rooftop AC units + water tank (Saudi rooftops)
+      for (let a = 0; a < 2; a++) {
+        const ac = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 2.2), acMat);
+        ac.position.set(px + (rand() - 0.5) * w * 0.5, h + 0.7, pz + (rand() - 0.5) * d * 0.5);
+        scene.add(ac);
+      }
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.4, 10), acMat);
+      tank.position.set(px + (rand() - 0.5) * w * 0.4, h + 1.2, pz + (rand() - 0.5) * d * 0.4);
+      scene.add(tank);
 
       collidersBox.push({ minX: px - w * 0.5, maxX: px + w * 0.5, minZ: pz - d * 0.5, maxZ: pz + d * 0.5, maxY: h + 2, isBuilding: true });
     }
@@ -1613,6 +1715,10 @@ function populatePalms(
     palmSpots.push({ x: pk.x + pk.w * 0.3, z: pk.z + pk.d * 0.3, s: 0.95 });
   }
 
+  // AUDIT: no palm may sit in a road lane — drop any spot on asphalt.
+  for (let i = palmSpots.length - 1; i >= 0; i--) {
+    if (isOnRoadSurface(palmSpots[i].x, palmSpots[i].z, 1.4)) palmSpots.splice(i, 1);
+  }
   const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 7.2, 7);
   trunkGeo.translate(0, 3.6, 0);
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 0.92 });
@@ -1666,6 +1772,9 @@ function populateStreetlights(scene: THREE.Scene, bulbMat: THREE.MeshStandardMat
     lampPositions.push({ x, z: 16.2, rotY: Math.PI / 2 });
   }
 
+  for (let i = lampPositions.length - 1; i >= 0; i--) {
+    if (isOnRoadSurface(lampPositions[i].x, lampPositions[i].z, 0.9)) lampPositions.splice(i, 1);
+  }
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 8.2, 6);
   poleGeo.translate(0, 4.1, 0);
   const armGeo = new THREE.BoxGeometry(2.2, 0.12, 0.14);
@@ -2028,9 +2137,16 @@ function populateSaudiHeritage(
     scene.add(tris);
   }
 
+  for (let i = palmSpots.length - 1; i >= 0; i--) {
+    if (isOnRoadSurface(palmSpots[i].x, palmSpots[i].z, 1.4)) palmSpots.splice(i, 1);
+  }
   // ---- Instanced oasis palms ----
   if (palmSpots.length) {
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 7.2, 7);
+    // AUDIT: no palm may sit in a road lane — drop any spot on asphalt.
+  for (let i = palmSpots.length - 1; i >= 0; i--) {
+    if (isOnRoadSurface(palmSpots[i].x, palmSpots[i].z, 1.4)) palmSpots.splice(i, 1);
+  }
+  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 7.2, 7);
     trunkGeo.translate(0, 3.6, 0);
     const trunks = new THREE.InstancedMesh(
       trunkGeo,
