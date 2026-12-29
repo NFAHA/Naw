@@ -587,6 +587,46 @@ export default function App() {
             </span>
           </button>
 
+
+          {/* Party voice mic button (always visible under the online chip) */}
+          <button
+            onClick={() => {
+              if (snap.voice.status === 'on') engine?.toggleVoiceMute();
+              else if (snap.voice.status !== 'joining') engine?.toggleVoice();
+            }}
+            className={`flex items-center gap-2 rounded-full px-4 py-2 shadow-xl cursor-pointer active:scale-95 transition border font-display font-black text-sm ${
+              snap.voice.status === 'on'
+                ? snap.voice.muted
+                  ? 'bg-red-600/95 border-red-300/60 text-white'
+                  : 'bg-emerald-500/95 border-emerald-200/70 text-white'
+                : 'bg-[#0a101d]/90 border-[#facc15]/60 text-white'
+            }`}
+            aria-label="المايكروفون"
+          >
+            <span className="text-base leading-none">
+              {snap.voice.status === 'on' ? (snap.voice.muted ? '🔇' : '🎙️') : '🎤'}
+            </span>
+            <span>
+              {snap.voice.status === 'joining'
+                ? 'يشغّل المايك…'
+                : snap.voice.status === 'on'
+                ? snap.voice.muted
+                  ? 'المايك مكتوم — اضغط للكلام'
+                  : `الصوت شغال (${snap.voice.peerCount + 1}) — اضغط للكتم`
+                : 'ادخل الصوت 🎙️'}
+            </span>
+          </button>
+          {snap.voice.status === 'on' && snap.voice.talkingNames.length > 0 && (
+            <div className="bg-[#070f1e]/90 border border-emerald-400/50 rounded-full px-3 py-1 text-xs font-bold text-emerald-300 shadow-xl">
+              🔊 {snap.voice.talkingNames.join('، ')} يتكلم
+            </div>
+          )}
+          {snap.voice.status === 'error' && snap.voice.error && (
+            <div className="max-w-[300px] bg-red-950/95 border border-red-400/50 rounded-2xl px-3 py-2 text-xs font-bold text-red-200 text-center shadow-xl">
+              {snap.voice.error}
+            </div>
+          )}
+
           {showOnline && (
             <div className="w-[280px] bg-[#070f1e]/96 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl text-center">
               <div className="font-display font-bold text-white text-base mb-1">سيرفر الأخويا 🟢</div>
@@ -676,6 +716,36 @@ export default function App() {
                 </>
               )}
 
+
+              <div className="text-right text-xs font-bold text-[#facc15] mb-1">الصوت (بارتي) 🎙️</div>
+              {snap.voice.status === 'on' ? (
+                <div className="flex gap-2 mb-3">
+                  <button
+                    onClick={() => engine?.toggleVoiceMute()}
+                    className={`flex-1 py-3 rounded-xl font-display font-black text-sm cursor-pointer active:scale-95 ${
+                      snap.voice.muted ? 'bg-red-600 text-white' : 'bg-emerald-500 text-white'
+                    }`}
+                  >
+                    {snap.voice.muted ? '🔇 فك الكتم' : '🎙️ اكتم المايك'}
+                  </button>
+                  <button
+                    onClick={() => engine?.toggleVoice()}
+                    className="flex-1 py-3 rounded-xl bg-[#0e1b33] border border-white/20 text-white font-display font-black text-sm cursor-pointer active:scale-95"
+                  >
+                    خروج من الصوت
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => engine?.toggleVoice()}
+                  className="w-full py-3 rounded-xl bg-emerald-500 text-white font-display font-black text-base cursor-pointer active:scale-95 mb-3"
+                >
+                  {snap.voice.status === 'joining' ? 'يشغّل المايك…' : '🎙️ ادخل الصوت مع أخوياك'}
+                </button>
+              )}
+              <div className="text-[11px] text-slate-400 mb-3">
+                الصوت بين اللي بنفس الغرفة بس. المتصفح بيطلب إذن المايك أول مرة.
+              </div>
               <div className="text-right text-xs font-bold text-[#facc15] mb-1">اسمك باللعبة</div>
               <div className="flex gap-2 mb-3">
                 <input

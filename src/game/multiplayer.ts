@@ -44,6 +44,8 @@ interface Callbacks {
   onPeerState: (state: PlayerStateMsg) => void;
   onPeerLeave: (id: string) => void;
   onHit: (hit: HitMsg) => void;
+  /** WebRTC voice signaling from a peer in the same room. */
+  onSignal: (fromId: string, fromName: string, data: unknown) => void;
 }
 
 const BROKERS = [
@@ -194,6 +196,7 @@ export class MultiplayerClient {
   private reconnectDelay = 2000;
   private disposed = false;
   private lastAcceptedAt = new Map<string, number>();
+  private signalTimes = new Map<string, number[]>();
   private knownPeers = new Set<string>();
   private intentionalClose = false;
 
@@ -295,6 +298,11 @@ export class MultiplayerClient {
 
   public publishState(state: Omit<PlayerStateMsg, 'id' | 'name'>): void {
     this.send(JSON.stringify({ k: 's', id: this.id, name: this.name, ...state }));
+  }
+
+  /** Voice signaling: to='*' broadcasts to the room, else one peer. */
+  public publishSignal(to: string, data: unknown): void {
+    this.send(JSON.stringify({ k: 'sig', from: this.id, name: this.name, to, d: data }));
   }
 
   public publishHit(targetId: string, weapon: WeaponId): void {
@@ -423,7 +431,7 @@ export class MultiplayerClient {
     const topic = new TextDecoder().decode(body.slice(2, 2 + topicLen));
     if (topic !== topicForRoom(this.roomCode)) return; // other room: ignore
     const payload = new TextDecoder().decode(body.slice(2 + topicLen));
-    if (payload.length > 2048) return;
+    if (payload.length > 24576) return;
     let msg: Record<string, unknown>;
     try {
       msg = JSON.parse(payload) as Record<string, unknown>;
@@ -438,6 +446,18 @@ export class MultiplayerClient {
     const last = this.lastAcceptedAt.get(id) ?? 0;
     if (now - last < minGapMs) return false;
     this.lastAcceptedAt.set(id, now);
+    return true;
+  }
+
+  private signalRateOk(id: string): boolean {
+    const now = Date.now();
+    const times = (this.signalTimes.get(id) ?? []).filter((t) => now - t < 10000);
+    if (times.length >= 90) {
+      this.signalTimes.set(id, times);
+      return false;
+    }
+    times.push(now);
+    this.signalTimes.set(id, times);
     return true;
   }
 
@@ -468,6 +488,20 @@ export class MultiplayerClient {
           targetId,
           weapon,
         });
+      }
+      return;
+    }
+
+    if (kind === 'sig') {
+      const from = msg.from;
+      if (
+        typeof from === 'string' &&
+        from !== this.id &&
+        /^p-[a-z0-9]{6,20}$/.test(from) &&
+        (msg.to === '*' || msg.to === this.id) &&
+        this.signalRateOk(from)
+      ) {
+        this.cb.onSignal(from, sanitizeName(msg.name), msg.d);
       }
       return;
     }

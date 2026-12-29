@@ -31,6 +31,7 @@ import {
   WeaponId,
 } from './types';
 import { buildVehicleModel, VehicleVisual } from './vehicles';
+import { VoiceChat } from './voice';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
 import { getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
 
@@ -117,6 +118,7 @@ export class GameEngine {
 
   // Online multiplayer (free public broker, see multiplayer.ts)
   private mp: MultiplayerClient | null = null;
+  private voice: VoiceChat | null = null;
   private onlineStatus: OnlineStatus = 'offline';
   private autosaveTimer: number | null = null;
   private handleSaveOnHideBound: (() => void) | null = null;
@@ -408,11 +410,20 @@ export class GameEngine {
     this.mp = new MultiplayerClient({
       onStatus: (status) => {
         this.onlineStatus = status;
-        if (status === 'online') this.publishOnlineState();
+        if (status === 'online') {
+          this.publishOnlineState();
+          this.voice?.announce();
+        }
         this.pushSnapshot();
       },
       onPeerState: (state) => this.upsertRemotePlayer(state),
-      onPeerLeave: (id) => this.removeRemotePlayer(id),
+      onPeerLeave: (id) => {
+        this.voice?.peerLeft(id);
+        this.removeRemotePlayer(id);
+      },
+      onSignal: (fromId, fromName, data) => {
+        void this.voice?.handleSignal(fromId, fromName, data);
+      },
       onHit: (hit) => {
         this.showToast(
           hit.weapon === 'cane' ? 'انضربت بالخيزرانة! 🎋' : 'انضربت بالشبشب! 🩴',
@@ -422,12 +433,41 @@ export class GameEngine {
         this.pushSnapshot();
       },
     });
+    this.voice = new VoiceChat(
+      this.mp.id,
+      (to, data) => this.mp?.publishSignal(to, data),
+      () => this.pushSnapshot()
+    );
     this.mp.connect();
+  }
+
+  /** Party voice: join (asks mic permission) or leave if already in. */
+  public toggleVoice(): void {
+    if (!this.voice) return;
+    if (this.voice.status === 'on' || this.voice.status === 'joining') {
+      this.voice.leave();
+      this.showToast('طلعت من الصوت 🔇', 'المايك طفى', 'info');
+    } else {
+      void this.voice.join().then(() => {
+        if (this.voice?.status === 'on') {
+          this.showToast('دخلت الصوت 🎙️', 'أخوياك بالغرفة يسمعونك وتسمعهم', 'success');
+        }
+        this.pushSnapshot();
+      });
+    }
+    this.pushSnapshot();
+  }
+
+  public toggleVoiceMute(): void {
+    this.voice?.resumeAudio();
+    this.voice?.toggleMute();
+    this.pushSnapshot();
   }
 
   /** Create a private room and return its 6-character code to share. */
   public createRoom(): string {
     const code = generateRoomCode();
+    this.voice?.roomChanged();
     this.mp?.setRoom(code);
     this.showToast('سويت غرفة خاصة 🏠', `الكود: ${code} — ارسله لأخوياك`, 'info');
     this.pushSnapshot();
@@ -438,6 +478,7 @@ export class GameEngine {
   public joinRoom(rawCode: string): boolean {
     const code = normalizeRoomCode(rawCode);
     if (!code) return false;
+    this.voice?.roomChanged();
     this.mp?.setRoom(code);
     this.showToast('دخلت الغرفة 🏠', `كود الغرفة: ${code}`, 'info');
     this.pushSnapshot();
@@ -446,6 +487,7 @@ export class GameEngine {
 
   /** Leave the private room and go back to the public quick-join room. */
   public leaveRoom(): void {
+    this.voice?.roomChanged();
     this.mp?.setRoom(null);
     this.showToast('رجعت للعب العام 🌍', 'كل اللي بدون كود يلعبون هنا', 'info');
     this.pushSnapshot();
@@ -1809,6 +1851,9 @@ export class GameEngine {
       onlineNames: [...this.remotePlayers.values()].map((rp) => rp.state.name),
       playerName: this.mp ? this.mp.name : '',
       roomCode: this.mp ? this.mp.roomCode : null,
+      voice: this.voice
+        ? this.voice.snapshot(this.mp ? this.mp.name : '')
+        : { status: 'off', muted: false, talkingNames: [], peerCount: 0, error: '' },
     });
   }
 
@@ -1824,6 +1869,7 @@ export class GameEngine {
       document.removeEventListener('visibilitychange', this.handleSaveOnHideBound);
       window.removeEventListener('pagehide', this.handleSaveOnHideBound);
     }
+    this.voice?.dispose();
     this.mp?.dispose();
     for (const id of [...this.remotePlayers.keys()]) this.removeRemotePlayer(id);
     cancelAnimationFrame(this.frameId);

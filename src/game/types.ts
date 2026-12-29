@@ -282,6 +282,13 @@ export interface HudSnapshot {
   onlineNames: string[];
   playerName: string;
   roomCode: string | null;
+  voice: {
+    status: 'off' | 'joining' | 'on' | 'error';
+    muted: boolean;
+    talkingNames: string[];
+    peerCount: number;
+    error: string;
+  };
 }
 
 export interface TouchInputState {
