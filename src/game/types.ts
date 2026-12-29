@@ -221,6 +221,7 @@ export interface GameSettings {
   steeringStyle: SteeringStyle;
   showTouchControls: boolean;
   invertStickY: boolean; // عكس عصا يد التحكم (قدام/ورا)
+  padSensitivity: number; // حساسية يد سوني 0.5..1.5
   audio: AudioSettings;
 }
 

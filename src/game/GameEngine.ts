@@ -1259,7 +1259,6 @@ export class GameEngine {
       this.showToast('اتصلت يد التحكم 🎮', 'R2 بنزين · L2 فرامل · ✕ تفاعل · □ اضرب', 'success');
       this.pushSnapshot();
     }
-    const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
     // Standard mapping: stick up = axes Y -1, so forward = -ly.
     // BUT Safari on iPhone/iPad/Mac reports PlayStation (DualSense/DualShock)
     // stick Y inverted (up = +1), which made pushing forward walk backward.
@@ -1271,26 +1270,46 @@ export class GameEngine {
       /iPhone|iPad|Macintosh/.test(ua) && /Safari/.test(ua) && !/CriOS|Chrome|Edg|FxiOS/.test(ua);
     let ySign = isSonyPad && (appleSafari || pad.mapping !== 'standard') ? -1 : 1;
     if (this.save.settings.invertStickY) ySign = -ySign;
-    const lx = dz(pad.axes[0] ?? 0);
-    const ly = dz(pad.axes[1] ?? 0) * ySign;
-    const rx = dz(pad.axes[2] ?? 0);
-    const ry = dz(pad.axes[3] ?? 0) * ySign;
-    this.padSteer = lx;
-    this.padMoveX = lx;
-    this.padMoveY = -ly; // stick up (ly -1) = walk/drive forward, down = back
+    // Smooth stick feel («اللف صعب وقوي» fix): radial deadzone that RESCALES
+    // from 0 (old per-axis cutoff jumped 0 -> 0.14 instantly = twitchy),
+    // plus an expo curve so a small push turns gently and only a full push
+    // gives full turn. Direction is preserved, left/right untouched.
+    const shapeStick = (x: number, y: number, expo: number): [number, number] => {
+      const mag = Math.hypot(x, y);
+      const DEAD = 0.12;
+      if (mag < DEAD) return [0, 0];
+      const t = Math.min(1, (mag - DEAD) / (1 - DEAD));
+      const shaped = Math.pow(t, expo);
+      return [(x / mag) * shaped, (y / mag) * shaped];
+    };
+    const [lx, lyRaw] = shapeStick(pad.axes[0] ?? 0, pad.axes[1] ?? 0, 1.6);
+    const ly = lyRaw * ySign;
+    const [rx, ryRaw] = shapeStick(pad.axes[2] ?? 0, pad.axes[3] ?? 0, 1.8);
+    const ry = ryRaw * ySign;
+    const sens = THREE.MathUtils.clamp(this.save.settings.padSensitivity ?? 1, 0.5, 1.5);
+    // Ease the values toward the stick so turning starts/stops smoothly and
+    // the wheel returns to center gently instead of snapping.
+    const ease = 1 - Math.exp(-dt * 13);
+    const steerTarget = THREE.MathUtils.clamp(lx * sens, -1, 1);
+    this.padSteer += (steerTarget - this.padSteer) * ease;
+    if (Math.abs(this.padSteer) < 0.004) this.padSteer = 0;
+    this.padMoveX += (lx - this.padMoveX) * ease;
+    this.padMoveY += (-ly - this.padMoveY) * ease; // stick up = forward, down = back
+    if (Math.hypot(this.padMoveX, this.padMoveY) < 0.004) { this.padMoveX = 0; this.padMoveY = 0; }
     this.padThrottle = pad.buttons[7]?.value ?? 0; // R2
     this.padBrake = pad.buttons[6]?.value ?? 0; // L2
     this.padSprint = !!pad.buttons[10]?.pressed; // L3
     if (rx !== 0) {
-      // Push right stick right = camera turns right, same on foot and driving
-      // (driving used += before, which turned the camera the opposite way).
-      if (this.activeVehicle) this.camYawOffset -= rx * dt * 2.2;
-      else this.walkCamYaw -= rx * dt * 2.2;
+      // Push right stick right = camera turns right, same on foot and driving.
+      const camRate = 2.0 * sens;
+      if (this.activeVehicle) this.camYawOffset -= rx * dt * camRate;
+      else this.walkCamYaw -= rx * dt * camRate;
+      this.timeSinceDrag = 0;
     }
     if (ry !== 0) {
       // Push right stick up = look up (camera lowers), down = look down.
       this.camPitch = THREE.MathUtils.clamp(
-        this.camPitch + ry * dt * 1.6,
+        this.camPitch + ry * dt * 1.35 * sens,
         0.08,
         this.activeVehicle ? 1.05 : 0.95
       );
@@ -1871,12 +1890,16 @@ export class GameEngine {
 
       v.speed = THREE.MathUtils.clamp(v.speed, -14, maxSpeedMs);
 
-      // Steering visual & yaw rate scaled smoothly by velocity
+      // Steering visual & yaw rate scaled smoothly by velocity.
+      // Wheel eases back to center gently; turning calms down at high
+      // speed so the stick never feels twitchy/overstrong («اللف قوي»).
       const targetSteer = -steerInput * 0.48;
-      v.steerAngle = THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * 9));
+      const steerEase = steerInput === 0 ? 6 : 9;
+      v.steerAngle = THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * steerEase));
       const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 8, throttle || brakeOrRev ? 0.32 : 0, 1);
+      const highSpeedCalm = 1 / (1 + Math.abs(v.speed) / 30); // ~1 slow, ~0.5 at 108 km/h
       const turnDir = v.speed >= -0.1 ? 1 : -1;
-      const yawRate = -steerInput * spec.physicsTurn * (1 - damage01 * 0.3) * speedFactor * turnDir * (handbrake ? 1.38 : 1);
+      const yawRate = -steerInput * spec.physicsTurn * (1 - damage01 * 0.3) * speedFactor * highSpeedCalm * turnDir * (handbrake ? 1.38 : 1);
       v.yaw += yawRate * dt;
 
       // Subtle lateral drift grip physics
@@ -2004,7 +2027,11 @@ export class GameEngine {
 
       const mag = Math.hypot(ix, iy);
       isSprinting = this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchInput.sprint || this.padSprint;
-      const moveSpeed = isSprinting ? 11.2 : 6.0;
+      // Analog speed: a small stick push walks slowly, full push = full
+      // speed (before, ANY push past the deadzone ran at full speed, which
+      // felt too strong with the PlayStation stick). Keyboard = mag 1.
+      const analog = Math.min(1, mag);
+      const moveSpeed = (isSprinting ? 11.2 : 6.0) * (0.3 + 0.7 * analog);
 
       if (mag > 0.08) {
         isMovingOnFoot = true;
@@ -2026,11 +2053,16 @@ export class GameEngine {
         this.playerX = res.x;
         this.playerZ = res.z;
 
+        // Free turning: character smoothly faces the stick direction
+        // (camera-relative), with a comfortable max turn rate instead of
+        // the old near-instant snap that felt hard and too strong.
         const targetYaw = Math.atan2(dirX, dirZ);
         let diff = targetYaw - this.playerYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.playerYaw += diff * Math.min(1, dt * 11);
+        const maxTurn = (isSprinting ? 8.5 : 7.0) * dt;
+        const step = diff * Math.min(1, dt * 8);
+        this.playerYaw += THREE.MathUtils.clamp(step, -maxTurn, maxTurn);
       }
 
       // Knockback when a bot lands a hit

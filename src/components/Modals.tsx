@@ -870,6 +870,25 @@ export function SettingsModal({
                 {settings.invertStickY ? 'مشغّل' : 'مطفأ'}
               </button>
             </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-300">حساسية يد سوني 🎮</span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-400">هادية</span>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1.5}
+                  step={0.05}
+                  value={settings.padSensitivity ?? 1}
+                  onChange={(e) => onUpdate({ padSensitivity: Number(e.target.value) })}
+                  className="w-28 accent-[#d4a64a]"
+                />
+                <span className="text-[11px] text-slate-400">سريعة</span>
+                <span className="font-mono-tech text-xs text-slate-400 w-9 text-right">
+                  {Math.round((settings.padSensitivity ?? 1) * 100)}%
+                </span>
+              </div>
+            </div>
             <div className="flex items-center justify-between">
               <span className="text-xs text-slate-300">جودة الرسوم</span>
               <div className="flex gap-1.5">

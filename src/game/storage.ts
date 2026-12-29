@@ -32,6 +32,7 @@ export function getDefaultSave(): SaveData {
       steeringStyle: 'buttons',
       showTouchControls: true,
       invertStickY: false,
+      padSensitivity: 1,
       audio: {
         masterVolume: 0.78,
         sfxVolume: 0.7,
