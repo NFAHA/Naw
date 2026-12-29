@@ -259,7 +259,7 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 0.9;
     this.applyQualityPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -325,7 +325,7 @@ export class GameEngine {
       new THREE.MeshBasicMaterial({
         color: '#f5b041',
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.08,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -1583,16 +1583,6 @@ export class GameEngine {
 
   private exitVehicle(): void {
     if (!this.activeVehicle) return;
-    // One warm interior light that follows the player inside shops/house,
-    // so sofas and furniture read clearly without many costly lights.
-    if (!this.interiorLight) {
-      this.interiorLight = new THREE.PointLight('#ffd9a0', 0, 26, 1.5);
-      this.scene.add(this.interiorLight);
-    }
-    const inHouse = Math.abs(this.playerX - HOME.x) < 14 && Math.abs(this.playerZ - HOME.z) < 10;
-    const indoors = (!!this.insideBusinessName || inHouse) && !this.activeVehicle;
-    this.interiorLight.intensity = indoors ? THREE.MathUtils.lerp(26, 40, this.nightFactor) : 0;
-    if (indoors) this.interiorLight.position.set(this.playerX, 4.2, this.playerZ);
     const v = this.activeVehicle;
     const sideOffset = v.spec.width * 0.5 + 1.45;
     const ex = v.x - Math.cos(v.yaw) * sideOffset;
@@ -1746,13 +1736,26 @@ export class GameEngine {
     const v = this.activeVehicle;
     const on = !!v && (this.headlightsManual || this.nightFactor > 0.3);
     const spot = this.headlightSpot;
-    spot.intensity = on ? THREE.MathUtils.lerp(14, 42, this.nightFactor) : 0;
+    spot.intensity = on ? THREE.MathUtils.lerp(8, 26, this.nightFactor) : 0;
     if (v && on) {
       const fx = Math.sin(v.yaw);
       const fz = Math.cos(v.yaw);
       spot.position.set(v.x + fx * 2.2, 1.1, v.z + fz * 2.2);
       spot.target.position.set(v.x + fx * 26, 0, v.z + fz * 26);
     }
+  }
+
+  // One warm interior light following the player inside shops/house so
+  // sofas/furniture read clearly; gentle intensity, never a white blob.
+  private updateInteriorLight(): void {
+    if (!this.interiorLight) {
+      this.interiorLight = new THREE.PointLight('#ffd9a0', 0, 22, 1.6);
+      this.scene.add(this.interiorLight);
+    }
+    const inHouse = Math.abs(this.playerX - HOME.x) < 14 && Math.abs(this.playerZ - HOME.z) < 10;
+    const indoors = (!!this.insideBusinessName || inHouse) && !this.activeVehicle;
+    this.interiorLight.intensity = indoors ? THREE.MathUtils.lerp(10, 18, this.nightFactor) : 0;
+    if (indoors) this.interiorLight.position.set(this.playerX, 4.2, this.playerZ);
   }
 
   private updateWanted(dt: number): void {
@@ -2216,8 +2219,9 @@ export class GameEngine {
       this.nightFactor = this.sky.update(this.hourOfDay, focusX, focusZ);
       // RoomEnvironment IBL is constant-bright: fade it at night or the
       // ground blows out to white. Day keeps rich car/glass reflections.
-      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.55, 0.1, this.nightFactor);
+      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.38, 0.06, this.nightFactor);
       this.updateHeadlightSpot();
+      this.updateInteriorLight();
       this.city.setNightFactor(this.nightFactor, this.elapsed);
       const w = this.weather.update(dt, focusX, focusZ, this.scene, this.sky.sunLight, this.sky.hemiLight);
       if (w.changed && this.screen === 'playing') {

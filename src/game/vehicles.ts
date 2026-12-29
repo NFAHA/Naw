@@ -616,7 +616,7 @@ export function buildVehicleModel(
       const hlOn = headlightsOn || nightFactor > 0.35;
       headlightMat.emissiveIntensity = hlOn ? 1.7 : 0.15;
       brakeLightMat.emissiveIntensity = braking ? 3.2 : hlOn ? 1.1 : 0.2;
-      const coneOpacity = hlOn ? Math.max(0.02, nightFactor * 0.075) : 0;
+      const coneOpacity = hlOn ? Math.max(0.012, nightFactor * 0.045) : 0;
       for (const c of headlightCones) {
         ((c.material as THREE.ShaderMaterial).uniforms.uOpacity as { value: number }).value = coneOpacity;
         c.visible = coneOpacity > 0.01;

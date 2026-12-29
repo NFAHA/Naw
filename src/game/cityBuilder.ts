@@ -1194,7 +1194,7 @@ function buildLandmark(
     collidersBox.push({ minX: lm.x - 23, maxX: lm.x + 23, minZ: lm.z - 23, maxZ: lm.z + 23, maxY: 175, isBuilding: true });
   } else if (lm.type === 'kafd') {
     // Cluster of 5 dramatic crystalline faceted skyscrapers inspired by desert roses
-    const plaza = new THREE.Mesh(new THREE.BoxGeometry(108, 0.8, 108), new THREE.MeshStandardMaterial({ color: '#cfd6de', roughness: 0.65 }));
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(108, 0.8, 108), new THREE.MeshStandardMaterial({ color: '#8d97a3', roughness: 0.75 }));
     plaza.position.y = 0.4;
     g.add(plaza);
 
@@ -1454,7 +1454,7 @@ function buildLandmark(
     collidersBox.push({ minX: lm.x - 27, maxX: lm.x + 27, minZ: lm.z - 24, maxZ: lm.z + 24, maxY: 22, isBuilding: true });
   } else if (lm.type === 'national_museum') {
     // Sweeping curved sandstone crescent museum
-    const plaza = new THREE.Mesh(new THREE.BoxGeometry(92, 0.5, 62), new THREE.MeshStandardMaterial({ color: '#dfd2be', roughness: 0.72 }));
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(92, 0.5, 62), new THREE.MeshStandardMaterial({ color: '#b3a184', roughness: 0.8 }));
     plaza.position.y = 0.25;
     g.add(plaza);
 

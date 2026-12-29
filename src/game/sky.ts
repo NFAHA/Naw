@@ -10,7 +10,7 @@ export interface SkySystem {
 }
 
 const _cTopDay = new THREE.Color('#1c6cb8');
-const _cHorDay = new THREE.Color('#d8e6f2');
+const _cHorDay = new THREE.Color('#9fc3e4');
 const _cTopSet = new THREE.Color('#1b2e73');
 const _cHorSet = new THREE.Color('#d97aa0');
 const _cTopNight = new THREE.Color('#0b1e63');
@@ -59,7 +59,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
         float h = pow(max(dir.y, 0.0), 0.55);
         vec3 col = mix(horizonColor, topColor, h);
         float sunAmt = max(dot(dir, normalize(sunDir)), 0.0);
-        col += sunColor * pow(sunAmt, 36.0) * 0.45 * sunGlow;
+        col += sunColor * pow(sunAmt, 36.0) * 0.28 * sunGlow;
         col += sunColor * smoothstep(0.996, 0.999, sunAmt) * 1.1 * sunGlow;
         gl_FragColor = vec4(col, 1.0);
       }
@@ -120,7 +120,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   rimLight.position.set(-80, 70, -110);
   scene.add(rimLight);
 
-  scene.fog = new THREE.FogExp2('#d8e6f2', 0.00145);
+  scene.fog = new THREE.FogExp2('#9fc3e4', 0.00085);
 
   const update = (hour: number, targetX: number, targetZ: number): number => {
     const h = ((hour % 24) + 24) % 24;
@@ -167,7 +167,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
 
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(_fogCur);
-      scene.fog.density = 0.0011 + nightFactor * 0.00035;
+      scene.fog.density = 0.0008 + nightFactor * 0.0003;
     }
     scene.background = _fogCur;
 
@@ -175,20 +175,20 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
     if (sy > 4) {
       sunLight.position.set(targetX + sx, sy + 20, targetZ + sz);
       sunLight.color.copy(_sunColorDay).lerp(_sunColorSet, sunsetFactor);
-      sunLight.intensity = THREE.MathUtils.lerp(1.95, 0.45, nightFactor) + sunsetFactor * 0.2;
+      sunLight.intensity = THREE.MathUtils.lerp(1.55, 0.38, nightFactor) + sunsetFactor * 0.15;
     } else {
       sunLight.position.set(targetX - 75, 115, targetZ + 65);
       sunLight.color.copy(_sunColorNight);
-      sunLight.intensity = 0.5; // moonlight, not daylight
+      sunLight.intensity = 0.42; // moonlight, not daylight
     }
     sunLight.target.position.set(targetX, 0, targetZ);
 
     // Hemisphere ambient fill
-    hemiLight.intensity = THREE.MathUtils.lerp(0.72, 0.34, nightFactor);
+    hemiLight.intensity = THREE.MathUtils.lerp(0.5, 0.26, nightFactor);
     hemiLight.color.set(nightFactor > 0.5 ? '#5582e8' : sunsetFactor > 0.4 ? '#ffbe9a' : '#a8d0f5');
     hemiLight.groundColor.set(nightFactor > 0.5 ? '#3b2c40' : '#a07e52');
 
-    rimLight.intensity = THREE.MathUtils.lerp(0.3, 0.32, nightFactor);
+    rimLight.intensity = THREE.MathUtils.lerp(0.18, 0.2, nightFactor);
 
     return nightFactor;
   };

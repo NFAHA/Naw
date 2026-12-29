@@ -35,6 +35,10 @@ import {
   X,
 } from 'lucide-react';
 import { MiniMap } from './components/MiniMap';
+
+// Version stamp shown in the menu footer so Le can confirm he is on the
+// latest build (Safari sometimes serves a cached older copy).
+export const GAME_VERSION = 'الإصدار ٢٩٫١٢ — نور حقيقي';
 import {
   CityMapModal,
   GarageModal,
@@ -208,6 +212,9 @@ export default function App() {
                   {item.label}
                 </button>
               ))}
+            </div>
+            <div className="text-[11px] font-display font-semibold text-white/70 bg-[#091224]/70 border border-white/15 rounded-full px-3 py-1">
+              {GAME_VERSION}
             </div>
           </div>
         </div>

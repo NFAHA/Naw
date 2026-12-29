@@ -203,16 +203,16 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 3. Limestone Riyadh Sidewalk pavers
   const [sc, sctx] = makeCanvas(256, 256);
-  sctx.fillStyle = '#a89a82';
+  sctx.fillStyle = '#7d6f57';
   sctx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 32) {
     for (let x = 0; x < 256; x += 32) {
       const shade = Math.floor(Math.random() * 14) - 7;
-      sctx.fillStyle = `rgb(${176 + shade},${163 + shade},${141 + shade})`;
+      sctx.fillStyle = `rgb(${148 + shade},${134 + shade},${110 + shade})`;
       sctx.fillRect(x + 1, y + 1, 30, 30);
     }
   }
-  sctx.strokeStyle = 'rgba(84,72,56,0.5)';
+  sctx.strokeStyle = 'rgba(52,44,32,0.75)';
   sctx.lineWidth = 2;
   for (let i = 0; i <= 256; i += 32) {
     sctx.beginPath();
@@ -228,7 +228,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 4. Desert Sand Ground
   const [dc, dctx] = makeCanvas(512, 512);
-  dctx.fillStyle = '#cfa97a';
+  dctx.fillStyle = '#b98f5c';
   dctx.fillRect(0, 0, 512, 512);
   // Subtle wind ripples
   for (let y = 0; y < 512; y += 8) {
@@ -353,11 +353,11 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 9. Interior floor tile
   const [tc, tctx] = makeCanvas(256, 256);
-  tctx.fillStyle = '#e7dfd2';
+  tctx.fillStyle = '#b8a88e';
   tctx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 64) {
     for (let x = 0; x < 256; x += 64) {
-      tctx.fillStyle = ((x + y) / 64) % 2 === 0 ? '#eee6da' : '#cfc2ae';
+      tctx.fillStyle = ((x + y) / 64) % 2 === 0 ? '#c9b99c' : '#a08a6c';
       tctx.fillRect(x + 1, y + 1, 62, 62);
     }
   }
