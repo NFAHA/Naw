@@ -118,6 +118,8 @@ export class GameEngine {
   // Online multiplayer (free public broker, see multiplayer.ts)
   private mp: MultiplayerClient | null = null;
   private onlineStatus: OnlineStatus = 'offline';
+  private autosaveTimer: number | null = null;
+  private handleSaveOnHideBound: (() => void) | null = null;
   private remotePlayers = new Map<string, {
     char: PlayerCharacter;
     nameSprite: THREE.Sprite;
@@ -194,6 +196,14 @@ export class GameEngine {
 
     this.initScene();
     this.initMultiplayer();
+    // Per-player progress (coins, cars, missions, style) lives only in this
+    // device's localStorage; multiplayer never writes another player's save.
+    // Autosave regularly and whenever the tab is hidden/closed so progress
+    // survives leaving mid-session.
+    this.autosaveTimer = window.setInterval(() => persistSave(this.save), 5000);
+    this.handleSaveOnHideBound = () => persistSave(this.save);
+    document.addEventListener('visibilitychange', this.handleSaveOnHideBound);
+    window.addEventListener('pagehide', this.handleSaveOnHideBound);
     this.bindEvents();
     this.lastTime = performance.now();
     this.pushSnapshot();
@@ -1808,6 +1818,12 @@ export class GameEngine {
 
   public dispose(): void {
     this.disposed = true;
+    persistSave(this.save);
+    if (this.autosaveTimer !== null) window.clearInterval(this.autosaveTimer);
+    if (this.handleSaveOnHideBound) {
+      document.removeEventListener('visibilitychange', this.handleSaveOnHideBound);
+      window.removeEventListener('pagehide', this.handleSaveOnHideBound);
+    }
     this.mp?.dispose();
     for (const id of [...this.remotePlayers.keys()]) this.removeRemotePlayer(id);
     cancelAnimationFrame(this.frameId);
