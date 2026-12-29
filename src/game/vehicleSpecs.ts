@@ -1,23 +1,23 @@
 import { PaintSwatch, VehicleSpec } from './types';
 
 export const PAINT_SWATCHES: PaintSwatch[] = [
-  { id: 'obsidian', name: 'Midnight Obsidian', hex: '#141923', metalness: 0.85, roughness: 0.22 },
-  { id: 'pearl', name: 'Pearl Mirage', hex: '#f1efe8', metalness: 0.45, roughness: 0.22 },
-  { id: 'gold', name: 'Desert Gold', hex: '#c89b3c', metalness: 0.88, roughness: 0.2 },
-  { id: 'emerald', name: 'Najd Emerald', hex: '#0d4f3c', metalness: 0.78, roughness: 0.24 },
-  { id: 'rosso', name: 'Crimson Rosso', hex: '#b31d25', metalness: 0.75, roughness: 0.2 },
-  { id: 'sapphire', name: 'Royal Sapphire', hex: '#17386d', metalness: 0.82, roughness: 0.22 },
-  { id: 'titanium', name: 'Satin Titanium', hex: '#6c737f', metalness: 0.82, roughness: 0.34 },
-  { id: 'copper', name: 'Sunset Copper', hex: '#9e4c2a', metalness: 0.82, roughness: 0.24 },
-  { id: 'burgundy', name: 'Amethyst Plum', hex: '#4a1c30', metalness: 0.8, roughness: 0.22 },
-  { id: 'sand', name: 'Al-Ula Sand', hex: '#cbb697', metalness: 0.38, roughness: 0.34 },
+  { id: 'obsidian', name: 'أسود ليلي', hex: '#141923', metalness: 0.85, roughness: 0.22 },
+  { id: 'pearl', name: 'أبيض لؤلؤي', hex: '#f1efe8', metalness: 0.45, roughness: 0.22 },
+  { id: 'gold', name: 'ذهبي صحراوي', hex: '#c89b3c', metalness: 0.88, roughness: 0.2 },
+  { id: 'emerald', name: 'زمردي نجدي', hex: '#0d4f3c', metalness: 0.78, roughness: 0.24 },
+  { id: 'rosso', name: 'أحمر قرمزي', hex: '#b31d25', metalness: 0.75, roughness: 0.2 },
+  { id: 'sapphire', name: 'أزرق ملكي', hex: '#17386d', metalness: 0.82, roughness: 0.22 },
+  { id: 'titanium', name: 'رمادي تيتانيوم', hex: '#6c737f', metalness: 0.82, roughness: 0.34 },
+  { id: 'copper', name: 'نحاسي غروب', hex: '#9e4c2a', metalness: 0.82, roughness: 0.24 },
+  { id: 'burgundy', name: 'بنفسجي', hex: '#4a1c30', metalness: 0.8, roughness: 0.22 },
+  { id: 'sand', name: 'رمل العلا', hex: '#cbb697', metalness: 0.38, roughness: 0.34 },
 ];
 
 export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'sovereign',
     name: 'Al-Malik Sovereign',
-    subtitle: 'Bespoke Luxury Saloon',
+    subtitle: 'سيدان فخمة',
     category: 'luxury_sedan',
     price: 0,
     defaultColor: '#f4f4f2',
@@ -39,7 +39,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'dune_cruiser',
     name: 'Dune Cruiser V8',
-    subtitle: 'Flagship Expedition SUV',
+    subtitle: 'جيب رحلات فخم',
     category: 'expedition_suv',
     price: 0,
     defaultColor: '#f1efe8',
@@ -60,7 +60,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'veloce_r88',
     name: 'Veloce R88',
-    subtitle: 'Mid-Engine V12 Wedge Supercar',
+    subtitle: 'سوبركار V12',
     category: 'supercar',
     price: 6500,
     defaultColor: '#c89b3c',
@@ -80,7 +80,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'rosso_strada',
     name: 'Rosso Strada GT',
-    subtitle: 'Grand Touring Sports Exotic',
+    subtitle: 'رياضية فخمة',
     category: 'sports_car',
     price: 5500,
     defaultColor: '#b31d25',
@@ -100,7 +100,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'goliath_g',
     name: 'Goliath AMG-X',
-    subtitle: 'Executive Armored Luxury SUV',
+    subtitle: 'جيب مصفح فخم',
     category: 'luxury_suv_box',
     price: 4200,
     defaultColor: '#1b2029',
@@ -120,7 +120,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'regent_rover',
     name: 'Regent Autobiography',
-    subtitle: 'Ultra-Refined Luxury SUV',
+    subtitle: 'جيب فخم مريح',
     category: 'luxury_suv_sleek',
     price: 3800,
     defaultColor: '#0d4f3c',
@@ -141,7 +141,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'patrol_titan',
     name: 'Desert Patrol Titan',
-    subtitle: 'High-Torque Desert SUV',
+    subtitle: 'جيب صحراء قوي',
     category: 'patrol_suv',
     price: 2500,
     defaultColor: '#6c737f',
@@ -161,7 +161,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'korsair_gt',
     name: 'Korsair GT Coupe',
-    subtitle: 'Track-Tuned Sports Coupe',
+    subtitle: 'كوبيه رياضية',
     category: 'sports_coupe',
     price: 2800,
     defaultColor: '#17386d',
@@ -181,7 +181,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'riyadh_hauler',
     name: 'Riyadh Hauler 4x4',
-    subtitle: 'Heavy-Duty Crew Pickup',
+    subtitle: 'بيك أب قوي',
     category: 'pickup',
     price: 1800,
     defaultColor: '#9e4c2a',
@@ -201,7 +201,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'city_taxi',
     name: 'Riyadh Metro Taxi',
-    subtitle: 'Official City Cab',
+    subtitle: 'تاكسي المدينة',
     category: 'taxi',
     price: 1000,
     defaultColor: '#0e7450',
@@ -222,7 +222,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'interceptor',
     name: 'Riyadh Interceptor',
-    subtitle: 'Highway Patrol Cruiser',
+    subtitle: 'دورية الطرق',
     category: 'police',
     price: 4500,
     defaultColor: '#f2f4f7',
@@ -243,7 +243,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'falcon_gt',
     name: 'Falcon GT Coupe',
-    subtitle: 'Silver Rear-Engine Coupe',
+    subtitle: 'كوبيه فضية',
     category: 'coupe_911',
     price: 7000,
     defaultColor: '#9aa1a9',
@@ -263,7 +263,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'saqr_verde',
     name: 'Saqr Verde V10',
-    subtitle: 'Green Wedge Supercar',
+    subtitle: 'سوبركار خضراء',
     category: 'wedge_verde',
     price: 11000,
     defaultColor: '#57c40e',
@@ -283,7 +283,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'azraq_w16',
     name: 'Azraq W16 Hyper',
-    subtitle: 'Blue Quad-Turbo Hypercar',
+    subtitle: 'هايبركار زرقاء',
     category: 'hyper_azraq',
     price: 20000,
     defaultColor: '#1447c8',

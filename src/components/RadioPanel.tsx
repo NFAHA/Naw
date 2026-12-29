@@ -76,6 +76,7 @@ export function RadioPanel({
 
   return (
     <div
+      dir="rtl"
       className="fixed bottom-[218px] sm:bottom-28 left-1/2 -translate-x-1/2 w-[min(430px,92vw)] z-40 rounded-2xl bg-[#070f1e]/95 border border-[#d4a64a]/45 shadow-[0_20px_50px_rgba(0,0,0,0.7)] text-slate-100 overflow-hidden"
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -84,7 +85,7 @@ export function RadioPanel({
         <div className="flex items-center gap-2.5 min-w-0">
           <Radio className="w-4 h-4 text-[#d4a64a] shrink-0" />
           <span className="font-display font-semibold tracking-wider text-sm uppercase text-[#d4a64a] whitespace-nowrap">
-            Riyadh In-Car Radio
+            راديو السيارة
           </span>
           <span className="text-xs text-slate-400 font-mono-tech whitespace-nowrap">
             {station.freqLabel}
@@ -93,7 +94,7 @@ export function RadioPanel({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={onTogglePower}
-            title={radio.poweredOn ? 'Turn Radio Off' : 'Turn Radio On'}
+            title={radio.poweredOn ? 'أطفئ الراديو' : 'شغّل الراديو'}
             className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
               radio.poweredOn
                 ? 'bg-[#d4a64a] text-[#070f1e]'
@@ -104,7 +105,7 @@ export function RadioPanel({
           </button>
           <button
             onClick={onClose}
-            aria-label="Close Radio"
+            aria-label="إغلاق الراديو"
             className="w-8 h-8 rounded-full flex items-center justify-center bg-slate-800/80 text-slate-300 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -122,18 +123,18 @@ export function RadioPanel({
               <span>{station.scale}</span>
             </div>
             <h3 className="font-display text-xl font-bold text-white truncate mt-0.5">
-              {radio.poweredOn ? station.name : 'Radio Off'}
+              {radio.poweredOn ? station.name : 'الراديو مطفأ'}
             </h3>
             <p className="text-xs text-slate-300/85 mt-1 line-clamp-2">
               {station.description}
             </p>
           </div>
-          <div className="text-right shrink-0">
+          <div className="text-left shrink-0">
             <div className="font-mono-tech text-xs text-[#d4a64a]">
               {formatTime(radio.trackElapsed)}
             </div>
             <div className="text-[10px] text-slate-400 mt-0.5 font-mono-tech">
-              {station.bpm} BPM
+              {station.bpm} نبضة/دقيقة
             </div>
           </div>
         </div>
@@ -150,14 +151,14 @@ export function RadioPanel({
         <div className="flex items-center justify-center gap-4 mt-3">
           <button
             onClick={onPrev}
-            aria-label="Previous Station"
+            aria-label="المحطة السابقة"
             className="w-11 h-11 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-white/10 flex items-center justify-center text-white cursor-pointer"
           >
-            <ChevronLeft className="w-5 h-5" />
+            <ChevronRight className="w-5 h-5" />
           </button>
           <button
             onClick={onTogglePlay}
-            aria-label={radio.isPlaying ? 'Pause' : 'Play'}
+            aria-label={radio.isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
             className="w-14 h-14 rounded-full bg-[#d4a64a] hover:bg-[#e2b95f] text-[#070f1e] flex items-center justify-center shadow-[0_6px_20px_rgba(212,166,74,0.4)] cursor-pointer"
           >
             {radio.poweredOn && radio.isPlaying ? (
@@ -168,10 +169,10 @@ export function RadioPanel({
           </button>
           <button
             onClick={onNext}
-            aria-label="Next Station"
+            aria-label="المحطة التالية"
             className="w-11 h-11 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-white/10 flex items-center justify-center text-white cursor-pointer"
           >
-            <ChevronRight className="w-5 h-5" />
+            <ChevronLeft className="w-5 h-5" />
           </button>
         </div>
 
@@ -186,7 +187,7 @@ export function RadioPanel({
             value={radio.volume}
             onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
             className="gold-slider flex-1"
-            aria-label="Radio Volume"
+            aria-label="مستوى صوت الراديو"
           />
           <span className="font-mono-tech text-xs text-slate-300 w-9 text-right">
             {Math.round(radio.volume * 100)}%
@@ -202,7 +203,7 @@ export function RadioPanel({
             <button
               key={st.id}
               onClick={() => onSelectStation(idx)}
-              className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+              className={`text-right px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#d4a64a]/18 border-[#d4a64a] text-white'
                   : 'bg-slate-900/75 border-white/5 text-slate-300 hover:bg-slate-800/90'

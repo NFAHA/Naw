@@ -31,7 +31,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
   const currentHex = save.vehicleColors[selected.id] ?? selected.defaultColor;
 
   return (
-    <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-3 sm:p-5 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
+    <div dir="rtl" className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-3 sm:p-5 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
       {/* Top Header with Gold Crown GARAGE Emblem */}
       <div className="pointer-events-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 bg-[#070f1e]/92 border border-[#facc15]/50 rounded-xl px-3.5 py-2 shadow-xl">
@@ -40,7 +40,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
           </div>
           <div className="leading-tight">
             <div className="font-display text-lg sm:text-xl font-bold text-[#facc15] tracking-wider uppercase flex items-center gap-2">
-              GARAGE
+              الكراج
               <span className="text-[11px] font-medium text-white/90 normal-case tracking-normal hidden sm:inline">· {selected.name}</span>
             </div>
             <div className="text-[10px] sm:text-[11px] text-slate-300 truncate max-w-[180px] sm:max-w-none">{selected.name} — {selected.subtitle}</div>
@@ -53,7 +53,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
           </div>
           <button
             onClick={onClose}
-            aria-label="Close Garage"
+            aria-label="إغلاق الكراج"
             className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#070f1e]/92 border border-white/20 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -62,7 +62,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
       </div>
 
       {/* Right-Side Sleek Showroom Roster + Bottom Paint/Stats Bar */}
-      <div className="pointer-events-auto flex flex-col lg:flex-row-reverse items-stretch lg:items-end justify-between gap-2.5 mt-auto">
+      <div className="pointer-events-auto flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-2.5 mt-auto">
         {/* Right-side vertical car roster (collapsible horizontal strip on narrow portrait phones) */}
         <div className="bg-[#070f1e]/94 border border-[#facc15]/50 rounded-2xl p-2.5 shadow-2xl w-full lg:w-[248px] max-h-[46vh] lg:max-h-[58vh] flex flex-col">
           <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-y-auto pb-1 lg:pb-0 custom-scroll">
@@ -73,7 +73,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
                 <button
                   key={v.id}
                   onClick={() => onSelectOrBuy(v.id)}
-                  className={`min-w-[138px] lg:min-w-0 text-left px-3 py-2 rounded-xl border transition-colors shrink-0 cursor-pointer flex items-center justify-between gap-2 ${
+                  className={`min-w-[138px] lg:min-w-0 text-right px-3 py-2 rounded-xl border transition-colors shrink-0 cursor-pointer flex items-center justify-between gap-2 ${
                     active
                       ? 'bg-[#facc15]/20 border-[#facc15] text-white'
                       : 'bg-[#0c162b] border-white/10 text-slate-200 hover:border-[#facc15]/50'
@@ -82,7 +82,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
                   <div className="min-w-0">
                     <div className="font-display text-xs font-bold truncate">{v.name}</div>
                     <div className="text-[10px] font-mono-tech text-[#facc15] mt-0.5">
-                      {owned ? 'OWNED' : `$${v.price.toLocaleString()}`}
+                      {owned ? 'مملوكة' : `$${v.price.toLocaleString()}`}
                     </div>
                   </div>
                   {owned ? (
@@ -101,7 +101,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
                 onClick={() => onDriveNow(selected.id)}
                 className="w-full py-2 rounded-xl bg-[#facc15] hover:bg-[#fde047] text-[#070f1e] font-display font-bold text-sm tracking-wide cursor-pointer shadow-lg"
               >
-                SELECT & DRIVE
+                اختر وسُق
               </button>
             ) : (
               <button
@@ -109,7 +109,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
                 className="w-full py-2 rounded-xl bg-[#192842] hover:bg-[#facc15] hover:text-[#070f1e] border border-[#facc15]/70 text-[#facc15] font-display font-bold text-sm tracking-wide flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Coins className="w-4 h-4" />
-                BUY · ${selected.price.toLocaleString()}
+                شراء · ${selected.price.toLocaleString()}
               </button>
             )}
           </div>
@@ -118,7 +118,7 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
         {/* Compact Paint & Performance Bar */}
         <div className="bg-[#070f1e]/92 border border-[#facc15]/40 rounded-2xl p-2.5 sm:p-3 shadow-2xl flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 max-w-[680px]">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1 shrink-0">Paint</span>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 ml-1 shrink-0">اللون</span>
             {PAINT_SWATCHES.map((sw) => (
               <button
                 key={sw.id}
@@ -134,9 +134,9 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
             ))}
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <StatBar label="Speed" value={Math.min(100, Math.round((selected.topSpeed / 360) * 100))} text={`${selected.topSpeed}`} />
-            <StatBar label="Accel" value={selected.acceleration} />
-            <StatBar label="Grip" value={selected.handling} />
+            <StatBar label="السرعة" value={Math.min(100, Math.round((selected.topSpeed / 360) * 100))} text={`${selected.topSpeed}`} />
+            <StatBar label="التسارع" value={selected.acceleration} />
+            <StatBar label="الثبات" value={selected.handling} />
           </div>
         </div>
       </div>
@@ -168,18 +168,18 @@ interface MissionsModalProps {
 
 export function MissionsModal({ completed, onTrack, onFastTravel, onClose }: MissionsModalProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
       <div className="w-full max-w-[680px] max-h-[85vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/45 rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <div>
-            <h2 className="font-display text-2xl font-bold text-white">Riyadh Missions</h2>
+            <h2 className="font-display text-2xl font-bold text-white">مهام الرياض</h2>
             <p className="text-xs text-slate-400">
-              {completed.length} of {MISSIONS.length} completed
+              أكملت {completed.length} من {MISSIONS.length}
             </p>
           </div>
           <button
             onClick={onClose}
-            aria-label="Close Missions"
+            aria-label="إغلاق المهام"
             className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -204,7 +204,7 @@ export function MissionsModal({ completed, onTrack, onFastTravel, onClose }: Mis
                     <span aria-hidden="true">·</span>
                     <span>{m.targetName}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono-tech text-[#f3cf7a]">+{m.reward.toLocaleString()} coins</span>
+                    <span className="font-mono-tech text-[#f3cf7a]">+{m.reward.toLocaleString()} عملة</span>
                   </div>
                   <h3 className="font-display text-base font-bold text-white mt-0.5 flex items-center gap-2">
                     {m.title}
@@ -221,13 +221,13 @@ export function MissionsModal({ completed, onTrack, onFastTravel, onClose }: Mis
                     }}
                     className="px-3.5 py-2 rounded-lg bg-[#d4a64a] text-[#070f1e] font-display font-bold text-xs whitespace-nowrap cursor-pointer"
                   >
-                    Track
+                    تتبّع
                   </button>
                   <button
                     onClick={() => onFastTravel(m.targetX, m.targetZ + 8, m.targetName)}
                     className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium whitespace-nowrap cursor-pointer"
                   >
-                    Travel
+                    انتقل
                   </button>
                 </div>
               </div>
@@ -318,7 +318,7 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
 
     // Crowd heat glow around Boulevard City & central Shawarma promenade
     for (const spot of [
-      { x: -250, z: 82, r: 72, label: 'BOULEVARD CITY' },
+      { x: -250, z: 82, r: 72, label: 'بوليفارد سيتي' },
       { x: 26, z: 12, r: 44, label: '' },
     ]) {
       const p = project(spot.x, spot.z);
@@ -558,21 +558,21 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6">
       <div className="w-full max-w-[960px] max-h-[90vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/50 rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
           <div>
             <h2 className="font-display text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
-              Riyadh 3D City Map
+              خريطة الرياض ثلاثية الأبعاد
               <span className="text-[10px] font-mono-tech uppercase px-2 py-0.5 rounded bg-[#d4a64a]/20 text-[#fde047]">
-                {is3D ? '3D ORBIT' : '2D TOP'}
+                {is3D ? 'ثلاثي الأبعاد' : 'من الأعلى'}
               </span>
             </h2>
-            <p className="text-xs text-slate-400">Drag the map to rotate 3D towers · Choose a destination to navigate or fast travel</p>
+            <p className="text-xs text-slate-400">اسحب الخريطة لتدوير الأبراج · اختر وجهة للملاحة أو التنقل السريع</p>
           </div>
           <button
             onClick={onClose}
-            aria-label="Close Map"
+            aria-label="إغلاق الخريطة"
             className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -602,21 +602,21 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
               </button>
               <button
                 onClick={() => setYaw((y) => y + Math.PI / 6)}
-                title="Rotate 3D View"
+                title="تدوير العرض"
                 className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
               >
                 <RotateCw className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setZoom((z) => Math.min(1.05, z + 0.12))}
-                title="Zoom In"
+                title="تكبير"
                 className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setZoom((z) => Math.max(0.36, z - 0.12))}
-                title="Zoom Out"
+                title="تصغير"
                 className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
               >
                 <Minus className="w-4 h-4" />
@@ -624,10 +624,10 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
             </div>
             {/* Color legend */}
             <div className="absolute top-3 left-3 hidden sm:flex items-center gap-3 px-2.5 py-1 rounded-lg bg-[#070f1e]/86 border border-white/10 text-[10px] text-slate-300">
-              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-red-500" />Food</span>
-              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-blue-500" />Bank</span>
-              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-orange-500" />Grocery</span>
-              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-emerald-500" />Pharmacy</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-red-500" />أكل</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-blue-500" />بنك</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-orange-500" />بقالة</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-emerald-500" />صيدلية</span>
             </div>
           </div>
 
@@ -641,7 +641,7 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                 ✖ إلغاء الوجهة ({snap.waypoint.name})
               </button>
             )}
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-1">Landmarks</div>
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-1">المعالم</div>
             {LANDMARKS.map((lm) => (
               <div key={lm.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
                 <div className="min-w-0">
@@ -654,14 +654,14 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                       onSetWaypoint({ id: lm.id, name: lm.name, x: lm.x, z: lm.z + 32, kind: 'custom' });
                       onClose();
                     }}
-                    title="Set Waypoint"
+                    title="حدد الوجهة"
                     className="p-1.5 rounded bg-[#d4a64a]/20 text-[#f3cf7a] hover:bg-[#d4a64a] hover:text-[#070f1e] cursor-pointer"
                   >
                     <Navigation className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => onFastTravel(lm.x, lm.z + 36, lm.name)}
-                    title="Fast Travel"
+                    title="تنقل سريع"
                     className="p-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
                   >
                     <MapPin className="w-3.5 h-3.5" />
@@ -670,7 +670,7 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
               </div>
             ))}
 
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-sky-400 px-1 pt-2">Shops, Bank & Grocery</div>
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-sky-400 px-1 pt-2">محلات وبنك وبقالة</div>
             {BUSINESSES.map((b) => (
               <div key={b.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
                 <div className="min-w-0">
@@ -681,7 +681,7 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                   onClick={() => onFastTravel(b.x + (b.rotation === -Math.PI / 2 ? -10 : b.rotation === Math.PI / 2 ? 10 : 0), b.z + (b.rotation === Math.PI ? -12 : b.rotation === 0 ? 12 : 0), b.name)}
                   className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
                 >
-                  Go
+                  روح
                 </button>
               </div>
             ))}
@@ -717,13 +717,13 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
       <div className="w-full max-w-[520px] max-h-[88vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/45 rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <h2 className="font-display text-2xl font-bold text-white">Settings</h2>
+          <h2 className="font-display text-2xl font-bold text-white">الإعدادات</h2>
           <button
             onClick={onClose}
-            aria-label="Close Settings"
+            aria-label="إغلاق الإعدادات"
             className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -734,11 +734,12 @@ export function SettingsModal({
           {/* Time of Day */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">Time of Day</span>
+              <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">وقت اليوم</span>
               <span className="font-mono-tech text-xs text-slate-300">{formatHour(hourOfDay)}</span>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {(['day', 'sunset', 'night', 'auto'] as TimeMode[]).map((mode) => (
+                // display label only; enum value unchanged
                 <button
                   key={mode}
                   onClick={() => onSetTimeMode(mode)}
@@ -748,7 +749,7 @@ export function SettingsModal({
                       : 'bg-[#0d182d] text-slate-300 border-white/10 hover:border-white/25'
                   }`}
                 >
-                  {mode}
+                  {{ day: 'نهار', sunset: 'غروب', night: 'ليل', auto: 'تلقائي' }[mode]}
                 </button>
               ))}
             </div>
@@ -765,17 +766,17 @@ export function SettingsModal({
 
           {/* Audio Mixing */}
           <section className="space-y-3 pt-2 border-t border-white/10">
-            <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">Audio & Radio Mix</span>
+            <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">الصوت والراديو</span>
             {[
-              { key: 'masterVolume', label: 'Master Volume' },
-              { key: 'radioVolume', label: 'In-Car Radio & Music' },
-              { key: 'sfxVolume', label: 'Engine & Sound Effects' },
-              { key: 'ambienceVolume', label: 'City & Wind Ambience' },
+              { key: 'masterVolume', label: 'مستوى الصوت العام' },
+              { key: 'radioVolume', label: 'راديو السيارة والموسيقى' },
+              { key: 'sfxVolume', label: 'المحرك والمؤثرات الصوتية' },
+              { key: 'ambienceVolume', label: 'أجواء المدينة والرياح' },
             ].map((row) => {
               const val = settings.audio[row.key as keyof typeof settings.audio];
               return (
                 <div key={row.key} className="flex items-center gap-3">
-                  <span className="text-xs text-slate-300 w-36 shrink-0">{row.label}</span>
+                  <span className="text-xs text-slate-300 w-40 shrink-0">{row.label}</span>
                   <input
                     type="range"
                     min={0}
@@ -800,9 +801,9 @@ export function SettingsModal({
 
           {/* Controls */}
           <section className="space-y-2.5 pt-2 border-t border-white/10">
-            <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">Controls & Display</span>
+            <span className="font-display font-semibold text-[#d4a64a] uppercase text-xs tracking-wider">التحكم والعرض</span>
             <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-300">Show Touch Controls</span>
+              <span className="text-xs text-slate-300">إظهار أزرار اللمس</span>
               <button
                 onClick={() => onUpdate({ showTouchControls: !settings.showTouchControls })}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
@@ -811,11 +812,11 @@ export function SettingsModal({
                     : 'bg-[#0d182d] text-slate-300 border-white/15'
                 }`}
               >
-                {settings.showTouchControls ? 'ON' : 'OFF'}
+                {settings.showTouchControls ? 'مشغّل' : 'مطفأ'}
               </button>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-300">Mobile Steering Style</span>
+              <span className="text-xs text-slate-300">طريقة التوجيه بالجوال</span>
               <div className="flex gap-1.5">
                 {(['buttons', 'wheel'] as const).map((st) => (
                   <button
@@ -827,13 +828,13 @@ export function SettingsModal({
                         : 'bg-[#0d182d] text-slate-300 border-white/10'
                     }`}
                   >
-                    {st}
+                    {{ buttons: 'أزرار', wheel: 'دركسون' }[st]}
                   </button>
                 ))}
               </div>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-300">Graphics Quality</span>
+              <span className="text-xs text-slate-300">جودة الرسوم</span>
               <div className="flex gap-1.5">
                 {(['mobile', 'balanced', 'high'] as const).map((q) => (
                   <button
@@ -845,7 +846,7 @@ export function SettingsModal({
                         : 'bg-[#0d182d] text-slate-300 border-white/10'
                     }`}
                   >
-                    {q}
+                    {{ mobile: 'جوال', balanced: 'متوازنة', high: 'عالية' }[q]}
                   </button>
                 ))}
               </div>
@@ -859,12 +860,12 @@ export function SettingsModal({
 
 /* ==================== SHOP ==================== */
 const SHOP_ITEMS = [
-  { id: 'shawarma_combo', name: 'Page Shawarma Royal Combo', desc: 'Extra crispy saj wrap + garlic + mint karak boost.', price: 150, xp: 180 },
-  { id: 'turbo_kit', name: 'Twin-Turbo Tune Kit', desc: 'Sharpen your street presence across King Fahd Road.', price: 3200, xp: 520 },
-  { id: 'gold_rims', name: 'Desert Gold Forged Rims', desc: 'Bespoke luxury wheels forged for Riyadh boulevards.', price: 4500, xp: 650 },
-  { id: 'vip_boulevard', name: 'Riyadh Boulevard VIP Pass', desc: 'Instant access badge to premier skyline events.', price: 6000, xp: 900 },
-  { id: 'najd_coffee', name: 'Diriyah Roast Reserve', desc: 'Artisanal Saudi coffee box for late-night drives.', price: 350, xp: 240 },
-  { id: 'xp_crate', name: 'Explorer Prestige Crate', desc: 'Jump up levels and grow your Riyadh reputation.', price: 2500, xp: 1200 },
+  { id: 'shawarma_combo', name: 'كومبو شاورما بيج الملكي', desc: 'صاج مقرمش زيادة + ثوم + كرك نعناع يعطيك طاقة.', price: 150, xp: 180 },
+  { id: 'turbo_kit', name: 'طقم تيربو مزدوج', desc: 'قوّي حضورك في الشارع على طريق الملك فهد.', price: 3200, xp: 520 },
+  { id: 'gold_rims', name: 'جنوط ذهبية صحراوية', desc: 'جنوط فاخرة مصممة خصيصاً لشوارع الرياض.', price: 4500, xp: 650 },
+  { id: 'vip_boulevard', name: 'بطاقة كبار الشخصيات لبوليفارد الرياض', desc: 'دخول فوري لأهم فعاليات المدينة.', price: 6000, xp: 900 },
+  { id: 'najd_coffee', name: 'قهوة الدرعية الفاخرة', desc: 'علبة قهوة سعودية فاخرة لسواقة آخر الليل.', price: 350, xp: 240 },
+  { id: 'xp_crate', name: 'صندوق المستكشف الفاخر', desc: 'ارتقِ بمستواك وزد شهرتك في الرياض.', price: 2500, xp: 1200 },
 ];
 
 interface ShopModalProps {
@@ -876,12 +877,12 @@ interface ShopModalProps {
 
 export function ShopModal({ coins, ownedUpgrades, onBuy, onClose }: ShopModalProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
       <div className="w-full max-w-[620px] max-h-[85vh] flex flex-col bg-[#070f1e] border border-[#d4a64a]/45 rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <div>
-            <h2 className="font-display text-2xl font-bold text-white">Riyadh Shop</h2>
-            <p className="text-xs text-slate-400">Upgrades, luxury items, and food combos</p>
+            <h2 className="font-display text-2xl font-bold text-white">متجر الرياض</h2>
+            <p className="text-xs text-slate-400">ترقيات وأغراض فاخرة وكومبوهات أكل</p>
           </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d182d] border border-[#d4a64a]/40 text-xs font-mono-tech font-semibold text-[#f3cf7a]">
@@ -889,7 +890,7 @@ export function ShopModal({ coins, ownedUpgrades, onBuy, onClose }: ShopModalPro
             </div>
             <button
               onClick={onClose}
-              aria-label="Close Shop"
+              aria-label="إغلاق المتجر"
               className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -910,7 +911,7 @@ export function ShopModal({ coins, ownedUpgrades, onBuy, onClose }: ShopModalPro
                 <div>
                   <h3 className="font-display text-base font-bold text-white">{item.name}</h3>
                   <p className="text-xs text-slate-300/85 mt-1">{item.desc}</p>
-                  <div className="text-[11px] font-mono-tech text-[#f3cf7a] mt-2">+{item.xp} XP</div>
+                  <div className="text-[11px] font-mono-tech text-[#f3cf7a] mt-2">+{item.xp} نقطة خبرة</div>
                 </div>
                 <button
                   onClick={() => onBuy(item.id, item.price, item.name, item.xp)}
@@ -920,7 +921,7 @@ export function ShopModal({ coins, ownedUpgrades, onBuy, onClose }: ShopModalPro
                       : 'bg-[#d4a64a] hover:bg-[#e5be67] text-[#070f1e]'
                   }`}
                 >
-                  {owned ? 'OWNED' : `BUY · $${item.price.toLocaleString()}`}
+                  {owned ? 'تم شراؤه' : `شراء · $${item.price.toLocaleString()}`}
                 </button>
               </div>
             );
@@ -933,37 +934,37 @@ export function ShopModal({ coins, ownedUpgrades, onBuy, onClose }: ShopModalPro
 
 /* ==================== CHARACTER STYLE / WARDROBE ==================== */
 const OUTFITS: Array<{ id: CharacterOutfitId; name: string; color: string }> = [
-  { id: 'crown_black', name: 'Crown Tee', color: '#11151d' },
-  { id: 'saudi_thobe', name: 'Saudi Thobe', color: '#f1f5f9' },
-  { id: 'royal_navy', name: 'Royal Navy', color: '#1e3a5f' },
-  { id: 'desert_sand', name: 'Desert Sand', color: '#c29b6c' },
-  { id: 'emerald_ksa', name: 'Emerald KSA', color: '#065f46' },
-  { id: 'crimson_drift', name: 'Crimson Drift', color: '#7f1d1d' },
+  { id: 'crown_black', name: 'تيشيرت التاج', color: '#11151d' },
+  { id: 'saudi_thobe', name: 'ثوب سعودي', color: '#f1f5f9' },
+  { id: 'royal_navy', name: 'كحلي ملكي', color: '#1e3a5f' },
+  { id: 'desert_sand', name: 'رملي صحراوي', color: '#c29b6c' },
+  { id: 'emerald_ksa', name: 'أخضر زمردي', color: '#065f46' },
+  { id: 'crimson_drift', name: 'أحمر قرمزي', color: '#7f1d1d' },
 ];
 
 const HATS: Array<{ id: CharacterHatId; name: string }> = [
-  { id: 'none', name: 'No Hat' },
-  { id: 'shemagh', name: 'Red Shemagh' },
-  { id: 'ghutra', name: 'White Ghutra' },
-  { id: 'cap_black', name: 'Black Cap' },
-  { id: 'cap_gold', name: 'Gold Cap' },
-  { id: 'bucket_hat', name: 'Bucket Hat' },
+  { id: 'none', name: 'بدون قبعة' },
+  { id: 'shemagh', name: 'شماغ أحمر' },
+  { id: 'ghutra', name: 'غترة بيضاء' },
+  { id: 'cap_black', name: 'كاب أسود' },
+  { id: 'cap_gold', name: 'كاب ذهبي' },
+  { id: 'bucket_hat', name: 'قبعة باكت' },
 ];
 
 const HAIR_STYLES: Array<{ id: CharacterHairStyle; name: string }> = [
-  { id: 'spiky', name: 'Spiky' },
-  { id: 'short', name: 'Short' },
-  { id: 'wavy', name: 'Wavy' },
-  { id: 'buzz', name: 'Buzz' },
+  { id: 'spiky', name: 'شائك' },
+  { id: 'short', name: 'قصير' },
+  { id: 'wavy', name: 'مموج' },
+  { id: 'buzz', name: 'قصير جداً' },
 ];
 
 const HAIR_COLORS = [
-  { name: 'Chestnut', hex: '#452414' },
-  { name: 'Jet Black', hex: '#141519' },
-  { name: 'Espresso', hex: '#2a1810' },
-  { name: 'Auburn', hex: '#7c2d12' },
-  { name: 'Sandy', hex: '#b48a54' },
-  { name: 'Silver', hex: '#94a3b8' },
+  { name: 'كستنائي', hex: '#452414' },
+  { name: 'أسود فاحم', hex: '#141519' },
+  { name: 'بني غامق', hex: '#2a1810' },
+  { name: 'بني محمر', hex: '#7c2d12' },
+  { name: 'رملي', hex: '#b48a54' },
+  { name: 'فضي', hex: '#94a3b8' },
 ];
 
 interface StyleModalProps {
@@ -974,29 +975,29 @@ interface StyleModalProps {
 
 export function StyleModal({ style, onChange, onClose }: StyleModalProps) {
   return (
-    <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-3 sm:p-5 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
+    <div dir="rtl" className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-3 sm:p-5 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
       {/* Top Bar */}
       <div className="pointer-events-auto flex items-center justify-between">
         <div className="flex items-center gap-2.5 bg-[#070f1e]/92 border border-[#facc15]/50 rounded-xl px-3.5 py-2 shadow-xl">
           <Shirt className="w-5 h-5 text-[#facc15]" />
           <div>
-            <h2 className="font-display text-lg font-bold text-white leading-none">Wardrobe & Style</h2>
-            <p className="text-[10px] text-slate-300 mt-0.5">Drag screen to spin character</p>
+            <h2 className="font-display text-lg font-bold text-white leading-none">الملابس والستايل</h2>
+            <p className="text-[10px] text-slate-300 mt-0.5">اسحب الشاشة لتدوير الشخصية</p>
           </div>
         </div>
         <button
           onClick={onClose}
           className="px-4 py-2 rounded-xl bg-[#facc15] hover:bg-[#fde047] text-[#070f1e] font-display font-bold text-sm shadow-lg cursor-pointer"
         >
-          Done
+          تم
         </button>
       </div>
 
       {/* Bottom/Right Compact Customizer Deck so 3D Character stays clearly visible! */}
-      <div className="pointer-events-auto self-end lg:self-end w-full lg:w-[340px] max-h-[48vh] lg:max-h-[76vh] overflow-y-auto custom-scroll bg-[#070f1e]/94 border border-[#facc15]/50 rounded-2xl p-3.5 shadow-2xl space-y-3">
+      <div className="pointer-events-auto self-start lg:self-start w-full lg:w-[340px] max-h-[48vh] lg:max-h-[76vh] overflow-y-auto custom-scroll bg-[#070f1e]/94 border border-[#facc15]/50 rounded-2xl p-3.5 shadow-2xl space-y-3">
         {/* Outfits */}
         <div>
-          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Clothes & Outfit</div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">الملابس</div>
           <div className="grid grid-cols-3 lg:grid-cols-2 gap-1.5">
             {OUTFITS.map((o) => {
               const active = style.outfitId === o.id;
@@ -1020,7 +1021,7 @@ export function StyleModal({ style, onChange, onClose }: StyleModalProps) {
 
         {/* Headwear / Hats */}
         <div>
-          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Headwear & Hat</div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">غطاء الرأس</div>
           <div className="grid grid-cols-3 lg:grid-cols-2 gap-1.5">
             {HATS.map((h) => {
               const active = style.hatId === h.id;
@@ -1043,7 +1044,7 @@ export function StyleModal({ style, onChange, onClose }: StyleModalProps) {
 
         {/* Hair Style */}
         <div>
-          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Hair Style</div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">تسريحة الشعر</div>
           <div className="grid grid-cols-4 gap-1.5">
             {HAIR_STYLES.map((hs) => {
               const active = style.hairStyle === hs.id;
@@ -1066,7 +1067,7 @@ export function StyleModal({ style, onChange, onClose }: StyleModalProps) {
 
         {/* Hair Color */}
         <div>
-          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">Hair Color</div>
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-[#facc15] mb-1.5">لون الشعر</div>
           <div className="flex items-center gap-2 flex-wrap">
             {HAIR_COLORS.map((hc) => {
               const active = style.hairColor.toLowerCase() === hc.hex.toLowerCase();

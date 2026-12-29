@@ -114,14 +114,14 @@ export function TouchControls({
           <div className="flex items-center gap-1.5">
             <button
               onClick={onHorn}
-              aria-label="Horn"
+              aria-label="بوري"
               className="touch-control h-8 w-8 sm:h-9 sm:w-9 rounded-full bg-[#091224]/88 border border-white/20 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95"
             >
               <Volume2 className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onToggleLights}
-              aria-label="Toggle Headlights"
+              aria-label="تشغيل أو إطفاء الأنوار"
               className={`touch-control h-8 w-8 sm:h-9 sm:w-9 rounded-full border flex items-center justify-center cursor-pointer active:scale-95 ${
                 headlightsOn
                   ? 'bg-[#facc15]/90 border-[#fef08a] text-[#070f1e]'
@@ -162,7 +162,7 @@ export function TouchControls({
                   if (touchInput.steer < 0) touchInput.steer = 0;
                 }}
                 onPointerCancel={() => (touchInput.steer = 0)}
-                aria-label="Steer Left"
+                aria-label="انعطف يسار"
                 className="touch-control tc-steer w-[58px] h-[58px] sm:w-[70px] sm:h-[70px] rounded-full bg-[#0b111e]/82 border-2 border-white/55 active:bg-[#facc15] active:text-[#070f1e] text-white flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.6)] cursor-pointer"
               >
                 <ArrowLeft className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.5]" />
@@ -180,7 +180,7 @@ export function TouchControls({
                   if (touchInput.steer > 0) touchInput.steer = 0;
                 }}
                 onPointerCancel={() => (touchInput.steer = 0)}
-                aria-label="Steer Right"
+                aria-label="انعطف يمين"
                 className="touch-control tc-steer w-[58px] h-[58px] sm:w-[70px] sm:h-[70px] rounded-full bg-[#0b111e]/82 border-2 border-white/55 active:bg-[#facc15] active:text-[#070f1e] text-white flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.6)] cursor-pointer"
               >
                 <ArrowRight className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.5]" />
@@ -196,7 +196,7 @@ export function TouchControls({
             className="touch-control h-8 sm:h-9 px-3.5 rounded-full bg-[#091224]/90 border-2 border-white/45 hover:border-[#facc15] text-white flex items-center gap-1.5 text-xs font-display font-bold cursor-pointer active:scale-95 shadow-lg"
           >
             <LogOut className="w-3.5 h-3.5 text-[#facc15]" />
-            Exit
+            خروج
           </button>
 
           <div className="flex items-end gap-2.5">
@@ -211,10 +211,10 @@ export function TouchControls({
               }}
               onPointerLeave={() => (touchInput.brake = false)}
               onPointerCancel={() => (touchInput.brake = false)}
-              aria-label="Brake or Reverse"
+              aria-label="فرامل أو رجوع"
               className="touch-control tc-brake w-[56px] h-[64px] sm:w-[66px] sm:h-[74px] rounded-xl bg-gradient-to-b from-[#2c3342]/92 to-[#141822]/96 border-2 border-white/55 active:border-rose-400 active:from-rose-700/80 flex flex-col items-center justify-between py-2 text-slate-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] cursor-pointer"
             >
-              <span className="font-display text-[9px] font-bold tracking-wider opacity-85">BRK/R</span>
+              <span className="font-display text-[9px] font-bold tracking-wider opacity-85">فرامل</span>
               <div className="flex flex-col gap-1.5 w-8 sm:w-9">
                 <div className="h-1 bg-white/75 rounded" />
                 <div className="h-1 bg-white/75 rounded" />
@@ -233,10 +233,10 @@ export function TouchControls({
               }}
               onPointerLeave={() => (touchInput.throttle = false)}
               onPointerCancel={() => (touchInput.throttle = false)}
-              aria-label="Gas Pedal"
+              aria-label="دواسة البنزين"
               className="touch-control tc-gas w-[60px] h-[94px] sm:w-[70px] sm:h-[112px] rounded-xl bg-gradient-to-b from-[#2e384b]/95 to-[#121824]/96 border-2 border-[#facc15]/80 active:from-[#facc15] active:text-[#070f1e] flex flex-col items-center justify-between py-2.5 text-[#facc15] shadow-[0_10px_28px_rgba(0,0,0,0.7)] cursor-pointer"
             >
-              <span className="font-display text-[10px] font-bold tracking-wider">GAS</span>
+              <span className="font-display text-[10px] font-bold tracking-wider">بنزين</span>
               <div className="flex flex-col gap-2 w-9 sm:w-10">
                 <div className="h-1.5 bg-current opacity-85 rounded" />
                 <div className="h-1.5 bg-current opacity-85 rounded" />
@@ -285,7 +285,7 @@ export function TouchControls({
           <span className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center">
             <Hand className="w-3.5 h-3.5 text-white" />
           </span>
-          <span>Interact</span>
+          <span>تفاعل</span>
         </button>
 
         <div className="flex items-end gap-2.5">
@@ -300,11 +300,11 @@ export function TouchControls({
             }}
             onPointerLeave={() => (touchInput.sprint = false)}
             onPointerCancel={() => (touchInput.sprint = false)}
-            aria-label="Sprint"
+            aria-label="ركض"
             className="touch-control tc-sprint w-[58px] h-[58px] sm:w-[70px] sm:h-[70px] rounded-full bg-slate-900/68 border-2 border-white/45 active:bg-white/25 text-white flex flex-col items-center justify-center shadow-[0_8px_22px_rgba(0,0,0,0.55)] cursor-pointer"
           >
             <Zap className="w-5 h-5 sm:w-6 sm:h-6" />
-            <span className="text-[10px] font-display font-semibold leading-tight mt-0.5">Sprint</span>
+            <span className="text-[10px] font-display font-semibold leading-tight mt-0.5">ركض</span>
           </button>
 
           <button
@@ -312,11 +312,11 @@ export function TouchControls({
               e.stopPropagation();
               touchInput.jump = true;
             }}
-            aria-label="Jump"
+            aria-label="اقفز"
             className="touch-control tc-jump w-[72px] h-[72px] sm:w-[86px] sm:h-[86px] rounded-full bg-slate-900/72 border-2 border-white/55 active:bg-white/30 text-white flex flex-col items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.6)] cursor-pointer"
           >
             <ArrowUp className="w-7 h-7 sm:w-8 sm:h-8" />
-            <span className="text-[11px] font-display font-bold leading-tight">Jump</span>
+            <span className="text-[11px] font-display font-bold leading-tight">اقفز</span>
           </button>
         </div>
       </div>

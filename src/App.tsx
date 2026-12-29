@@ -167,17 +167,17 @@ export default function App() {
               className="w-full max-w-[270px] py-3.5 px-6 rounded-2xl bg-[#facc15] hover:bg-[#fde047] active:scale-[0.98] text-[#0b1222] font-display font-bold text-xl tracking-widest flex items-center justify-center gap-2.5 shadow-[0_12px_32px_rgba(250,204,21,0.45)] cursor-pointer transition"
             >
               <Play className="w-5 h-5 fill-current" />
-              PLAY
+              العب
             </button>
 
             <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
               {[
-                { label: 'Garage', icon: CarFront, screen: 'garage' as const },
-                { label: 'Style', icon: Shirt, screen: 'style' as const },
-                { label: 'Missions', icon: ClipboardList, screen: 'missions' as const },
-                { label: 'Shop', icon: ShoppingCart, screen: 'shop' as const },
-                { label: 'Map', icon: MapPin, screen: 'map' as const },
-                { label: 'Settings', icon: Settings, screen: 'settings' as const },
+                { label: 'القراج', icon: CarFront, screen: 'garage' as const },
+                { label: 'اللبس', icon: Shirt, screen: 'style' as const },
+                { label: 'المهام', icon: ClipboardList, screen: 'missions' as const },
+                { label: 'المتجر', icon: ShoppingCart, screen: 'shop' as const },
+                { label: 'الخريطة', icon: MapPin, screen: 'map' as const },
+                { label: 'الإعدادات', icon: Settings, screen: 'settings' as const },
               ].map((item) => (
                 <button
                   key={item.label}
@@ -210,7 +210,7 @@ export default function App() {
               </span>
               <button
                 onClick={() => engine?.setScreen('missions')}
-                aria-label="Earn Cash"
+                aria-label="اكسب فلوس"
                 className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#facc15] hover:bg-[#fde047] text-[#0a101d] flex items-center justify-center cursor-pointer font-bold"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
@@ -222,7 +222,7 @@ export default function App() {
               <Star className="w-4 h-4 sm:w-5 sm:h-5 fill-[#facc15] text-[#f59e0b] shrink-0" />
               <div className="w-20 sm:w-28">
                 <div className="text-[10px] sm:text-[11px] font-display font-bold text-white leading-none">
-                  Level: {snap.level}
+                  المستوى: {snap.level}
                 </div>
                 <div className="h-1.5 sm:h-2 bg-slate-800 rounded-full overflow-hidden mt-1 border border-white/10">
                   <div
@@ -252,12 +252,12 @@ export default function App() {
             {/* Vertical Left Quick-Action Menu Stack (Garage, Style, Missions, Shop, Map, Settings) */}
             <div className="hud-menu-stack pointer-events-auto flex flex-col gap-1 sm:gap-1.5 mt-0.5">
               {[
-                { label: 'Garage', icon: CarFront, iconCol: 'text-[#facc15]', onClick: () => engine?.setScreen('garage') },
-                { label: 'Style', icon: Shirt, iconCol: 'text-sky-300', onClick: () => engine?.setScreen('style') },
-                { label: 'Missions', icon: ClipboardList, iconCol: 'text-slate-100', onClick: () => engine?.setScreen('missions') },
-                { label: 'Shop', icon: ShoppingCart, iconCol: 'text-[#facc15]', onClick: () => engine?.setScreen('shop') },
-                { label: 'Map', icon: MapPin, iconCol: 'text-rose-400', onClick: () => engine?.setScreen('map') },
-                { label: 'Settings', icon: Settings, iconCol: 'text-slate-200', onClick: () => engine?.setScreen('settings') },
+                { label: 'القراج', icon: CarFront, iconCol: 'text-[#facc15]', onClick: () => engine?.setScreen('garage') },
+                { label: 'اللبس', icon: Shirt, iconCol: 'text-sky-300', onClick: () => engine?.setScreen('style') },
+                { label: 'المهام', icon: ClipboardList, iconCol: 'text-slate-100', onClick: () => engine?.setScreen('missions') },
+                { label: 'المتجر', icon: ShoppingCart, iconCol: 'text-[#facc15]', onClick: () => engine?.setScreen('shop') },
+                { label: 'الخريطة', icon: MapPin, iconCol: 'text-rose-400', onClick: () => engine?.setScreen('map') },
+                { label: 'الإعدادات', icon: Settings, iconCol: 'text-slate-200', onClick: () => engine?.setScreen('settings') },
                 { label: 'ريسباون', icon: RotateCcw, iconCol: 'text-emerald-300', onClick: () => engine?.respawnPlayer() },
               ].map((btn) => (
                 <button
@@ -305,7 +305,7 @@ export default function App() {
                 <button
                   onClick={cycleTimeQuick}
                   title={`Time: ${snap.timeMode}`}
-                  aria-label="Switch Time of Day"
+                  aria-label="غيّر وقت اليوم"
                   className="w-8 h-8 rounded-lg bg-[#0a101d]/86 border border-white/20 text-[#facc15] hover:border-[#facc15] flex items-center justify-center cursor-pointer"
                 >
                   {snap.timeMode === 'night' ? (
@@ -319,33 +319,33 @@ export default function App() {
                 <button
                   onClick={() => engine?.cycleCameraMode()}
                   title={`Camera: ${snap.cameraMode}`}
-                  aria-label="Switch Camera"
+                  aria-label="غيّر الكاميرا"
                   className="px-2 h-8 rounded-lg bg-[#0a101d]/90 border border-[#facc15]/45 text-slate-100 hover:border-[#facc15] flex items-center justify-center gap-1 cursor-pointer text-[9px] font-display font-bold tracking-wider uppercase"
                 >
                   <Camera className="w-3.5 h-3.5 text-[#facc15]" />
                   <span className="hidden sm:inline">
                     {snap.cameraMode === 'chase'
-                      ? 'Chase'
+                      ? 'مطاردة'
                       : snap.cameraMode === 'far'
-                      ? 'Wide'
+                      ? 'واسعة'
                       : snap.cameraMode === 'hood'
-                      ? 'Cabin'
+                      ? 'داخلية'
                       : snap.cameraMode === 'topdown'
-                      ? 'Top'
-                      : 'Orbit'}
+                      ? 'علوية'
+                      : 'دائرية'}
                   </span>
                 </button>
                 <button
                   onClick={() => engine?.recenterCamera()}
-                  title="Recenter Camera (V)"
-                  aria-label="Recenter Camera"
+                  title="رجّع الكاميرا (V)"
+                  aria-label="رجّع الكاميرا"
                   className="w-8 h-8 rounded-lg bg-[#0a101d]/86 border border-white/20 text-slate-200 hover:border-[#facc15] flex items-center justify-center cursor-pointer self-end"
                 >
                   <Crosshair className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => engine?.setScreen('paused')}
-                  aria-label="Pause"
+                  aria-label="إيقاف"
                   className="w-8 h-8 rounded-lg bg-[#0a101d]/86 border border-white/20 text-slate-100 hover:border-[#facc15] flex items-center justify-center cursor-pointer self-end"
                 >
                   <Pause className="w-4 h-4" />
@@ -363,7 +363,7 @@ export default function App() {
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-display font-bold text-[#facc15]">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Current Mission:</span>
+                  <span>المهمة الحالية:</span>
                 </div>
                 <div className="text-[11px] font-semibold text-white mt-0.5 leading-snug">
                   {snap.activeMission.title}
@@ -533,10 +533,10 @@ export default function App() {
                 <Radio className={`w-4 h-4 ${snap.radio.isOpen ? 'text-[#070f1e]' : 'text-[#facc15]'}`} />
                 <div className="text-left max-w-[116px]">
                   <div className={`text-[9px] font-mono-tech uppercase leading-none ${snap.radio.isOpen ? 'text-[#070f1e]/75' : 'text-[#facc15]'}`}>
-                    {snap.radio.poweredOn ? activeStation.freqLabel : 'RADIO OFF'}
+                    {snap.radio.poweredOn ? activeStation.freqLabel : 'الراديو مطفي'}
                   </div>
                   <div className="text-xs font-display font-bold truncate leading-tight mt-0.5">
-                    {snap.radio.poweredOn ? activeStation.name : 'Radio'}
+                    {snap.radio.poweredOn ? activeStation.name : 'الراديو'}
                   </div>
                 </div>
               </button>
@@ -547,7 +547,7 @@ export default function App() {
                     <span className="font-mono-tech text-3xl font-bold text-white leading-none">
                       {snap.speedKmh}
                     </span>
-                    <span className="text-[10px] font-display text-[#facc15] font-semibold">KM/H</span>
+                    <span className="text-[10px] font-display text-[#facc15] font-semibold">كم/س</span>
                   </div>
                   <span className="font-display font-bold text-sm px-2 py-0.5 rounded bg-[#14233d] text-[#fde047]">
                     {snap.gear}
@@ -835,10 +835,10 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4">
           <div className="w-full max-w-[360px] bg-[#070f1e] border border-[#facc15]/45 rounded-2xl p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-5">
-              <h2 className="font-display text-2xl font-bold text-white">Paused</h2>
+              <h2 className="font-display text-2xl font-bold text-white">إيقاف مؤقت</h2>
               <button
                 onClick={() => engine?.setScreen('playing')}
-                aria-label="Resume"
+                aria-label="كمّل لعب"
                 className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -855,7 +855,7 @@ export default function App() {
                 onClick={() => engine?.respawnPlayer()}
                 className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#06281a] font-display font-bold tracking-wider cursor-pointer flex items-center justify-center gap-2"
               >
-                <RotateCcw className="w-4 h-4" /> ريسباون / RESPAWN
+                <RotateCcw className="w-4 h-4" /> ريسباون
               </button>
               <div className="text-center text-[11px] text-slate-400 -mt-1">علّقت اللعبة أو السيارة؟ هذا يرجعك للطريق</div>
               <button

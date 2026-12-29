@@ -211,13 +211,13 @@ export function MiniMap({ snap, onClick }: MiniMapProps) {
   return (
     <button
       onClick={onClick}
-      aria-label="Open 3D City Map"
+      aria-label="افتح خريطة المدينة ثلاثية الأبعاد"
       className="group relative flex flex-col items-center focus:outline-none touch-control cursor-pointer"
     >
       <div className="relative rounded-[14px] shadow-[0_12px_30px_rgba(0,0,0,0.7)] bg-[#141c2c] transition-transform group-hover:scale-[1.03]">
         <canvas ref={canvasRef} width={156} height={156} className="hud-minimap block w-[114px] h-[114px] sm:w-[144px] sm:h-[144px] rounded-[14px]" />
         <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 h-5 rounded-full bg-[#090f1d] border border-white/50 text-[9px] font-bold text-white flex items-center justify-center shadow">
-          3D · N
+          3D · ش
         </span>
       </div>
     </button>

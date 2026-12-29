@@ -25,10 +25,10 @@ export const ROADS: RoadSegment[] = [
 ];
 
 export const ROUNDABOUTS: RoundaboutDef[] = [
-  { id: 'rb_kafd', name: 'KAFD Gateway Plaza', x: 0, z: -340, outerRadius: 34, innerRadius: 14 },
-  { id: 'rb_heritage', name: 'Diriyah Heritage Circle', x: 0, z: 340, outerRadius: 34, innerRadius: 14 },
-  { id: 'rb_boulevard', name: 'Boulevard West Circle', x: -340, z: 0, outerRadius: 32, innerRadius: 13 },
-  { id: 'rb_arena', name: 'Arena East Circle', x: 340, z: 0, outerRadius: 32, innerRadius: 13 },
+  { id: 'rb_kafd', name: 'ساحة كافد', x: 0, z: -340, outerRadius: 34, innerRadius: 14 },
+  { id: 'rb_heritage', name: 'دوار الدرعية', x: 0, z: 340, outerRadius: 34, innerRadius: 14 },
+  { id: 'rb_boulevard', name: 'دوار البوليفارد', x: -340, z: 0, outerRadius: 32, innerRadius: 13 },
+  { id: 'rb_arena', name: 'دوار الأرينا', x: 340, z: 0, outerRadius: 32, innerRadius: 13 },
 ];
 
 export const INTERSECTIONS: Array<{ x: number; z: number; size: number; hasSignals: boolean }> = [
@@ -54,7 +54,7 @@ export const INTERSECTIONS: Array<{ x: number; z: number; size: number; hasSigna
 export const LANDMARKS: LandmarkDef[] = [
   {
     id: 'kingdom_centre',
-    name: 'Kingdom Centre Tower',
+    name: 'برج المملكة',
     arabicHint: 'برج المملكة',
     x: -44,
     z: -118,
@@ -62,12 +62,12 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 42,
     visitRadius: 68,
     color: '#6ec2ff',
-    description: 'Iconic 99-story parabolic skyscraper crowned by its gleaming illuminated skybridge arch.',
+    description: 'برج أيقوني بقوس مضيء وجسر سماوي.',
     type: 'kingdom_centre',
   },
   {
     id: 'al_faisaliah',
-    name: 'Al Faisaliah Tower',
+    name: 'برج الفيصلية',
     arabicHint: 'برج الفيصلية',
     x: 68,
     z: -118,
@@ -75,12 +75,12 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 48,
     visitRadius: 62,
     color: '#facc15',
-    description: 'Tapered pyramidal landmark cradling a radiant golden geodesic glass sphere.',
+    description: 'برج هرمي فيه كرة زجاجية ذهبية مضيئة.',
     type: 'al_faisaliah',
   },
   {
     id: 'kafd',
-    name: 'KAFD Financial District',
+    name: 'مركز الملك عبدالله المالي',
     arabicHint: 'مركز الملك عبدالله المالي',
     x: -250,
     z: -250,
@@ -88,12 +88,12 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 112,
     visitRadius: 82,
     color: '#4fc3f7',
-    description: 'Sculptural cluster of crystalline skyscrapers connected by elevated skywalks.',
+    description: 'أبراج مالية بلورية تربطها جسور عالية.',
     type: 'kafd',
   },
   {
     id: 'boulevard',
-    name: 'Boulevard City',
+    name: 'بوليفارد سيتي',
     arabicHint: 'بوليفارد سيتي الرياض',
     x: -250,
     z: 82,
@@ -101,12 +101,12 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 108,
     visitRadius: 82,
     color: '#ff9e40',
-    description: 'Bustling open-air entertainment city with glowing arches, dancing fountains, cafe terraces, and crowds.',
+    description: 'مدينة ترفيه بأقواس مضيئة ونوافير وكافيهات.',
     type: 'boulevard',
   },
   {
     id: 'kingdom_arena',
-    name: 'Kingdom Arena',
+    name: 'المملكة أرينا',
     arabicHint: 'المملكة أرينا',
     x: 252,
     z: -250,
@@ -114,12 +114,12 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 100,
     visitRadius: 82,
     color: '#60a5fa',
-    description: 'Monumental illuminated indoor stadium hosting global spectacles and championship matches.',
+    description: 'ملعب مغلق مضيء للمباريات والعروض العالمية.',
     type: 'kingdom_arena',
   },
   {
     id: 'masmak',
-    name: 'Masmak Fortress',
+    name: 'قصر المصمك',
     arabicHint: 'قصر المصمك',
     x: 88,
     z: 250,
@@ -127,12 +127,12 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 64,
     visitRadius: 64,
     color: '#d49a6a',
-    description: 'Historic Najdi clay-brick citadel with four corner watchtowers and serrated battlements.',
+    description: 'قصر طيني نجدي تاريخي بأربعة أبراج.',
     type: 'masmak',
   },
   {
     id: 'national_museum',
-    name: 'National Museum of Saudi Arabia',
+    name: 'المتحف الوطني',
     arabicHint: 'المتحف الوطني',
     x: -88,
     z: 250,
@@ -140,12 +140,12 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 68,
     visitRadius: 66,
     color: '#e0c097',
-    description: 'Sweeping limestone crescent galleries celebrating millennia of Arabian heritage.',
+    description: 'متحف هلالي يحكي تاريخ الجزيرة العربية.',
     type: 'national_museum',
   },
   {
     id: 'grand_mosque',
-    name: 'Imam Turki bin Abdullah Mosque',
+    name: 'جامع الإمام تركي بن عبدالله',
     arabicHint: 'جامع الإمام تركي بن عبدالله',
     x: 252,
     z: 82,
@@ -153,7 +153,7 @@ export const LANDMARKS: LandmarkDef[] = [
     depth: 86,
     visitRadius: 70,
     color: '#f2dfb8',
-    description: 'Serene grand sanctuary with colonnaded courtyards, twin minarets, and central dome.',
+    description: 'جامع كبير بمئذنتين وقبة وسطية.',
     type: 'grand_mosque',
   },
 ];
@@ -162,7 +162,7 @@ export const LANDMARKS: LandmarkDef[] = [
 export const BUSINESSES: BusinessDef[] = [
   {
     id: 'page_shawarma',
-    name: 'Page Shawarma House',
+    name: 'بيت شاورما بيج',
     category: 'shawarma',
     x: 36,
     z: 36,
@@ -175,11 +175,11 @@ export const BUSINESSES: BusinessDef[] = [
     wallColor: '#ded1bd',
     hasInterior: true,
     interiorTheme: 'shawarma',
-    tagline: 'Charcoal Shawarma · Fresh Saj',
+    tagline: 'شاورما على الفحم · صاج طازج',
   },
   {
     id: 'careplus_pharmacy',
-    name: 'CarePlus Pharmacy',
+    name: 'صيدلية كير بلس',
     category: 'pharmacy',
     x: 36,
     z: -4,
@@ -191,11 +191,11 @@ export const BUSINESSES: BusinessDef[] = [
     signAccent: '#34d399',
     wallColor: '#dde6ea',
     hasInterior: false,
-    tagline: '24-Hour Health & Wellness',
+    tagline: 'مفتوحة ٢٤ ساعة',
   },
   {
     id: 'apex_garage',
-    name: 'Apex Motors Garage',
+    name: 'قراج أبيكس',
     category: 'garage',
     x: -54,
     z: 38,
@@ -208,11 +208,11 @@ export const BUSINESSES: BusinessDef[] = [
     wallColor: '#212c3e',
     hasInterior: true,
     interiorTheme: 'garage',
-    tagline: 'Showroom · Paint · Fleet',
+    tagline: 'معرض · صبغ · سيارات',
   },
   {
     id: 'diriyah_coffee',
-    name: 'Diriyah Roast Coffee',
+    name: 'قهوة الدرعية',
     category: 'coffee',
     x: -124,
     z: 34,
@@ -225,11 +225,11 @@ export const BUSINESSES: BusinessDef[] = [
     wallColor: '#dfd0ba',
     hasInterior: true,
     interiorTheme: 'coffee',
-    tagline: 'Specialty Arabic Coffee & Espresso',
+    tagline: 'قهوة عربية وإسبريسو',
   },
   {
     id: 'najd_heritage_kitchen',
-    name: 'Najd Heritage Kitchen',
+    name: 'مطبخ نجد التراثي',
     category: 'saudi_restaurant',
     x: 118,
     z: 42,
@@ -242,11 +242,11 @@ export const BUSINESSES: BusinessDef[] = [
     wallColor: '#d9bfa0',
     hasInterior: true,
     interiorTheme: 'saudi',
-    tagline: 'Traditional Kabsa & Majlis Dining',
+    tagline: 'كبسة تقليدية ومجلس',
   },
   {
     id: 'smash_burger',
-    name: 'Smash Burger Lab',
+    name: 'سماش برجر',
     category: 'burger',
     x: -206,
     z: -32,
@@ -258,11 +258,11 @@ export const BUSINESSES: BusinessDef[] = [
     signAccent: '#f97316',
     wallColor: '#d2c9c2',
     hasInterior: false,
-    tagline: 'Double Wagyu Smashburgers',
+    tagline: 'برجر واغيو دبل',
   },
   {
     id: 'milano_pizza',
-    name: 'Milano Pizza Co.',
+    name: 'بيتزا ميلانو',
     category: 'pizza',
     x: -250,
     z: -32,
@@ -274,11 +274,11 @@ export const BUSINESSES: BusinessDef[] = [
     signAccent: '#f87171',
     wallColor: '#ede0d4',
     hasInterior: false,
-    tagline: 'Wood-Fired Artisan Pizza',
+    tagline: 'بيتزا على الحطب',
   },
   {
     id: 'fresh_market',
-    name: 'Riyadh Fresh Market',
+    name: 'سوبرماركت الرياض',
     category: 'supermarket',
     x: 36,
     z: -70,
@@ -291,11 +291,11 @@ export const BUSINESSES: BusinessDef[] = [
     wallColor: '#e9ecef',
     hasInterior: true,
     interiorTheme: 'grocery',
-    tagline: '24/7 Groceries · Cash Register Inside',
+    tagline: 'بقالة ٢٤ ساعة · كاشير داخل',
   },
   {
     id: 'olaya_apparel',
-    name: 'Olaya Apparel',
+    name: 'ملابس العليا',
     category: 'clothing',
     x: -36,
     z: 118,
@@ -307,11 +307,11 @@ export const BUSINESSES: BusinessDef[] = [
     signAccent: '#e2c275',
     wallColor: '#f1eee8',
     hasInterior: false,
-    tagline: 'Luxury Fashion & Tailoring',
+    tagline: 'أزياء وخياطة فخمة',
   },
   {
     id: 'al_riyadh_bank',
-    name: 'Al-Riyadh Private Bank',
+    name: 'بنك الرياض',
     category: 'bank',
     x: -38,
     z: -28,
@@ -324,11 +324,11 @@ export const BUSINESSES: BusinessDef[] = [
     wallColor: '#d7dce3',
     hasInterior: true,
     interiorTheme: 'bank',
-    tagline: 'Withdraw Cash · Wealth & Banking',
+    tagline: 'اسحب فلوس · خدمات بنكية',
   },
   {
     id: 'apex_mall',
-    name: 'Apex Luxury Mall',
+    name: 'مول أبيكس الفخم',
     category: 'mall',
     x: 256,
     z: -80,
@@ -340,11 +340,11 @@ export const BUSINESSES: BusinessDef[] = [
     signAccent: '#e5b85c',
     wallColor: '#e6dfd3',
     hasInterior: false,
-    tagline: 'Flagship Boutiques & Dining Terrace',
+    tagline: 'محلات فخمة ومطاعم',
   },
   {
     id: 'fuelpoint',
-    name: 'FuelPoint Express',
+    name: 'محطة البنزين',
     category: 'gas_station',
     x: -116,
     z: 112,
@@ -356,16 +356,16 @@ export const BUSINESSES: BusinessDef[] = [
     signAccent: '#f59e0b',
     wallColor: '#e5e7eb',
     hasInterior: false,
-    tagline: '95 / 98 Octane · Quick Charge',
+    tagline: 'بنزين ٩٥ و٩٨ · شحن سريع',
   },
 ];
 
 // Green parks for visual relief, palms & walkways
 export const PARKS: Array<{ x: number; z: number; w: number; d: number; name: string }> = [
-  { x: -78, z: 92, w: 48, d: 34, name: 'Al-Olaya Palm Park' },
-  { x: 96, z: 102, w: 44, d: 38, name: 'Faisaliah Gardens' },
-  { x: -250, z: 245, w: 92, d: 88, name: 'King Abdullah Oasis Park' },
-  { x: 245, z: 245, w: 92, d: 88, name: 'Salam Heritage Park' },
+  { x: -78, z: 92, w: 48, d: 34, name: 'حديقة نخيل العليا' },
+  { x: 96, z: 102, w: 44, d: 38, name: 'حدائق الفيصلية' },
+  { x: -250, z: 245, w: 92, d: 88, name: 'واحة الملك عبدالله' },
+  { x: 245, z: 245, w: 92, d: 88, name: 'حديقة السلام التراثية' },
 ];
 
 // Small paved vehicle drop-off/service zones connected to roads (cars cannot leave roads/zones onto sidewalks!)
@@ -435,15 +435,15 @@ export function isOnDrivableSurface(x: number, z: number, margin = 1.25): boolea
 }
 
 export function getDistrictName(x: number, z: number): string {
-  if (Math.hypot(x - -250, z - -250) < 120) return 'KAFD Financial District';
-  if (Math.hypot(x - -250, z - 82) < 125) return 'Boulevard City';
-  if (Math.hypot(x - 252, z - -250) < 125) return 'Kingdom Arena District';
-  if (Math.hypot(x - 88, z - 250) < 105) return 'Al-Masmak Old City';
-  if (Math.hypot(x - -88, z - 250) < 115) return 'Al-Murabba Heritage';
-  if (Math.hypot(x - 252, z - 82) < 110) return 'Qasr Al-Hukm Quarter';
-  if (x < 0 && z < 0) return 'Al-Olaya West';
-  if (x >= 0 && z < 0) return 'Al-Olaya East';
-  if (Math.abs(x) < 28) return 'King Fahd Boulevard';
-  if (Math.abs(z) < 24) return 'Tahlia Street';
-  return 'Central Riyadh';
+  if (Math.hypot(x - -250, z - -250) < 120) return 'مركز الملك عبدالله المالي';
+  if (Math.hypot(x - -250, z - 82) < 125) return 'بوليفارد سيتي';
+  if (Math.hypot(x - 252, z - -250) < 125) return 'حي المملكة أرينا';
+  if (Math.hypot(x - 88, z - 250) < 105) return 'حي المصمك القديم';
+  if (Math.hypot(x - -88, z - 250) < 115) return 'حي المربع التراثي';
+  if (Math.hypot(x - 252, z - 82) < 110) return 'حي قصر الحكم';
+  if (x < 0 && z < 0) return 'العليا الغربية';
+  if (x >= 0 && z < 0) return 'العليا الشرقية';
+  if (Math.abs(x) < 28) return 'طريق الملك فهد';
+  if (Math.abs(z) < 24) return 'شارع التحلية';
+  return 'وسط الرياض';
 }

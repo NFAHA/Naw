@@ -752,16 +752,16 @@ export class GameEngine {
     const labels: Record<CameraMode, string> = {
       chase: 'Chase Follow',
       far: 'Wide View',
-      hood: 'Cabin View',
-      topdown: 'Top-Down View',
-      cinematic: 'Cinematic Orbit',
+      hood: 'من داخل السيارة',
+      topdown: 'من فوق',
+      cinematic: 'سينمائية دائرية',
     };
     const idx = order.indexOf(this.cameraMode);
     this.cameraMode = order[(idx + 1) % order.length];
     this.camYawOffset = 0;
     this.walkCamYaw = this.playerYaw;
     this.audio.playButtonClick();
-    this.showToast(`Camera: ${labels[this.cameraMode]}`, 'Drag anytime to look around · Press V to recenter', 'info');
+    this.showToast(`الكاميرا: ${labels[this.cameraMode]}`, 'اسحب عشان تناظر حولك · اضغط V لرجوع الكاميرا', 'info');
     this.pushSnapshot();
   }
 
@@ -857,13 +857,13 @@ export class GameEngine {
     const unlocked = this.save.unlockedVehicles.includes(vehicleId);
     if (!unlocked) {
       if (this.save.coins < spec.price) {
-        this.showToast('Not enough coins', `Need ${spec.price.toLocaleString()} coins to unlock`, 'info');
+        this.showToast('فلوسك ما تكفي', `تحتاج ${spec.price.toLocaleString()} عملة عشان تفتحها`, 'info');
         return false;
       }
       this.save.coins -= spec.price;
       this.save.unlockedVehicles.push(vehicleId);
       this.audio.playMissionComplete();
-      this.showToast(`Unlocked ${spec.name}`, 'Ready to drive from the Garage', 'gold');
+      this.showToast(`فتحت ${spec.name} 🎉`, 'جاهزة للسواقة من القراج', 'gold');
     } else {
       this.audio.playButtonClick();
     }
@@ -882,11 +882,11 @@ export class GameEngine {
   public buyUpgrade(id: string, price: number, label: string, xpReward = 250): boolean {
     this.audio.unlock();
     if (this.save.ownedUpgrades.includes(id)) {
-      this.showToast('Already Owned', label, 'info');
+      this.showToast('عندك إياها أصلًا', label, 'info');
       return true;
     }
     if (this.save.coins < price) {
-      this.showToast('Not enough cash', `Need $${price.toLocaleString()} for ${label}`, 'info');
+      this.showToast('فلوسك ما تكفي', `تحتاج $${price.toLocaleString()} عشان ${label}`, 'info');
       return false;
     }
     this.save.coins -= price;
@@ -894,7 +894,7 @@ export class GameEngine {
     this.awardXp(xpReward);
     persistSave(this.save);
     this.audio.playMissionComplete();
-    this.showToast('Purchased!', label, 'gold');
+    this.showToast('اشتريتها! 🎉', label, 'gold');
     this.pushSnapshot();
     return true;
   }
@@ -906,7 +906,7 @@ export class GameEngine {
       this.save.xp -= needed;
       this.save.level += 1;
       needed = this.save.level * 100;
-      this.showToast(`Level ${this.save.level}!`, 'Riyadh explorer rank up', 'gold');
+      this.showToast(`المستوى ${this.save.level}! ⭐`, 'ترقيت، كمّل استكشاف الرياض', 'gold');
     }
   }
 
@@ -938,7 +938,7 @@ export class GameEngine {
     this.audio.playButtonClick();
     this.customWaypoint = target;
     if (target) {
-      this.showToast('Navigation set', target.name, 'info');
+      this.showToast('حطيت الوجهة 🧭', target.name, 'info');
     }
     this.pushSnapshot();
   }
@@ -960,7 +960,7 @@ export class GameEngine {
       this.player.root.position.set(x, 0, z);
     }
     this.screen = 'playing';
-    this.showToast('Arrived', name, 'info');
+    this.showToast('وصلت 🏁', name, 'info');
     this.pushSnapshot();
   }
 
@@ -994,11 +994,11 @@ export class GameEngine {
         if (door.business.category === 'garage') {
           this.setScreen('garage');
         } else if (door.targetOpen > 0.5) {
-          this.showToast(door.business.name, door.business.hasInterior ? 'Door opened — step inside!' : door.business.tagline, 'info');
+          this.showToast(door.business.name, door.business.hasInterior ? 'انفتح الباب — ادخل!' : door.business.tagline, 'info');
         }
       }
     } else if (this.interactPrompt.type === 'fuel') {
-      this.showToast('FuelPoint Express', 'Tank topped up! Ready to roll.', 'success');
+      this.showToast('محطة البنزين ⛽', 'عبّيت التانكي! جاهز تمشي.', 'success');
       this.audio.playMissionComplete();
     } else if (this.interactPrompt.type === 'bank_action') {
       this.bankWithdrawn = true;
@@ -1007,11 +1007,11 @@ export class GameEngine {
       this.awardXp(220);
       persistSave(this.save);
       this.audio.playMissionComplete();
-      this.showToast('Bank Withdrawal', 'Cash withdrawn from Al-Riyadh Bank', 'gold', bonus);
+      this.showToast('سحبت فلوس 💵', 'من بنك الرياض', 'gold', bonus);
       this.completeMissionByAction('bank_visit');
     } else if (this.interactPrompt.type === 'rob_store') {
       if (this.storeRobbedCooldown > 0) {
-        this.showToast('Register Empty', 'Come back later after restock', 'info');
+        this.showToast('الكاشير فاضي', 'ارجع بعد شوي', 'info');
       } else {
         this.storeRobbedCooldown = 90;
         this.crimePoints = Math.max(this.crimePoints, 11);
@@ -1022,7 +1022,7 @@ export class GameEngine {
         persistSave(this.save);
         this.audio.playMissionComplete();
         this.audio.playHorn();
-        this.showToast('GROCERY HEIST!', 'Escape to Boulevard City to lose police!', 'gold', loot);
+        this.showToast('سرقت السوبرماركت! 💰', 'اهرب لبوليفارد سيتي وضيّع الشرطة!', 'gold', loot);
         this.completeMissionByAction('rob_store');
       }
     }
@@ -1855,22 +1855,22 @@ export class GameEngine {
     }
 
     // Inside Al-Riyadh Bank: offer cash withdrawal action on foot!
-    if (this.insideBusinessName === 'Al-Riyadh Private Bank') {
+    if (this.insideBusinessName === 'بنك الرياض') {
       this.interactPrompt = {
         type: 'bank_action',
-        label: this.bankWithdrawn ? 'Withdraw Again' : 'Withdraw Cash',
-        sublabel: '+$1,500 · Al-Riyadh Bank',
+        label: this.bankWithdrawn ? 'اسحب مرة ثانية' : 'اسحب فلوس',
+        sublabel: '+$1,500 · بنك الرياض',
         targetId: 'al_riyadh_bank',
       };
       return;
     }
 
     // Inside Riyadh Fresh Market (Grocery Store): offer Rob Register interaction!
-    if (this.insideBusinessName === 'Riyadh Fresh Market') {
+    if (this.insideBusinessName === 'سوبرماركت الرياض') {
       this.interactPrompt = {
         type: 'rob_store',
-        label: this.storeRobbedCooldown > 0 ? 'Register Empty' : 'Rob Grocery Register',
-        sublabel: this.storeRobbedCooldown > 0 ? `Restock in ${Math.ceil(this.storeRobbedCooldown)}s` : '+$4,500 · High Risk',
+        label: this.storeRobbedCooldown > 0 ? 'الكاشير فاضي' : 'اسرق الكاشير',
+        sublabel: this.storeRobbedCooldown > 0 ? `يرجع بعد ${Math.ceil(this.storeRobbedCooldown)} ثانية` : '+$4,500 · خطر عالي',
         targetId: 'fresh_market',
       };
       return;
@@ -1890,8 +1890,8 @@ export class GameEngine {
       const owned = this.save.unlockedVehicles.includes(bestCar.spec.id);
       this.interactPrompt = {
         type: 'vehicle',
-        label: owned ? `Drive ${bestCar.spec.name}` : `Unlock ${bestCar.spec.name}`,
-        sublabel: owned ? bestCar.spec.subtitle : `${bestCar.spec.price.toLocaleString()} coins`,
+        label: owned ? `سق ${bestCar.spec.name}` : `افتح ${bestCar.spec.name}`,
+        sublabel: owned ? bestCar.spec.subtitle : `${bestCar.spec.price.toLocaleString()} عملة`,
         targetId: bestCar.spec.id,
       };
       return;
@@ -1904,21 +1904,21 @@ export class GameEngine {
         if (d.business.category === 'garage') {
           this.interactPrompt = {
             type: 'garage',
-            label: 'Open Apex Garage',
-            sublabel: 'Vehicles · Paint · Fleet',
+            label: 'افتح القراج',
+            sublabel: 'سيارات · صبغ · أسطول',
             targetId: d.business.id,
           };
         } else if (d.business.category === 'gas_station') {
           this.interactPrompt = {
             type: 'fuel',
-            label: 'FuelPoint Express',
-            sublabel: 'Refuel Vehicle',
+            label: 'محطة البنزين',
+            sublabel: 'عبّي بنزين',
             targetId: d.business.id,
           };
         } else {
           this.interactPrompt = {
             type: 'door',
-            label: d.targetOpen > 0.5 ? `Close ${d.business.name}` : `Enter ${d.business.name}`,
+            label: d.targetOpen > 0.5 ? `سكّر ${d.business.name}` : `ادخل ${d.business.name}`,
             sublabel: d.business.tagline,
             targetId: d.business.id,
           };
