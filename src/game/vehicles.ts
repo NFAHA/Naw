@@ -220,6 +220,23 @@ export function buildVehicleModel(
     root.add(skirt);
   }
 
+  // Door handles, door seams & side character line (less blocky flanks)
+  for (const sx of [-W * 0.508, W * 0.508]) {
+    const line = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, L * 0.62), chromeMat);
+    line.position.set(sx, beltY - lowerH * 0.18, -L * 0.02);
+    root.add(line);
+    for (const hz of [cabinZ + cabinL * 0.22, cabinZ - cabinL * 0.24]) {
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.3), chromeMat);
+      handle.position.set(sx, beltY - 0.09, hz);
+      root.add(handle);
+    }
+    for (const sz of [cabinZ + cabinL * 0.42, cabinZ - 0.02, cabinZ - cabinL * 0.44]) {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.02, lowerH * 0.72, 0.035), trimMat);
+      seam.position.set(sx, lowerY, sz);
+      root.add(seam);
+    }
+  }
+
   // Category-specific signature design details!
   if (spec.category === 'luxury_sedan') {
     // Upright stately Parthenon-inspired chrome grille & gold hood ornament

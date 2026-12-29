@@ -373,15 +373,15 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   mctx.fillStyle = '#f5b041';
   mctx.font = 'bold 34px sans-serif';
   mctx.textAlign = 'center';
-  mctx.fillText('PAGE SHAWARMA HOUSE', 256, 56);
+  mctx.fillText('بيت شاورما بيج', 256, 56);
   mctx.fillStyle = '#f8ebe0';
   mctx.font = '22px monospace';
   const items = [
-    ['Classic Chicken Shawarma', '14 SAR'],
-    ['Charcoal Beef Wrap', '19 SAR'],
-    ['Arabic Box Plate', '28 SAR'],
+    ['شاورما دجاج كلاسيك', '١٤ ريال'],
+    ['راب لحم على الفحم', '١٩ ريال'],
+    ['بوكس عربي', '٢٨ ريال'],
     ['Fresh Garlic & Saj Fries', '12 SAR'],
-    ['Mint Karak Tea', '7 SAR'],
+    ['كرك بالنعناع', '٧ ريال'],
   ];
   items.forEach(([label, price], idx) => {
     const yy = 104 + idx * 30;
@@ -416,11 +416,11 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   smX.textBaseline = 'middle';
   smX.shadowColor = 'rgba(0,0,0,0.45)';
   smX.shadowBlur = 10;
-  smX.fillText('Page', 36, 78);
+  smX.fillText('بيت', 36, 78);
   // Warm gold "Shawarma House"
   smX.fillStyle = '#facc15';
   smX.font = 'bold 46px sans-serif';
-  smX.fillText('Shawarma House', 36, 152);
+  smX.fillText('شاورما بيج', 36, 152);
   smX.shadowBlur = 0;
 
   // Crisp illustrated Shawarma Wrap on right side!
@@ -483,7 +483,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   phX.font = 'bold 58px sans-serif';
   phX.textAlign = 'left';
   phX.textBaseline = 'middle';
-  phX.fillText('Pharmacy', 152, 82);
+  phX.fillText('صيدلية', 152, 82);
   const pharmacySign = track(finalizeTexture(phC, 1, 1, maxAniso));
   pharmacySign.wrapS = THREE.ClampToEdgeWrapping;
   pharmacySign.wrapT = THREE.ClampToEdgeWrapping;
@@ -509,7 +509,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   blX.fillStyle = '#e5f0ff';
   blX.font = '600 32px sans-serif';
   blX.textAlign = 'center';
-  blX.fillText('Riyadh Boulevard', 256, 164);
+  blX.fillText('بوليفارد الرياض', 256, 164);
   const boulevardSign = track(finalizeTexture(blC, 1, 1, maxAniso));
   boulevardSign.wrapS = THREE.ClampToEdgeWrapping;
   boulevardSign.wrapT = THREE.ClampToEdgeWrapping;
@@ -555,10 +555,10 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   plX.fillStyle = '#ffffff';
   plX.font = 'bold 16px sans-serif';
   plX.textAlign = 'center';
-  plX.fillText('KSA', 22, 42);
+  plX.fillText('السعودية', 22, 42);
   plX.fillStyle = '#111827';
   plX.font = 'bold 38px sans-serif';
-  plX.fillText('RIYADH', 142, 48);
+  plX.fillText('الرياض', 142, 48);
   const riyadhPlate = track(finalizeTexture(plC, 1, 1, maxAniso));
   riyadhPlate.wrapS = THREE.ClampToEdgeWrapping;
   riyadhPlate.wrapT = THREE.ClampToEdgeWrapping;
@@ -602,15 +602,15 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 16b. Overhead Emerald-Green Saudi Highway Gantry Signs
   const highwayGantryKafd = track(
-    createHighwayGantryTexture('مركز الملك عبدالله المالي', 'KAFD', '↙  ↓', maxAniso)
+    createHighwayGantryTexture('مركز الملك عبدالله المالي', 'كافد', '↙  ↓', maxAniso)
   );
   const highwayGantryKingFahd = track(
-    createHighwayGantryTexture('طريق الملك فهد', 'King Fahd Road', '↓  ↘', maxAniso)
+    createHighwayGantryTexture('طريق الملك فهد', 'الرياض', '↓  ↘', maxAniso)
   );
 
   // 17. Boulevard LED Billboards
-  const billboard1 = track(createBillboardTexture('RIYADH SEASON', 'BOULEVARD NIGHTS · LIVE CONCERTS', '#0e172a', '#d4a64a', '#38bdf8', maxAniso));
-  const billboard2 = track(createBillboardTexture('APEX MOTORS', 'RIYADH FLAGSHIP SHOWROOM', '#180c0a', '#f5b041', '#f97316', maxAniso));
+  const billboard1 = track(createBillboardTexture('موسم الرياض', 'ليالي البوليفارد · حفلات مباشرة', '#0e172a', '#d4a64a', '#38bdf8', maxAniso));
+  const billboard2 = track(createBillboardTexture('أبيكس موتورز', 'معرض الرياض الرئيسي', '#180c0a', '#f5b041', '#f97316', maxAniso));
 
   return {
     roadNS,

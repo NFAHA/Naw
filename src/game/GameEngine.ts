@@ -257,7 +257,7 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 1.18;
     this.applyQualityPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -279,7 +279,7 @@ export class GameEngine {
 
     // Zero-404 procedural texture library
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.textures = createProceduralTextures(Math.min(8, maxAniso));
+    this.textures = createProceduralTextures(Math.min(16, maxAniso));
 
     // Sky & lighting rig
     this.sky = createSkySystem(this.scene, this.isSoftwareGl);
@@ -351,9 +351,9 @@ export class GameEngine {
     if (this.isSoftwareGl) {
       this.renderer.setPixelRatio(1);
     } else if (q === 'mobile') {
-      this.renderer.setPixelRatio(1);
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     } else if (q === 'balanced') {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     } else {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     }
@@ -805,8 +805,8 @@ export class GameEngine {
   public cycleCameraMode(): void {
     const order: CameraMode[] = ['chase', 'far', 'hood', 'topdown', 'cinematic'];
     const labels: Record<CameraMode, string> = {
-      chase: 'Chase Follow',
-      far: 'Wide View',
+      chase: 'مطاردة خلفية',
+      far: 'واسعة',
       hood: 'من داخل السيارة',
       topdown: 'من فوق',
       cinematic: 'سينمائية دائرية',
@@ -1777,7 +1777,7 @@ export class GameEngine {
       const turnRate = 1.5 + stars * 0.22;
       cop.yaw += THREE.MathUtils.clamp(diff, -turnRate * dt, turnRate * dt);
       const maxChase = 21 + stars * 3.4; // 1 star gentle, 5 stars relentless
-      const targetSpeed = dist > 7 ? Math.min(maxChase, 9 + dist * 0.4) : 0;
+      const targetSpeed = dist > 8.5 ? Math.min(maxChase, 9 + dist * 0.4) : Math.max(0, (dist - 6.2) * 2.2);
       cop.speed = THREE.MathUtils.lerp(cop.speed, targetSpeed, Math.min(1, dt * 2.4));
       const nx = cop.x + Math.sin(cop.yaw) * cop.speed * dt;
       const nz = cop.z + Math.cos(cop.yaw) * cop.speed * dt;
@@ -1847,6 +1847,192 @@ export class GameEngine {
     }
 
     return { x: rx, z: rz, hit };
+  }
+
+
+  // --- Vehicle-vs-vehicle collision (OBB / SAT) ---
+  // Cars used to interpenetrate: the player car had NO collision against
+  // parked/police cars (this.vehicles), so «سيارة داخلة سيارة الشرطة».
+  // Now every car is a solid oriented box; pairs are separated along the
+  // minimum translation axis with bounce + damage, at any speed.
+  private obbHit(
+    ax: number, az: number, aYaw: number, aHl: number, aHw: number,
+    bx: number, bz: number, bYaw: number, bHl: number, bHw: number
+  ): { nx: number; nz: number; depth: number } | null {
+    const dx = ax - bx;
+    const dz = az - bz;
+    const reach = aHl + bHl + 1;
+    if (dx * dx + dz * dz > reach * reach) return null;
+    const axes: Array<[number, number]> = [
+      [Math.sin(aYaw), Math.cos(aYaw)], [Math.cos(aYaw), -Math.sin(aYaw)],
+      [Math.sin(bYaw), Math.cos(bYaw)], [Math.cos(bYaw), -Math.sin(bYaw)],
+    ];
+    let bestDepth = Infinity;
+    let bestNx = 0;
+    let bestNz = 0;
+    for (const [ux, uz] of axes) {
+      const proj = (yaw: number, hl: number, hw: number) =>
+        Math.abs(ux * Math.sin(yaw) + uz * Math.cos(yaw)) * hl +
+        Math.abs(ux * Math.cos(yaw) - uz * Math.sin(yaw)) * hw;
+      const dist = dx * ux + dz * uz;
+      const overlap = proj(aYaw, aHl, aHw) + proj(bYaw, bHl, bHw) - Math.abs(dist);
+      if (overlap <= 0) return null;
+      if (overlap < bestDepth) {
+        bestDepth = overlap;
+        const sign = dist >= 0 ? 1 : -1;
+        bestNx = ux * sign;
+        bestNz = uz * sign;
+      }
+    }
+    return { nx: bestNx, nz: bestNz, depth: bestDepth };
+  }
+
+  private vehicleHalf(v: LiveVehicle): { hl: number; hw: number } {
+    return { hl: (v.spec.length / 2) * 0.97, hw: v.spec.width / 2 };
+  }
+
+  /** Would vehicle v at (x,z) overlap any other solid car? (anti-tunnel) */
+  private vehicleBlockedAt(v: LiveVehicle, x: number, z: number): boolean {
+    const h = this.vehicleHalf(v);
+    for (const o of this.vehicles) {
+      if (o === v) continue;
+      const oh = this.vehicleHalf(o);
+      if (this.obbHit(x, z, v.yaw, h.hl, h.hw, o.x, o.z, o.yaw, oh.hl, oh.hw)) return true;
+    }
+    for (const tc of this.cityLife.getTrafficColliders()) {
+      if (this.obbHit(x, z, v.yaw, h.hl, h.hw, tc.x, tc.z, tc.yaw, tc.hl, tc.hw)) return true;
+    }
+    return false;
+  }
+
+  private syncVehicleVisual(v: LiveVehicle): void {
+    v.visual.root.position.set(v.x, 0, v.z);
+    v.visual.root.rotation.y = v.yaw;
+  }
+
+  /** Separate all overlapping cars near the player; bounce + damage. */
+  private separateVehicles(): void {
+    const isPolice = (v: LiveVehicle) => this.policeVehicles.includes(v);
+    let activeImpact = 0;
+    let activeHitX = 0;
+    let activeHitZ = 0;
+    let activeHitPolice = false;
+
+    for (let iter = 0; iter < 3; iter++) {
+      // Live vehicles (player / police / parked) pairwise
+      for (let i = 0; i < this.vehicles.length; i++) {
+        const a = this.vehicles[i];
+        if (Math.hypot(a.x - this.playerX, a.z - this.playerZ) > 80) continue;
+        for (let j = i + 1; j < this.vehicles.length; j++) {
+          const b = this.vehicles[j];
+          const aMoves = a === this.activeVehicle || isPolice(a);
+          const bMoves = b === this.activeVehicle || isPolice(b);
+          if (!aMoves && !bMoves) continue; // parked vs parked: leave as placed
+          const ah = this.vehicleHalf(a);
+          const bh = this.vehicleHalf(b);
+          const hit = this.obbHit(a.x, a.z, a.yaw, ah.hl, ah.hw, b.x, b.z, b.yaw, bh.hl, bh.hw);
+          if (!hit) continue;
+          // Share the push: driven/police cars move more, parked cars shove a little
+          const wa = a === this.activeVehicle ? 0.55 : isPolice(a) ? 0.6 : 0.4;
+          const wb = b === this.activeVehicle ? 0.55 : isPolice(b) ? 0.6 : 0.4;
+          const total = wa + wb;
+          const pushA = (hit.depth * wa) / total + 0.01;
+          const pushB = (hit.depth * wb) / total + 0.01;
+          const ra = this.resolveCollisions(a.x + hit.nx * pushA, a.z + hit.nz * pushA, a.spec.width * 0.55, true);
+          a.x = ra.x; a.z = ra.z;
+          const rb = this.resolveCollisions(b.x - hit.nx * pushB, b.z - hit.nz * pushB, b.spec.width * 0.55, true);
+          b.x = rb.x; b.z = rb.z;
+          // Parked car gets shoved + slight yaw twist, like GTA
+          if (!bMoves) b.yaw += (hit.nx * Math.cos(b.yaw) - hit.nz * Math.sin(b.yaw)) * hit.depth * 0.04;
+          if (!aMoves) a.yaw -= (hit.nx * Math.cos(a.yaw) - hit.nz * Math.sin(a.yaw)) * hit.depth * 0.04;
+          this.syncVehicleVisual(a);
+          this.syncVehicleVisual(b);
+
+          if (iter === 0) {
+            for (const [v, other, nx, nz] of [
+              [a, b, hit.nx, hit.nz],
+              [b, a, -hit.nx, -hit.nz],
+            ] as Array<[LiveVehicle, LiveVehicle, number, number]>) {
+              if (v === this.activeVehicle) {
+                const rel = Math.abs(v.speed) + (isPolice(other) ? Math.abs(other.speed) * 0.7 : 0);
+                if (rel > activeImpact) {
+                  activeImpact = rel;
+                  activeHitX = other.x;
+                  activeHitZ = other.z;
+                  activeHitPolice = isPolice(other);
+                }
+                // Bounce: kill velocity into the other car, keep sliding
+                const vn = v.vx * nx + v.vz * nz;
+                if (vn < 0) {
+                  v.vx -= vn * nx * 1.35;
+                  v.vz -= vn * nz * 1.35;
+                }
+                v.speed *= 0.55;
+              } else if (isPolice(v)) {
+                v.speed *= 0.5; // ramming pushes, never merges
+              }
+            }
+          }
+        }
+      }
+
+      // Player + police vs moving traffic cars (solid OBB, not a small circle)
+      const movers = [this.activeVehicle, ...this.policeVehicles].filter(
+        (v): v is LiveVehicle => !!v
+      );
+      for (const v of movers) {
+        const h = this.vehicleHalf(v);
+        for (const tc of this.cityLife.getTrafficColliders()) {
+          const hit = this.obbHit(v.x, v.z, v.yaw, h.hl, h.hw, tc.x, tc.z, tc.yaw, tc.hl, tc.hw);
+          if (!hit) continue;
+          const r = this.resolveCollisions(v.x + hit.nx * (hit.depth + 0.01), v.z + hit.nz * (hit.depth + 0.01), v.spec.width * 0.55, true);
+          v.x = r.x; v.z = r.z;
+          this.syncVehicleVisual(v);
+          if (iter === 0) {
+            if (v === this.activeVehicle) {
+              if (Math.abs(v.speed) > activeImpact) {
+                activeImpact = Math.abs(v.speed);
+                activeHitX = tc.x;
+                activeHitZ = tc.z;
+                activeHitPolice = false;
+              }
+              const vn = v.vx * hit.nx + v.vz * hit.nz;
+              if (vn < 0) {
+                v.vx -= vn * hit.nx * 1.35;
+                v.vz -= vn * hit.nz * 1.35;
+              }
+              v.speed *= 0.55;
+            } else {
+              v.speed *= 0.5;
+            }
+          }
+        }
+      }
+    }
+
+    if (this.activeVehicle) {
+      this.playerX = this.activeVehicle.x;
+      this.playerZ = this.activeVehicle.z;
+      if (activeImpact > 0) {
+        this.applyCrashDamage(this.activeVehicle, activeImpact, activeHitX, activeHitZ);
+        if (activeImpact > 11 && this.ramCrimeCooldown <= 0) {
+          this.ramCrimeCooldown = 6;
+          this.addCrime(activeHitPolice ? 3 : 2);
+        }
+      }
+    } else {
+      // On foot: never stand inside a car body
+      for (const o of this.vehicles) {
+        const oh = this.vehicleHalf(o);
+        const hit = this.obbHit(this.playerX, this.playerZ, this.playerYaw, 0.42, 0.42, o.x, o.z, o.yaw, oh.hl, oh.hw);
+        if (hit) {
+          const r = this.resolveCollisions(this.playerX + hit.nx * (hit.depth + 0.01), this.playerZ + hit.nz * (hit.depth + 0.01), 0.45);
+          this.playerX = r.x;
+          this.playerZ = r.z;
+          this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
+        }
+      }
+    }
   }
 
   private getActiveMission() {
@@ -2067,6 +2253,11 @@ export class GameEngine {
         const sx = res.x + (v.vx * dt) / steps;
         const sz = res.z + (v.vz * dt) / steps;
         const r = this.resolveCollisions(sx, sz, spec.width * 0.62, true);
+        // Solid cars: never step inside another vehicle, at any speed
+        if (this.vehicleBlockedAt(v, r.x, r.z)) {
+          res = { x: res.x, z: res.z, hit: true };
+          break;
+        }
         res = { x: r.x, z: r.z, hit: res.hit || r.hit };
         if (r.hit) break;
       }
@@ -2127,25 +2318,6 @@ export class GameEngine {
         v.speed *= 0.72;
         v.vx *= 0.72;
         v.vz *= 0.72;
-      }
-
-      // Check traffic vehicle gentle bounce
-      for (const tc of this.cityLife.getTrafficColliders()) {
-        const dx = res.x - tc.x;
-        const dz = res.z - tc.z;
-        const minR = tc.r + spec.width * 0.55;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < minR * minR && dSq > 0.01) {
-          const d = Math.sqrt(dSq);
-          res.x += (dx / d) * (minR - d);
-          res.z += (dz / d) * (minR - d);
-          this.applyCrashDamage(v, Math.abs(v.speed), tc.x, tc.z);
-          if (Math.abs(v.speed) > 11 && this.ramCrimeCooldown <= 0) {
-            this.ramCrimeCooldown = 6;
-            this.addCrime(2);
-          }
-          v.speed *= 0.55;
-        }
       }
 
       v.x = res.x;
@@ -2256,6 +2428,7 @@ export class GameEngine {
     }
 
     this.updatePoliceChase(dt);
+    this.separateVehicles();
 
     // Bots wander; sudden «هيه ورع وش عندك تناظر؟» encounters
     this.bots.update(

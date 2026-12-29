@@ -89,38 +89,22 @@ input[type='range'].gold-slider::-moz-range-thumb {
    Everything shrinks, stacks become rows/grids, and the mission card
    moves to top-centre so it never hides behind the weapon buttons. */
 @media (orientation: landscape) and (max-height: 540px) {
-  /* --- left stack: compact --- */
+  /* --- left: compact status + menu --- */
   .hud-left { padding: 6px !important; padding-left: max(6px, env(safe-area-inset-left)) !important; gap: 4px !important; }
-  .hud-logo { gap: 5px !important; }
-  .hud-logo svg { width: 24px; height: 20px; }
-  .hud-logo-a { font-size: 14px !important; line-height: 1 !important; }
-  .hud-logo-b { display: none !important; } /* one-line logo in landscape */
-  .hud-cash { padding: 1px 4px 1px 6px !important; }
-  .hud-level, .hud-health, .hud-damage { padding: 2px 6px !important; gap: 5px !important; }
-  .hud-level > div, .hud-health > div, .hud-damage > div { width: 72px !important; }
-  .hud-damage-suffix { display: none; }
-  /* label-only bars in landscape (tracks return in portrait) */
-  .hud-level > div > div:last-child, .hud-health > div > div:last-child, .hud-damage > div > div:last-child { display: none; }
-  .hud-menu-stack { display: grid; grid-template-columns: repeat(4, 30px); gap: 4px; margin-top: 2px !important; }
-  .hud-menu-label { display: none !important; }
-  .hud-menu-btn { padding: 4px !important; justify-content: center; border-radius: 9px !important; }
-  /* --- right stack --- */
+  .hud-status { width: 118px !important; padding: 4px 8px !important; }
+  .hud-menubtn { padding: 5px 10px !important; }
+  .hud-menu-panel { width: 204px !important; }
+  .hud-menu-panel button { padding: 6px 2px !important; }
+  /* --- right: minimap + stars + mission --- */
   .hud-right { padding: 6px !important; padding-right: max(6px, env(safe-area-inset-right)) !important; gap: 4px !important; }
-  .hud-utils { display: grid !important; grid-template-columns: repeat(2, 28px); gap: 4px !important; }
-  .hud-utils button { width: 28px !important; height: 28px !important; padding: 0 !important; }
   .hud-minimap { width: 72px !important; height: 72px !important; }
-  /* mission card: top-centre under the online pills, one compact row */
-  .hud-mission {
-    position: fixed !important; top: 46px; left: 50%; transform: translateX(-50%);
-    width: min(300px, 42vw) !important; padding: 5px 10px !important; z-index: 25;
-  }
-  .hud-wanted { padding: 4px 8px !important; }
+  .hud-mission { max-width: 230px !important; }
+  .hud-wanted { padding: 3px 8px !important; }
   /* --- online + voice pills: one row --- */
-  .hud-online { flex-direction: row !important; width: auto !important; gap: 6px !important; top: max(6px, env(safe-area-inset-top)) !important; }
-  .hud-online > button { width: auto !important; padding: 5px 12px !important; }
+  .hud-online { flex-direction: row !important; flex-wrap: wrap; justify-content: center; max-width: 46vw; gap: 5px !important; top: max(6px, env(safe-area-inset-top)) !important; }
   .hud-online-panel {
-    position: fixed !important; top: 46px; left: 50%; transform: translateX(-50%);
-    max-height: calc(100dvh - 56px); overflow-y: auto;
+    position: fixed !important; top: 44px; left: 50%; transform: translateX(-50%);
+    max-height: calc(100dvh - 54px); overflow-y: auto;
   }
   /* --- weapon selector + hit: horizontal, above sprint/jump --- */
   .hud-weapon {

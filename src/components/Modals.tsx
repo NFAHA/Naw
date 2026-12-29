@@ -865,6 +865,19 @@ export function SettingsModal({
               </button>
             </div>
             <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-300">إخفاء الواجهة 🙈</span>
+              <button
+                onClick={() => onUpdate({ showHud: !(settings.showHud ?? true) })}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  !(settings.showHud ?? true)
+                    ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                    : 'bg-[#0d182d] text-slate-300 border-white/15'
+                }`}
+              >
+                {!(settings.showHud ?? true) ? 'مخفية 🙈' : 'ظاهرة'}
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
               <span className="text-xs text-slate-300">التوجيه</span>
               <div className="flex gap-1.5">
                 {(['buttons', 'wheel'] as const).map((st) => (

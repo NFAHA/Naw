@@ -16,7 +16,7 @@ export const PAINT_SWATCHES: PaintSwatch[] = [
 export const VEHICLE_SPECS: VehicleSpec[] = [
   {
     id: 'sovereign',
-    name: 'Al-Malik Sovereign',
+    name: 'الملك سوفرين',
     subtitle: 'سيدان فخمة',
     category: 'luxury_sedan',
     price: 0,
@@ -38,7 +38,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'dune_cruiser',
-    name: 'Dune Cruiser V8',
+    name: 'كروزر الكثبان V8',
     subtitle: 'جيب رحلات فخم',
     category: 'expedition_suv',
     price: 0,
@@ -59,7 +59,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'veloce_r88',
-    name: 'Veloce R88',
+    name: 'فيلوتشي R88',
     subtitle: 'سوبركار V12',
     category: 'supercar',
     price: 6500,
@@ -79,7 +79,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'rosso_strada',
-    name: 'Rosso Strada GT',
+    name: 'روسو سترادا GT',
     subtitle: 'رياضية فخمة',
     category: 'sports_car',
     price: 5500,
@@ -99,7 +99,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'goliath_g',
-    name: 'Goliath AMG-X',
+    name: 'جالوت AMG-X',
     subtitle: 'جيب مصفح فخم',
     category: 'luxury_suv_box',
     price: 4200,
@@ -119,7 +119,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'regent_rover',
-    name: 'Regent Autobiography',
+    name: 'ريجنت أوتوبيوغرافي',
     subtitle: 'جيب فخم مريح',
     category: 'luxury_suv_sleek',
     price: 3800,
@@ -140,7 +140,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'patrol_titan',
-    name: 'Desert Patrol Titan',
+    name: 'دورية الصحراء تايتان',
     subtitle: 'جيب صحراء قوي',
     category: 'patrol_suv',
     price: 2500,
@@ -160,7 +160,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'korsair_gt',
-    name: 'Korsair GT Coupe',
+    name: 'كورسير GT كوبيه',
     subtitle: 'كوبيه رياضية',
     category: 'sports_coupe',
     price: 2800,
@@ -180,7 +180,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'riyadh_hauler',
-    name: 'Riyadh Hauler 4x4',
+    name: 'شاحنة الرياض 4x4',
     subtitle: 'بيك أب قوي',
     category: 'pickup',
     price: 1800,
@@ -200,7 +200,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'city_taxi',
-    name: 'Riyadh Metro Taxi',
+    name: 'تاكسي الرياض',
     subtitle: 'تاكسي المدينة',
     category: 'taxi',
     price: 1000,
@@ -221,7 +221,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'interceptor',
-    name: 'Riyadh Interceptor',
+    name: 'دورية الرياض',
     subtitle: 'دورية الطرق',
     category: 'police',
     price: 4500,
@@ -242,7 +242,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'falcon_gt',
-    name: 'Falcon GT Coupe',
+    name: 'فالكون GT كوبيه',
     subtitle: 'كوبيه فضية',
     category: 'coupe_911',
     price: 7000,
@@ -262,7 +262,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'saqr_verde',
-    name: 'Saqr Verde V10',
+    name: 'صقر فيردي V10',
     subtitle: 'سوبركار خضراء',
     category: 'wedge_verde',
     price: 11000,
@@ -282,7 +282,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   },
   {
     id: 'azraq_w16',
-    name: 'Azraq W16 Hyper',
+    name: 'أزرق W16 هايبر',
     subtitle: 'هايبركار زرقاء',
     category: 'hyper_azraq',
     price: 20000,

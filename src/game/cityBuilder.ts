@@ -1290,7 +1290,7 @@ function buildLandmark(
       g.add(arch);
     }
     // Main grand Boulevard City entrance sign facing East toward the road drop-off lane!
-    const blvEntranceTex = createSignTexture('BOULEVARD CITY', 'DINING · SHOWS · FOUNTAINS · RIYADH', '#141c33', '#facc15');
+    const blvEntranceTex = createSignTexture('بوليفارد سيتي', 'مطاعم · عروض · نوافير · الرياض', '#141c33', '#facc15');
     const blvEntranceMat = new THREE.MeshStandardMaterial({
       map: blvEntranceTex,
       emissive: '#ffffff',
@@ -1745,7 +1745,7 @@ function buildBusiness(
     const PRODUCT_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#ec4899', '#a855f7', '#facc15', '#14b8a6', '#f97316', '#e2e8f0'];
     // One row of mixed products along Z (for gondola shelves) or X (wall shelves)
     const productRow = (cx: number, cy: number, cz: number, len: number, alongZ: boolean, palette = PRODUCT_COLORS) => {
-      const n = Math.max(3, Math.floor(len / 0.52));
+      const n = Math.max(3, Math.floor(len / 0.46));
       for (let i = 0; i < n; i++) {
         if (rnd() < 0.08) continue; // occasional gap, like a real shelf
         const off = -len / 2 + (i + 0.5) * (len / n);
@@ -1754,13 +1754,23 @@ function buildBusiness(
         const kind = rnd();
         const c = pick(palette);
         if (kind < 0.55) {
-          const h = 0.34 + rnd() * 0.22;
-          prodBoxes.push({ x: px, y: cy + h / 2, z: pz, w: 0.34, h, d: 0.3, c });
+          // Cereal/snack box with a white label band + coloured top flap,
+          // so it reads as real packaging, not a plain block
+          const h = 0.38 + rnd() * 0.24;
+          prodBoxes.push({ x: px, y: cy + h / 2, z: pz, w: 0.36, h, d: 0.3, c });
+          prodBoxes.push({ x: px, y: cy + h * 0.52, z: pz, w: 0.375, h: h * 0.34, d: 0.315, c: '#f8fafc' });
+          prodBoxes.push({ x: px, y: cy + h - 0.035, z: pz, w: 0.375, h: 0.07, d: 0.315, c: pick(palette) });
         } else if (kind < 0.8) {
-          prodCyls.push({ x: px, y: cy + 0.19, z: pz, w: 0.15, h: 0.38, d: 0.15, c }); // bottle
-          prodCyls.push({ x: px, y: cy + 0.42, z: pz, w: 0.07, h: 0.1, d: 0.07, c: '#f8fafc' }); // cap
+          // Bottle: body + white label band + neck + cap
+          prodCyls.push({ x: px, y: cy + 0.2, z: pz, w: 0.17, h: 0.4, d: 0.17, c });
+          prodCyls.push({ x: px, y: cy + 0.2, z: pz, w: 0.18, h: 0.16, d: 0.18, c: '#f8fafc' });
+          prodCyls.push({ x: px, y: cy + 0.44, z: pz, w: 0.09, h: 0.1, d: 0.09, c });
+          prodCyls.push({ x: px, y: cy + 0.52, z: pz, w: 0.075, h: 0.07, d: 0.075, c: pick(palette) });
         } else {
-          prodCyls.push({ x: px, y: cy + 0.14, z: pz, w: 0.17, h: 0.28, d: 0.17, c }); // can
+          // Can: body + silver top + label stripe
+          prodCyls.push({ x: px, y: cy + 0.15, z: pz, w: 0.19, h: 0.3, d: 0.19, c });
+          prodCyls.push({ x: px, y: cy + 0.15, z: pz, w: 0.2, h: 0.1, d: 0.2, c: '#f8fafc' });
+          prodCyls.push({ x: px, y: cy + 0.31, z: pz, w: 0.17, h: 0.025, d: 0.17, c: '#cbd5e1' });
         }
       }
     };
@@ -1772,6 +1782,8 @@ function buildBusiness(
         box(1.2, 0.07, len, '#f1f5f9', x, ly, z, { rough: 0.45 });
         box(0.05, 0.09, len, '#facc15', x - 0.62, ly + 0.02, z, { emissive: '#facc15', ei: 0.25 }); // price strip
         box(0.05, 0.09, len, '#facc15', x + 0.62, ly + 0.02, z, { emissive: '#facc15', ei: 0.25 });
+        box(0.04, 0.03, len, '#ffffff', x - 0.55, ly - 0.06, z, { emissive: '#ffffff', ei: 1.6 }); // shelf light
+        box(0.04, 0.03, len, '#ffffff', x + 0.55, ly - 0.06, z, { emissive: '#ffffff', ei: 1.6 });
         productRow(x - 0.33, ly + 0.04, z, len - 0.5, true, palette);
         productRow(x + 0.33, ly + 0.04, z, len - 0.5, true, palette);
       }
@@ -2153,7 +2165,7 @@ function buildBusiness(
     // Flush instanced products (one draw call per shape for the whole shop)
     const flush = (items: PBox[], geo: THREE.BufferGeometry) => {
       if (!items.length) return;
-      const inst = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.55 }), items.length);
+      const inst = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.05 }), items.length);
       const m4 = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const col = new THREE.Color();
@@ -2167,8 +2179,8 @@ function buildBusiness(
       g.add(inst);
     };
     flush(prodBoxes, new THREE.BoxGeometry(1, 1, 1));
-    flush(prodCyls, new THREE.CylinderGeometry(0.5, 0.5, 1, 10));
-    flush(prodBalls, new THREE.SphereGeometry(0.5, 10, 8));
+    flush(prodCyls, new THREE.CylinderGeometry(0.5, 0.5, 1, 14));
+    flush(prodBalls, new THREE.SphereGeometry(0.5, 14, 10));
 
     // Add outer perimeter wall colliders leaving doorway open so player can walk right in!
     const cos = Math.cos(biz.rotation);
@@ -2849,7 +2861,7 @@ function populateSaudiHeritage(
       const a = (i / 12) * Math.PI * 2;
       palmSpots.push({ x: cx + Math.cos(a) * 48, z: cz + Math.sin(a) * 48, s: 0.95 + (i % 3) * 0.09 });
     }
-    addSign(cx - 40, cz - 48, 'قصر نجد', 'NAJD FORT OASIS', -Math.PI * 0.78);
+    addSign(cx - 40, cz - 48, 'قصر نجد', 'واحة نجدية', -Math.PI * 0.78);
   }
 
   // ============ 5) Najdi houses filling empty mid blocks ============

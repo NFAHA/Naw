@@ -223,6 +223,7 @@ export interface GameSettings {
   invertStickY: boolean; // عكس عصا يد التحكم (قدام/ورا)
   padSensitivity: number; // حساسية يد سوني 0.5..1.5
   showWeapon: boolean; // إظهار الخيزرانة/الشبشب وزر اضرب
+  showHud: boolean; // إظهار الواجهة أثناء اللعب (إخفاء الواجهة = false)
   audio: AudioSettings;
 }
 

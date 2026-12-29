@@ -104,13 +104,13 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 420;
-    const d = 125;
+    const d = 95;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
     sunLight.shadow.bias = -0.0005;
-    sunLight.shadow.normalBias = 0.04;
+    sunLight.shadow.normalBias = 0.03;
   }
   scene.add(sunLight);
   scene.add(sunLight.target);

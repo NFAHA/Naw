@@ -54,7 +54,7 @@ export interface CityLifeSystem {
     nightFactor: number,
     elapsed?: number
   ) => void;
-  getTrafficColliders: () => Array<{ x: number; z: number; r: number }>;
+  getTrafficColliders: () => Array<{ x: number; z: number; r: number; yaw: number; hl: number; hw: number }>;
   hitPedestrian: (playerX: number, playerZ: number, dirX: number, dirZ: number, range: number) => boolean;
   dispose: () => void;
 }
@@ -660,6 +660,9 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         x: c.mesh.position.x,
         z: c.mesh.position.z,
         r: c.isBus ? 3.2 : 2.1,
+        yaw: c.mesh.rotation.y,
+        hl: c.length / 2,
+        hw: c.isBus ? 1.35 : 1.05,
       })),
     hitPedestrian: (playerX, playerZ, dirX, dirZ, range) => {
       let best: Pedestrian | null = null;
