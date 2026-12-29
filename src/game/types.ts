@@ -17,6 +17,8 @@ export type CameraMode = 'chase' | 'far' | 'hood' | 'cinematic' | 'topdown';
 
 export type SteeringStyle = 'buttons' | 'wheel';
 
+export type WeaponId = 'cane' | 'slipper';
+
 export type GraphicsQuality = 'high' | 'balanced' | 'mobile';
 
 export type VehicleCategory =
@@ -266,6 +268,8 @@ export interface HudSnapshot {
   completedMissions: string[];
   waypoint: WaypointTarget | null;
   wantedLevel: number;
+  weapon: WeaponId;
+  hitCount: number;
   wantedTimer: number;
   storeRobbedCooldown: number;
   radio: RadioState;

@@ -21,6 +21,7 @@ import {
   TouchInputState,
   VehicleSpec,
   WaypointTarget,
+  WeaponId,
 } from './types';
 import { buildVehicleModel, VehicleVisual } from './vehicles';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
@@ -101,6 +102,10 @@ export class GameEngine {
   private toastCounter = 0;
   private wantedLevel = 0;
   private wantedTimer = 0;
+  private weapon: WeaponId = 'cane';
+  private hitCount = 0;
+  private lastSwingAt = -10;
+  private policeVehicle: LiveVehicle | null = null;
   private storeRobbedCooldown = 0;
   private bankWithdrawn = false;
   private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
@@ -221,6 +226,7 @@ export class GameEngine {
     // Player character with customizable outfits, hats & hair!
     this.player = buildPlayerCharacter(this.textures.contactShadow, this.textures.crownBack);
     this.player.applyStyle(this.save.characterStyle);
+    this.player.setWeapon(this.weapon);
     this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
     this.player.root.rotation.y = this.playerYaw;
     this.scene.add(this.player.root);
@@ -334,6 +340,12 @@ export class GameEngine {
         this.toggleHeadlights();
       } else if (code === 'KeyH' && this.activeVehicle) {
         this.audio.playHorn();
+      } else if (code === 'Digit1') {
+        this.selectWeapon('cane');
+      } else if (code === 'Digit2') {
+        this.selectWeapon('slipper');
+      } else if (code === 'KeyX') {
+        this.swingWeapon();
       } else if (code === 'KeyM') {
         this.setScreen('map');
       } else if (code === 'KeyG') {
@@ -757,6 +769,77 @@ export class GameEngine {
     v.speed *= 0.25;
   }
 
+  public selectWeapon(weapon: WeaponId): void {
+    this.audio.unlock();
+    this.weapon = weapon;
+    this.player.setWeapon(weapon);
+    this.audio.playButtonClick();
+    this.showToast(weapon === 'cane' ? 'خيزرانة 🎋' : 'شبشب 🩴', 'اضغط «اضرب» عشان تضرب الناس', 'info');
+    this.pushSnapshot();
+  }
+
+  public swingWeapon(): void {
+    if (this.screen !== 'playing' || this.activeVehicle) return;
+    if (this.elapsed - this.lastSwingAt < 0.42) return;
+    this.lastSwingAt = this.elapsed;
+    this.audio.unlock();
+    this.player.swingWeapon();
+    const dirX = Math.sin(this.playerYaw);
+    const dirZ = Math.cos(this.playerYaw);
+    const range = this.weapon === 'cane' ? 3.1 : 2.5;
+    const hit = this.cityLife.hitPedestrian(this.playerX, this.playerZ, dirX, dirZ, range);
+    if (hit) {
+      this.hitCount++;
+      if (this.hitCount % 5 === 0) {
+        this.wantedLevel = Math.min(3, Math.max(1, this.wantedLevel + 1));
+        this.wantedTimer = 45;
+        this.spawnPoliceIfNeeded();
+        this.showToast('الشرطة جاتك! 🚔', 'اهرب منهم لين يهدأ الوضع', 'gold');
+      } else {
+        this.showToast(this.weapon === 'cane' ? 'ضربة خيزرانة! 🎋' : 'ضربة شبشب! 🩴', `عدد الضربات: ${this.hitCount}`, 'success');
+      }
+    }
+    this.pushSnapshot();
+  }
+
+  private spawnPoliceIfNeeded(): void {
+    if (this.policeVehicle) return;
+    const spec = getVehicleSpec('interceptor');
+    const backX = this.playerX - Math.sin(this.playerYaw) * 42;
+    const backZ = this.playerZ - Math.cos(this.playerYaw) * 42;
+    const res = this.resolveCollisions(backX, backZ, 1.4);
+    this.policeVehicle = this.spawnVehicle(spec, res.x, res.z, this.playerYaw, spec.defaultColor);
+  }
+
+  private updatePoliceChase(dt: number): void {
+    const cop = this.policeVehicle;
+    if (!cop || this.wantedLevel <= 0 || cop === this.activeVehicle) return;
+    const dx = this.playerX - cop.x;
+    const dz = this.playerZ - cop.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 260) {
+      const res = this.resolveCollisions(this.playerX - Math.sin(this.playerYaw) * 55, this.playerZ - Math.cos(this.playerYaw) * 55, 1.4);
+      cop.x = res.x;
+      cop.z = res.z;
+    }
+    const targetYaw = Math.atan2(dx, dz);
+    let diff = targetYaw - cop.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    cop.yaw += THREE.MathUtils.clamp(diff, -1.6 * dt, 1.6 * dt);
+    const targetSpeed = dist > 7 ? Math.min(24, 8 + dist * 0.35) : 0;
+    cop.speed = THREE.MathUtils.lerp(cop.speed, targetSpeed, Math.min(1, dt * 2.2));
+    const nx = cop.x + Math.sin(cop.yaw) * cop.speed * dt;
+    const nz = cop.z + Math.cos(cop.yaw) * cop.speed * dt;
+    const res = this.resolveCollisions(nx, nz, 1.25);
+    cop.x = res.x;
+    cop.z = res.z;
+    cop.wheelSpin += cop.speed * dt * 2.2;
+    cop.visual.root.position.set(cop.x, 0, cop.z);
+    cop.visual.root.rotation.y = cop.yaw;
+    cop.visual.updateWheels(THREE.MathUtils.clamp(diff, -0.45, 0.45), cop.wheelSpin);
+  }
+
   private showToast(title: string, subtitle?: string, tone: 'gold' | 'info' | 'success' = 'info', amount?: number): void {
     this.toastCounter++;
     this.currentToast = { id: this.toastCounter, title, subtitle, tone, amount };
@@ -855,6 +938,12 @@ export class GameEngine {
         this.wantedTimer = Math.max(0, this.wantedTimer - dt);
         if (this.wantedTimer === 0 && this.wantedLevel > 0) {
           this.wantedLevel = 0;
+          this.hitCount = 0;
+          if (this.policeVehicle && this.policeVehicle !== this.activeVehicle) {
+            this.scene.remove(this.policeVehicle.visual.root);
+            this.vehicles = this.vehicles.filter((v) => v !== this.policeVehicle);
+            this.policeVehicle = null;
+          }
           this.showToast('Heat Cleared', 'You escaped the police!', 'success');
         }
       }
@@ -1121,6 +1210,8 @@ export class GameEngine {
       }
       this.insideBusinessName = inside;
     }
+
+    this.updatePoliceChase(dt);
 
     // Update nearby interact prompt
     this.updateInteractPrompt();
@@ -1430,6 +1521,8 @@ export class GameEngine {
       completedMissions: [...this.save.completedMissions],
       waypoint: this.customWaypoint,
       wantedLevel: this.wantedLevel,
+      weapon: this.weapon,
+      hitCount: this.hitCount,
       wantedTimer: Math.ceil(this.wantedTimer),
       storeRobbedCooldown: Math.ceil(this.storeRobbedCooldown),
       radio: { ...this.audio.radioState },

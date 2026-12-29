@@ -32,6 +32,9 @@ interface Pedestrian {
   dir: 1 | -1;
   speed: number;
   phase: number;
+  fleeTimer: number;
+  fleeVx: number;
+  fleeVz: number;
 }
 
 export interface CityLifeSystem {
@@ -43,6 +46,7 @@ export interface CityLifeSystem {
     nightFactor: number
   ) => void;
   getTrafficColliders: () => Array<{ x: number; z: number; r: number }>;
+  hitPedestrian: (playerX: number, playerZ: number, dirX: number, dirZ: number, range: number) => boolean;
   dispose: () => void;
 }
 
@@ -273,6 +277,9 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       dir,
       speed: opts.mode === 'idle' ? 0 : opts.speed ?? 1.6 + (opts.idx % 4) * 0.35,
       phase: opts.idx * 0.9,
+      fleeTimer: 0,
+      fleeVx: 0,
+      fleeVz: 0,
     });
   };
 
@@ -450,6 +457,35 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       }
 
       for (const p of pedestrians) {
+        if (p.fleeTimer > 0) {
+          p.fleeTimer -= dt;
+          p.phase += dt * 14;
+          p.mesh.position.x += p.fleeVx * dt;
+          p.mesh.position.z += p.fleeVz * dt;
+          p.mesh.position.y = Math.abs(Math.sin(p.phase)) * 0.32;
+          p.mesh.rotation.y = Math.atan2(p.fleeVx, p.fleeVz);
+          const runSwing = Math.sin(p.phase) * 0.85;
+          p.leftLeg.rotation.x = runSwing;
+          p.rightLeg.rotation.x = -runSwing;
+          if (p.leftArm && p.rightArm) {
+            p.leftArm.rotation.x = -2.7 + Math.sin(p.phase) * 0.3;
+            p.rightArm.rotation.x = -2.7 - Math.sin(p.phase) * 0.3;
+          }
+          if (p.fleeTimer <= 0) {
+            p.mesh.position.y = 0;
+            if (p.leftArm) p.leftArm.rotation.x = 0;
+            if (p.rightArm) p.rightArm.rotation.x = 0;
+            if (p.mode === 'line') {
+              if (p.axis === 'x') { p.pos = p.mesh.position.x; p.fixedCoord = p.mesh.position.z; }
+              else { p.pos = p.mesh.position.z; p.fixedCoord = p.mesh.position.x; }
+              p.minPos = Math.min(p.minPos, p.pos - 4);
+              p.maxPos = Math.max(p.maxPos, p.pos + 4);
+            } else if (p.mode === 'circle') {
+              p.orbitAngle = Math.atan2(p.mesh.position.z - (p.centerZ ?? 0), p.mesh.position.x - (p.centerX ?? 0));
+            }
+          }
+          continue;
+        }
         if (p.mode === 'idle') {
           p.phase += dt * 1.6;
           p.mesh.position.y = Math.sin(p.phase) * 0.015;
@@ -494,6 +530,38 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         z: c.mesh.position.z,
         r: c.isBus ? 3.2 : 2.1,
       })),
+    hitPedestrian: (playerX, playerZ, dirX, dirZ, range) => {
+      let best: Pedestrian | null = null;
+      let bestScore = Infinity;
+      for (const p of pedestrians) {
+        const dx = p.mesh.position.x - playerX;
+        const dz = p.mesh.position.z - playerZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > range) continue;
+        const dot = dist > 0.01 ? (dx * dirX + dz * dirZ) / dist : 1;
+        if (dot < 0.15 && dist > 1.6) continue;
+        const score = dist - dot * 1.2;
+        if (score < bestScore) { bestScore = score; best = p; }
+      }
+      if (!best) return false;
+      const startFlee = (p: Pedestrian, power: number) => {
+        let fx = p.mesh.position.x - playerX;
+        let fz = p.mesh.position.z - playerZ;
+        const d = Math.hypot(fx, fz);
+        if (d < 0.05) { fx = dirX; fz = dirZ; } else { fx /= d; fz /= d; }
+        p.fleeVx = (fx + dirX * 0.35) * power;
+        p.fleeVz = (fz + dirZ * 0.35) * power;
+        p.fleeTimer = 2.6;
+      };
+      startFlee(best, 6.4);
+      // Nearby crowd panics and runs too
+      for (const p of pedestrians) {
+        if (p === best) continue;
+        const d = Math.hypot(p.mesh.position.x - best.mesh.position.x, p.mesh.position.z - best.mesh.position.z);
+        if (d < 7) startFlee(p, 5.2);
+      }
+      return true;
+    },
     dispose: () => {},
   };
 }

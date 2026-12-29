@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CharacterStyle } from './types';
+import { CharacterStyle, WeaponId } from './types';
 
 export interface PlayerCharacter {
   root: THREE.Group;
@@ -12,6 +12,8 @@ export interface PlayerCharacter {
   ) => void;
   setSeatedScale: (scale: number) => void;
   applyStyle: (style: CharacterStyle) => void;
+  setWeapon: (weapon: WeaponId) => void;
+  swingWeapon: () => void;
 }
 
 function createShemaghTexture(): THREE.CanvasTexture {
@@ -253,6 +255,45 @@ export function buildPlayerCharacter(
   const rightArm = makeArm(0.44);
   rig.add(leftArm, rightArm);
 
+  // --- خيزرانة (bamboo cane) & شبشب (slipper) held in the right hand ---
+  const caneGroup = new THREE.Group();
+  const bambooMat = new THREE.MeshStandardMaterial({ color: '#c9a45c', roughness: 0.55 });
+  const bambooDarkMat = new THREE.MeshStandardMaterial({ color: '#8a6a33', roughness: 0.6 });
+  const caneShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 1.15, 8), bambooMat);
+  caneShaft.castShadow = true;
+  caneGroup.add(caneShaft);
+  for (let i = -2; i <= 2; i++) {
+    const node = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.045, 8), bambooDarkMat);
+    node.position.y = i * 0.22;
+    caneGroup.add(node);
+  }
+  const caneHook = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.024, 6, 12, Math.PI), bambooMat);
+  caneHook.position.y = 0.6;
+  caneGroup.add(caneHook);
+  caneGroup.position.set(0, -0.62, 0.06);
+  caneGroup.rotation.x = 1.15;
+  rightArm.add(caneGroup);
+
+  const slipperGroup = new THREE.Group();
+  const soleMat = new THREE.MeshStandardMaterial({ color: '#7c4a21', roughness: 0.7 });
+  const strapMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.55 });
+  const sole = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.045, 0.42), soleMat);
+  sole.castShadow = true;
+  const toe = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.045, 12), soleMat);
+  toe.position.z = 0.21;
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.028, 6, 12, Math.PI), strapMat);
+  strap.position.set(0, 0.02, 0.08);
+  strap.rotation.y = Math.PI / 2;
+  slipperGroup.add(sole, toe, strap);
+  slipperGroup.position.set(0, -0.66, 0.18);
+  slipperGroup.rotation.x = 0.5;
+  slipperGroup.visible = false;
+  rightArm.add(slipperGroup);
+
+  let swingTimer = 0;
+  let currentWeapon: WeaponId = 'cane';
+  const SWING_DURATION = 0.38;
+
   // Legs: pants + sneakers
   const legGeo = new THREE.BoxGeometry(0.26, 0.68, 0.28);
   const shoeGeo = new THREE.BoxGeometry(0.28, 0.18, 0.38);
@@ -325,6 +366,8 @@ export function buildPlayerCharacter(
     isSeated: boolean
   ) => {
     if (isSeated) {
+      caneGroup.visible = false;
+      slipperGroup.visible = false;
       shadow.visible = false;
       rig.scale.setScalar(seatedScale);
       rig.position.set(0, -0.82, 0.08);
@@ -336,6 +379,8 @@ export function buildPlayerCharacter(
       return;
     }
 
+    caneGroup.visible = currentWeapon === 'cane';
+    slipperGroup.visible = currentWeapon === 'slipper';
     rig.scale.setScalar(1);
     rig.position.x = 0;
     rig.position.z = 0;
@@ -370,6 +415,18 @@ export function buildPlayerCharacter(
       rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, 0, Math.min(1, dt * 12));
       rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, 0, Math.min(1, dt * 10));
     }
+
+    // Weapon swing overrides the right arm
+    if (swingTimer > 0) {
+      swingTimer = Math.max(0, swingTimer - dt);
+      const progress = 1 - swingTimer / SWING_DURATION;
+      rightArm.rotation.x = progress < 0.35
+        ? THREE.MathUtils.lerp(0, -2.5, progress / 0.35)
+        : THREE.MathUtils.lerp(-2.5, 0.7, (progress - 0.35) / 0.65);
+      rightArm.rotation.z = -Math.sin(progress * Math.PI) * 0.35;
+    } else {
+      rightArm.rotation.z = 0;
+    }
   };
 
   return {
@@ -379,5 +436,13 @@ export function buildPlayerCharacter(
       seatedScale = scale;
     },
     applyStyle,
+    setWeapon: (weapon: WeaponId) => {
+      currentWeapon = weapon;
+      caneGroup.visible = weapon === 'cane';
+      slipperGroup.visible = weapon === 'slipper';
+    },
+    swingWeapon: () => {
+      swingTimer = SWING_DURATION;
+    },
   };
 }

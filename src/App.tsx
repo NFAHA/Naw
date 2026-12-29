@@ -350,6 +350,48 @@ export default function App() {
             )}
           </div>
 
+          {/* خيزرانة / شبشب side selector + اضرب button (on foot only) */}
+          {!snap.isDriving && (
+            <div className="pointer-events-auto fixed right-[max(0.65rem,env(safe-area-inset-right))] top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2">
+              <div className="flex flex-col gap-1.5 bg-[#0a101d]/88 border border-white/20 rounded-2xl p-1.5 shadow-xl">
+                <button
+                  onClick={() => engine?.selectWeapon('cane')}
+                  aria-label="خيزرانة"
+                  className={`px-3 py-2 rounded-xl font-display font-bold text-sm cursor-pointer transition active:scale-95 ${
+                    snap.weapon === 'cane'
+                      ? 'bg-[#facc15] text-[#0a101d]'
+                      : 'bg-[#14233d] text-white hover:bg-[#1c2f52]'
+                  }`}
+                >
+                  🎋 خيزرانة
+                </button>
+                <button
+                  onClick={() => engine?.selectWeapon('slipper')}
+                  aria-label="شبشب"
+                  className={`px-3 py-2 rounded-xl font-display font-bold text-sm cursor-pointer transition active:scale-95 ${
+                    snap.weapon === 'slipper'
+                      ? 'bg-[#facc15] text-[#0a101d]'
+                      : 'bg-[#14233d] text-white hover:bg-[#1c2f52]'
+                  }`}
+                >
+                  🩴 شبشب
+                </button>
+              </div>
+              <button
+                onClick={() => engine?.swingWeapon()}
+                aria-label="اضرب"
+                className="w-[74px] h-[74px] rounded-full bg-red-600 hover:bg-red-500 border-4 border-red-300/70 text-white font-display font-bold text-lg shadow-[0_10px_28px_rgba(220,38,38,0.55)] cursor-pointer transition active:scale-90"
+              >
+                اضرب
+              </button>
+              {snap.hitCount > 0 && (
+                <div className="bg-[#0a101d]/88 border border-red-400/50 rounded-full px-3 py-1 text-xs font-display font-bold text-red-200 shadow-lg">
+                  الضربات: {snap.hitCount}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Center Toast Notification */}
           {snap.toast && (
             <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-40">
