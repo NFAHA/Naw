@@ -10,6 +10,7 @@ import {
   generateRoomCode,
   normalizeRoomCode,
 } from './multiplayer';
+import { GroundNavLine } from './navigation';
 import { buildPlayerCharacter, PlayerCharacter } from './player';
 import { createSkySystem, SkySystem } from './sky';
 import { loadSave, persistSave } from './storage';
@@ -83,6 +84,7 @@ export class GameEngine {
   private vehicles: LiveVehicle[] = [];
   private beaconGroup!: THREE.Group;
   private beaconRing!: THREE.Mesh;
+  private navLine!: GroundNavLine;
   private audio!: AudioEngine;
 
   // Game state
@@ -289,6 +291,10 @@ export class GameEngine {
     pillar.position.y = 55;
     this.beaconGroup.add(this.beaconRing, pillar);
     this.scene.add(this.beaconGroup);
+
+    // Forza-style glowing arrow line on the ground to the destination
+    this.navLine = new GroundNavLine();
+    this.scene.add(this.navLine.group);
 
     // Set initial hero boulevard camera framing Kingdom Centre, Al Faisaliah, Saudi Flag, White Sovereign & Page Shawarma House
     this.camera.position.set(18.6, 3.1, 60.5);
@@ -1303,6 +1309,18 @@ export class GameEngine {
       } else {
         this.beaconGroup.visible = false;
       }
+      // Ground arrow line to the destination; clear custom waypoint on arrival
+      if (
+        this.customWaypoint &&
+        Math.hypot(this.playerX - this.customWaypoint.x, this.playerZ - this.customWaypoint.z) < 14
+      ) {
+        this.customWaypoint = null;
+        this.showToast('وصلت 🏁', 'وصلت وجهتك', 'success');
+        this.pushSnapshot();
+      }
+      const navTarget = this.customWaypoint ?? (activeMission ? { x: activeMission.targetX, z: activeMission.targetZ } : null);
+      this.navLine.setTarget(navTarget);
+      this.navLine.update(this.playerX, this.playerZ, dt, this.elapsed);
 
       this.updateCamera(dt);
     }

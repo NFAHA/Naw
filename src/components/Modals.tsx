@@ -242,7 +242,7 @@ export function MissionsModal({ completed, onTrack, onFastTravel, onClose }: Mis
 /* ==================== FULL INTERACTIVE 3D CITY MAP ==================== */
 interface CityMapModalProps {
   snap: HudSnapshot;
-  onSetWaypoint: (target: WaypointTarget) => void;
+  onSetWaypoint: (target: WaypointTarget | null) => void;
   onFastTravel: (x: number, z: number, name: string) => void;
   onClose: () => void;
 }
@@ -633,6 +633,14 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
 
           {/* Destinations sidebar */}
           <div className="overflow-y-auto custom-scroll p-3 space-y-1.5 max-h-[260px] md:max-h-full">
+            {snap.waypoint && (
+              <button
+                onClick={() => onSetWaypoint(null)}
+                className="w-full px-3 py-2 rounded-lg bg-red-500/20 border border-red-400/40 text-red-200 text-xs font-bold cursor-pointer"
+              >
+                ✖ إلغاء الوجهة ({snap.waypoint.name})
+              </button>
+            )}
             <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-1">Landmarks</div>
             {LANDMARKS.map((lm) => (
               <div key={lm.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
