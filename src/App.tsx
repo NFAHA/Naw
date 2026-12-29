@@ -93,6 +93,9 @@ export default function App() {
   const [snap, setSnap] = useState<HudSnapshot | null>(null);
   const [showOnline, setShowOnline] = useState(false);
   const [nameInput, setNameInput] = useState('');
+  const [codeInput, setCodeInput] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [copied, setCopied] = useState('');
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -575,7 +578,9 @@ export default function App() {
             />
             <span className="font-display font-bold text-xs sm:text-sm text-white">
               {snap.onlineStatus === 'online'
-                ? `أونلاين: ${snap.onlineCount}`
+                ? snap.roomCode
+                  ? `🏠 ${snap.roomCode} • ${snap.onlineCount}`
+                  : `أونلاين: ${snap.onlineCount}`
                 : snap.onlineStatus === 'connecting'
                 ? 'يتصل بالأونلاين…'
                 : 'الأونلاين مقطوع'}
@@ -583,11 +588,94 @@ export default function App() {
           </button>
 
           {showOnline && (
-            <div className="w-[260px] bg-[#070f1e]/96 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl text-center">
+            <div className="w-[280px] bg-[#070f1e]/96 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl text-center">
               <div className="font-display font-bold text-white text-base mb-1">سيرفر الأخويا 🟢</div>
-              <div className="text-[11px] text-slate-300 mb-3">
-                ارسل رابط اللعبة لأخوياك ويدخلون معك بنفس المدينة، بدون حساب.
-              </div>
+
+              {snap.roomCode ? (
+                <>
+                  <div className="text-[11px] text-slate-300">أنت بغرفة خاصة. ارسل الكود لأخوياك:</div>
+                  <div
+                    dir="ltr"
+                    className="font-display font-black text-4xl tracking-[0.25em] text-[#facc15] my-2 select-all"
+                  >
+                    {snap.roomCode}
+                  </div>
+                  <div className="flex gap-2 mb-2">
+                    <button
+                      onClick={() => {
+                        const code = snap.roomCode ?? '';
+                        navigator.clipboard?.writeText(code).catch(() => undefined);
+                        setCopied('code');
+                        window.setTimeout(() => setCopied(''), 2000);
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-[#facc15] text-[#070f1e] font-display font-bold text-sm cursor-pointer active:scale-95"
+                    >
+                      {copied === 'code' ? 'تم النسخ ✅' : '📋 نسخ الكود'}
+                    </button>
+                    <button
+                      onClick={() => {
+                        const link = `${window.location.origin}${window.location.pathname}?room=${snap.roomCode}`;
+                        navigator.clipboard?.writeText(link).catch(() => undefined);
+                        setCopied('link');
+                        window.setTimeout(() => setCopied(''), 2000);
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-emerald-500 text-white font-display font-bold text-sm cursor-pointer active:scale-95"
+                    >
+                      {copied === 'link' ? 'تم النسخ ✅' : '🔗 نسخ رابط الدعوة'}
+                    </button>
+                  </div>
+                  <button
+                    onClick={() => engine?.leaveRoom()}
+                    className="w-full py-2 rounded-xl bg-[#0e1b33] border border-white/20 text-white font-display font-bold text-sm cursor-pointer active:scale-95 mb-3"
+                  >
+                    🌍 خروج للعب العام
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="text-[11px] text-slate-300 mb-3">
+                    أنت باللعب العام. سوّ غرفة خاصة بكود وارسله لأخوياك، أو ادخل بكودهم.
+                  </div>
+                  <button
+                    onClick={() => {
+                      setCodeError('');
+                      engine?.createRoom();
+                    }}
+                    className="w-full py-3 rounded-xl bg-[#facc15] text-[#070f1e] font-display font-black text-base cursor-pointer active:scale-95 mb-2"
+                  >
+                    🏠 إنشاء غرفة
+                  </button>
+                  <div className="flex gap-2 mb-1">
+                    <input
+                      value={codeInput}
+                      onChange={(e) => {
+                        setCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
+                        setCodeError('');
+                      }}
+                      maxLength={6}
+                      dir="ltr"
+                      placeholder="ABC123"
+                      className="flex-1 min-w-0 bg-[#0e1b33] border border-white/20 rounded-xl px-3 py-2.5 text-white text-center font-display font-black text-lg tracking-[0.3em] outline-none focus:border-[#facc15]"
+                    />
+                    <button
+                      onClick={() => {
+                        if (engine?.joinRoom(codeInput)) {
+                          setCodeInput('');
+                          setCodeError('');
+                        } else {
+                          setCodeError('الكود لازم 6 حروف وأرقام. تأكد منه.');
+                        }
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-emerald-500 text-white font-display font-black text-sm cursor-pointer active:scale-95"
+                    >
+                      دخول بكود
+                    </button>
+                  </div>
+                  {codeError && <div className="text-[11px] text-red-400 mb-2">{codeError}</div>}
+                  <div className="mb-3" />
+                </>
+              )}
+
               <div className="text-right text-xs font-bold text-[#facc15] mb-1">اسمك باللعبة</div>
               <div className="flex gap-2 mb-3">
                 <input
@@ -605,7 +693,7 @@ export default function App() {
                 </button>
               </div>
               <div className="text-right text-xs font-bold text-[#facc15] mb-1">
-                داخلين الحين ({snap.onlineCount})
+                داخلين معك الحين ({snap.onlineCount})
               </div>
               <ul className="text-right text-sm text-white space-y-1 max-h-36 overflow-y-auto">
                 <li>🟢 {snap.playerName} (أنت)</li>
@@ -615,7 +703,9 @@ export default function App() {
               </ul>
               {snap.onlineNames.length === 0 && (
                 <div className="text-[11px] text-slate-400 mt-2">
-                  ما فيه أحد غيرك الحين. ارسل الرابط لأخوياك.
+                  {snap.roomCode
+                    ? 'ما فيه أحد بغرفتك الحين. ارسل الكود لأخوياك.'
+                    : 'ما فيه أحد غيرك الحين. سوّ غرفة وارسل الكود لأخوياك.'}
                 </div>
               )}
             </div>

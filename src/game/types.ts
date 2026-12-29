@@ -281,6 +281,7 @@ export interface HudSnapshot {
   onlineCount: number;
   onlineNames: string[];
   playerName: string;
+  roomCode: string | null;
 }
 
 export interface TouchInputState {

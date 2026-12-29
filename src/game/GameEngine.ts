@@ -3,7 +3,13 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { AudioEngine } from './audio';
 import { buildRiyadhCity, CityBuildResult } from './cityBuilder';
 import { MISSIONS } from './missions';
-import { MultiplayerClient, OnlineStatus, PlayerStateMsg } from './multiplayer';
+import {
+  MultiplayerClient,
+  OnlineStatus,
+  PlayerStateMsg,
+  generateRoomCode,
+  normalizeRoomCode,
+} from './multiplayer';
 import { buildPlayerCharacter, PlayerCharacter } from './player';
 import { createSkySystem, SkySystem } from './sky';
 import { loadSave, persistSave } from './storage';
@@ -407,6 +413,32 @@ export class GameEngine {
       },
     });
     this.mp.connect();
+  }
+
+  /** Create a private room and return its 6-character code to share. */
+  public createRoom(): string {
+    const code = generateRoomCode();
+    this.mp?.setRoom(code);
+    this.showToast('سويت غرفة خاصة 🏠', `الكود: ${code} — ارسله لأخوياك`, 'info');
+    this.pushSnapshot();
+    return code;
+  }
+
+  /** Join a private room by code. Returns false if the code shape is wrong. */
+  public joinRoom(rawCode: string): boolean {
+    const code = normalizeRoomCode(rawCode);
+    if (!code) return false;
+    this.mp?.setRoom(code);
+    this.showToast('دخلت الغرفة 🏠', `كود الغرفة: ${code}`, 'info');
+    this.pushSnapshot();
+    return true;
+  }
+
+  /** Leave the private room and go back to the public quick-join room. */
+  public leaveRoom(): void {
+    this.mp?.setRoom(null);
+    this.showToast('رجعت للعب العام 🌍', 'كل اللي بدون كود يلعبون هنا', 'info');
+    this.pushSnapshot();
   }
 
   public setPlayerName(name: string): void {
@@ -1766,6 +1798,7 @@ export class GameEngine {
       onlineCount: this.remotePlayers.size + (this.onlineStatus === 'online' ? 1 : 0),
       onlineNames: [...this.remotePlayers.values()].map((rp) => rp.state.name),
       playerName: this.mp ? this.mp.name : '',
+      roomCode: this.mp ? this.mp.roomCode : null,
     });
   }
 

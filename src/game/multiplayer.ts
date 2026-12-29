@@ -52,9 +52,41 @@ const BROKERS = [
   'wss://test.mosquitto.org:8081/mqtt',
 ];
 
-// One shared room for Le and his friends. The suffix keeps casual broker
-// traffic out; it is not a secret and carries no personal data.
-const ROOM_TOPIC = 'apex-drop-riyadh/le-room-8f42kq/players';
+// Public quick-join room (everyone without a code meets here).
+const PUBLIC_TOPIC = 'apex-drop-riyadh/le-room-8f42kq/players';
+// Private rooms are scoped by their 6-character code, Among Us style:
+// only players who entered the same code share a topic and see each other.
+const ROOM_KEY = 'apex-drop-room-code';
+// Unambiguous alphabet: no I/L/O/0/1 so codes are easy to read and type.
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateRoomCode(): string {
+  let code = '';
+  for (let i = 0; i < 6; i++) code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  return code;
+}
+
+export function normalizeRoomCode(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 6) return null;
+  for (const ch of code) if (!CODE_CHARS.includes(ch)) return null;
+  return code;
+}
+
+function topicForRoom(code: string | null): string {
+  return code ? `apex-drop-riyadh/room-${code}/players` : PUBLIC_TOPIC;
+}
+
+function loadRoomCode(): string | null {
+  try {
+    const fromUrl = normalizeRoomCode(new URLSearchParams(window.location.search).get('room'));
+    if (fromUrl) return fromUrl;
+    return normalizeRoomCode(window.localStorage.getItem(ROOM_KEY));
+  } catch {
+    return null;
+  }
+}
 export const MAX_PEERS = 24;
 const NAME_KEY = 'apex-drop-player-name';
 
@@ -118,7 +150,7 @@ function packet(headerByte: number, body: number[]): Uint8Array<ArrayBuffer> {
   return new Uint8Array([headerByte, ...encodeRemainingLength(body.length), ...body]);
 }
 
-function buildConnect(clientId: string, willPayload: string): Uint8Array<ArrayBuffer> {
+function buildConnect(clientId: string, topic: string, willPayload: string): Uint8Array<ArrayBuffer> {
   // flags: clean session (0x02) + will flag (0x04), will QoS 0, will not retained
   const body = [
     ...encodeString('MQTT'),
@@ -127,18 +159,18 @@ function buildConnect(clientId: string, willPayload: string): Uint8Array<ArrayBu
     0,
     30, // keepalive seconds
     ...encodeString(clientId),
-    ...encodeString(ROOM_TOPIC),
+    ...encodeString(topic),
     ...encodeString(willPayload),
   ];
   return packet(0x10, body);
 }
 
-function buildSubscribe(): Uint8Array<ArrayBuffer> {
-  return packet(0x82, [0, 1, ...encodeString(ROOM_TOPIC), 0]);
+function buildSubscribe(topic: string): Uint8Array<ArrayBuffer> {
+  return packet(0x82, [0, 1, ...encodeString(topic), 0]);
 }
 
-function buildPublish(payload: string): Uint8Array<ArrayBuffer> {
-  return packet(0x30, [...encodeString(ROOM_TOPIC), ...Array.from(new TextEncoder().encode(payload))]);
+function buildPublish(topic: string, payload: string): Uint8Array<ArrayBuffer> {
+  return packet(0x30, [...encodeString(topic), ...Array.from(new TextEncoder().encode(payload))]);
 }
 
 const PINGREQ = new Uint8Array([0xc0, 0x00]);
@@ -150,6 +182,8 @@ export class MultiplayerClient {
   public readonly id = randomId();
   public name: string;
   public status: OnlineStatus = 'offline';
+  /** Current private room code, or null for the public quick-join room. */
+  public roomCode: string | null;
 
   private cb: Callbacks;
   private ws: WebSocket | null = null;
@@ -161,10 +195,12 @@ export class MultiplayerClient {
   private disposed = false;
   private lastAcceptedAt = new Map<string, number>();
   private knownPeers = new Set<string>();
+  private intentionalClose = false;
 
   constructor(cb: Callbacks) {
     this.cb = cb;
     this.name = loadName();
+    this.roomCode = loadRoomCode();
   }
 
   public connect(): void {
@@ -184,7 +220,7 @@ export class MultiplayerClient {
 
     ws.onopen = () => {
       const will = JSON.stringify({ k: 'leave', id: this.id });
-      ws.send(buildConnect(`apex-${this.id}`, will));
+      ws.send(buildConnect(`apex-${this.id}`, topicForRoom(this.roomCode), will));
     };
     ws.onmessage = (ev: MessageEvent) => {
       if (ev.data instanceof ArrayBuffer) this.onBytes(new Uint8Array(ev.data));
@@ -199,6 +235,10 @@ export class MultiplayerClient {
     ws.onclose = () => {
       if (this.ws === ws) this.ws = null;
       this.stopPing();
+      if (this.intentionalClose) {
+        this.intentionalClose = false;
+        return;
+      }
       if (!this.disposed) {
         this.brokerIndex++;
         this.setStatus('offline');
@@ -214,6 +254,43 @@ export class MultiplayerClient {
     } catch {
       /* ignore */
     }
+  }
+
+  /** Switch rooms (null = public). Reconnects so will/subscribe use the new topic. */
+  public setRoom(code: string | null): void {
+    const next = code === null ? null : normalizeRoomCode(code);
+    if (code !== null && next === null) return;
+    if (next === this.roomCode) return;
+    // Say goodbye to the old room, then forget its players.
+    this.send(JSON.stringify({ k: 'leave', id: this.id }));
+    for (const peerId of this.knownPeers) this.cb.onPeerLeave(peerId);
+    this.knownPeers.clear();
+    this.lastAcceptedAt.clear();
+    this.roomCode = next;
+    try {
+      if (next) window.localStorage.setItem(ROOM_KEY, next);
+      else window.localStorage.removeItem(ROOM_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.stopPing();
+    if (this.ws) {
+      this.intentionalClose = true;
+      const old = this.ws;
+      this.ws = null;
+      try {
+        if (old.readyState === WebSocket.OPEN) old.send(DISCONNECT);
+        old.close();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.setStatus('offline');
+    if (!this.disposed) this.connect();
   }
 
   public publishState(state: Omit<PlayerStateMsg, 'id' | 'name'>): void {
@@ -284,7 +361,7 @@ export class MultiplayerClient {
   private send(payload: string): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.status !== 'online') return;
     try {
-      this.ws.send(buildPublish(payload));
+      this.ws.send(buildPublish(topicForRoom(this.roomCode), payload));
     } catch {
       /* ignore */
     }
@@ -333,7 +410,7 @@ export class MultiplayerClient {
       if (body.length >= 2 && body[1] === 0) {
         this.reconnectDelay = 2000;
         this.setStatus('online');
-        this.ws?.send(buildSubscribe());
+        this.ws?.send(buildSubscribe(topicForRoom(this.roomCode)));
         this.startPing();
       } else {
         this.ws?.close();
@@ -343,6 +420,8 @@ export class MultiplayerClient {
     if (type !== 3 || body.length < 2) return; // only PUBLISH matters
     const topicLen = (body[0] << 8) | body[1];
     if (body.length < 2 + topicLen) return;
+    const topic = new TextDecoder().decode(body.slice(2, 2 + topicLen));
+    if (topic !== topicForRoom(this.roomCode)) return; // other room: ignore
     const payload = new TextDecoder().decode(body.slice(2 + topicLen));
     if (payload.length > 2048) return;
     let msg: Record<string, unknown>;
