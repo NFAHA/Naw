@@ -398,6 +398,10 @@ export const SPAWN_CARS: Array<{
   { vehicleId: 'riyadh_hauler', x: -116, z: 112, yaw: Math.PI / 2 }, // FuelPoint gas station forecourt
   { vehicleId: 'city_taxi', x: 12.2, z: 8, yaw: Math.PI },
   { vehicleId: 'interceptor', x: -11.4, z: -18, yaw: 0 },
+  // New hero trio: silver coupe & green wedge on Apex Garage forecourt, blue hypercar on King Fahd curb
+  { vehicleId: 'falcon_gt', x: -64, z: 22, yaw: Math.PI / 2 },
+  { vehicleId: 'saqr_verde', x: -44, z: 22, yaw: Math.PI / 2 },
+  { vehicleId: 'azraq_w16', x: 11.8, z: -38, yaw: 0 },
 ];
 
 export const PLAYER_SPAWN = {

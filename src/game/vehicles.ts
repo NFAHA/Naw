@@ -30,7 +30,8 @@ export function buildVehicleModel(
   const L = spec.length;
   const W = spec.width;
   const H = spec.height;
-  const isLow = spec.category === 'supercar' || spec.category === 'sports_car' || spec.category === 'sports_coupe';
+  const isLow = spec.category === 'supercar' || spec.category === 'sports_car' || spec.category === 'sports_coupe' || spec.category === 'coupe_911' || spec.category === 'wedge_verde' || spec.category === 'hyper_azraq';
+  const isHeroTrio = spec.category === 'coupe_911' || spec.category === 'wedge_verde' || spec.category === 'hyper_azraq';
   const isSuv =
     spec.category === 'luxury_suv_box' ||
     spec.category === 'luxury_suv_sleek' ||
@@ -265,6 +266,80 @@ export function buildVehicleModel(
     const intake = new THREE.Mesh(new THREE.BoxGeometry(W * 0.6, lowerH * 0.32, 0.14), trimMat);
     intake.position.set(0, groundClearance + 0.22, L * 0.502);
     root.add(intake);
+  } else if (isHeroTrio) {
+    // Hero trio modelled from Le's reference (original style, no logos/badges)
+    const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.x = rx;
+      m.rotation.z = rz;
+      root.add(m);
+      return m;
+    };
+    const disc = (r: number, mat: THREE.Material, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.09, 20), mat);
+      m.rotation.x = Math.PI / 2;
+      m.position.set(x, y, z);
+      root.add(m);
+      return m;
+    };
+    const lightBar = (y: number) => box(W * 0.88, 0.09, 0.08, brakeLightMat, 0, y, -L * 0.505);
+    if (spec.category === 'coupe_911') {
+      // Round headlights on raised front fenders, full-width rear light bar
+      for (const sx of [-W * 0.36, W * 0.36]) {
+        box(0.42, 0.16, L * 0.3, paintMat, sx, beltY - 0.02, L * 0.34);
+        disc(0.19, trimMat, sx, beltY + 0.04, L * 0.5);
+        disc(0.145, headlightMat, sx, beltY + 0.04, L * 0.515);
+        box(W * 0.3, lowerH * 0.34, 0.12, trimMat, sx * 0.92, groundClearance + 0.2, L * 0.502);
+        disc(0.075, chromeMat, sx * 0.72, groundClearance + 0.16, -L * 0.51);
+      }
+      box(W * 0.34, lowerH * 0.3, 0.12, trimMat, 0, groundClearance + 0.18, L * 0.502);
+      lightBar(lowerY + lowerH * 0.34);
+      const deck = box(W * 0.86, 0.09, L * 0.24, paintMat, 0, beltY + 0.06, -L * 0.38, 0.22);
+      deck.castShadow = !isSimplified;
+      box(W * 0.8, 0.07, 0.3, trimMat, 0, beltY + 0.14, -L * 0.47, 0.35);
+    } else if (spec.category === 'wedge_verde') {
+      // Sharp wedge nose, Y-shaped lights, angular intakes, hex exhaust
+      const nose = box(W * 0.96, lowerH * 0.5, 0.7, paintMat, 0, lowerY - lowerH * 0.16, L * 0.44, 0.32);
+      nose.castShadow = !isSimplified;
+      for (const sx of [-W * 0.34, W * 0.34]) {
+        const sgn = Math.sign(sx);
+        box(0.34, 0.07, 0.1, headlightMat, sx, beltY - 0.06, L * 0.5, 0, sgn * 0.55);
+        box(0.26, 0.07, 0.1, headlightMat, sx - sgn * 0.1, beltY - 0.16, L * 0.5, 0, -sgn * 0.7);
+        box(W * 0.32, lowerH * 0.42, 0.14, trimMat, sx, groundClearance + 0.22, L * 0.5, 0, sgn * 0.18);
+        box(0.34, 0.08, 0.1, brakeLightMat, sx, lowerY + lowerH * 0.3, -L * 0.505, 0, -sgn * 0.5);
+        box(0.26, 0.08, 0.1, brakeLightMat, sx - sgn * 0.12, lowerY + lowerH * 0.18, -L * 0.505, 0, sgn * 0.65);
+        box(0.06, lowerH * 0.5, L * 0.2, trimMat, sgn * W * 0.505, lowerY, -L * 0.24, 0, 0);
+      }
+      box(W * 0.4, lowerH * 0.3, 0.12, trimMat, 0, groundClearance + 0.16, L * 0.5);
+      for (let i = 0; i < 4; i++) box(W * 0.6, 0.05, 0.16, trimMat, 0, beltY + 0.1 - i * 0.02, -L * (0.3 + i * 0.045), 0.3);
+      const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.16, 6), trimMat);
+      hex.rotation.x = Math.PI / 2;
+      hex.position.set(0, groundClearance + 0.24, -L * 0.51);
+      root.add(hex);
+      box(W * 0.92, 0.1, 0.34, trimMat, 0, beltY + 0.12, -L * 0.46, 0.18);
+    } else {
+      // Horseshoe grille, triple round lamps, C-line flank, full-width rear light
+      const shoe = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.065, 10, 24, Math.PI), chromeMat);
+      shoe.position.set(0, groundClearance + 0.52, L * 0.505);
+      root.add(shoe);
+      for (const sx of [-0.3, 0.3]) box(0.11, 0.5, 0.08, chromeMat, sx, groundClearance + 0.27, L * 0.505);
+      const grilleIn = disc(0.29, trimMat, 0, groundClearance + 0.42, L * 0.5);
+      grilleIn.scale.y = 1.25;
+      for (const sx of [-W * 0.34, W * 0.34]) {
+        for (let i = -1; i <= 1; i++) disc(0.07, headlightMat, sx + i * 0.17, beltY - 0.08, L * 0.505);
+        box(W * 0.3, lowerH * 0.36, 0.12, trimMat, sx, groundClearance + 0.2, L * 0.5);
+        const cline = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.035, 8, 28, Math.PI * 1.25), chromeMat);
+        cline.rotation.y = Math.PI / 2;
+        cline.rotation.x = 0.5;
+        cline.position.set(Math.sign(sx) * W * 0.51, lowerY + lowerH * 0.32, -L * 0.16);
+        root.add(cline);
+      }
+      box(W * 0.9, lowerH * 0.62, 0.1, trimMat, 0, lowerY, -L * 0.5);
+      lightBar(lowerY + lowerH * 0.36);
+      box(0.07, 0.34, L * 0.3, paintMat, 0, beltY + 0.16, -L * 0.34);
+      for (const ex of [-0.14, 0.14]) disc(0.07, chromeMat, ex, groundClearance + 0.18, -L * 0.515);
+    }
   } else if (spec.category === 'luxury_suv_box') {
     // Spare tire mounted on tailgate + roof rack + bold side exhaust
     const spare = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 16), trimMat);
@@ -362,6 +437,7 @@ export function buildVehicleModel(
   });
 
   for (const sx of [-W * 0.34, W * 0.34]) {
+    if (!isHeroTrio) {
     const hl = new THREE.Mesh(hlGeo, headlightMat);
     hl.position.set(sx, lowerY + lowerH * 0.12, L * 0.502);
     root.add(hl);
@@ -380,6 +456,7 @@ export function buildVehicleModel(
       const hole = new THREE.Mesh(exhaustHoleGeo, exhaustHoleMat);
       hole.position.set(sx * 0.92, groundClearance + 0.15, -L * 0.506);
       root.add(tip, hole);
+    }
     }
 
     if (!isSimplified) {

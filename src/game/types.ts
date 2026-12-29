@@ -32,7 +32,10 @@ export type VehicleCategory =
   | 'sports_coupe'
   | 'pickup'
   | 'taxi'
-  | 'police';
+  | 'police'
+  | 'coupe_911'
+  | 'wedge_verde'
+  | 'hyper_azraq';
 
 export interface VehicleSpec {
   id: string;
