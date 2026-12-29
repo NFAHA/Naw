@@ -59,7 +59,7 @@ export function RadioPanel({
   const matchesFilter = (genre: string, id: string) => {
     if (filter === 'الكل') return true;
     if (filter === 'المفضلة') return favorites.includes(id);
-    if (filter === 'طرب') return /سامري|عرضة|طرب|عود/.test(genre);
+    if (filter === 'طرب') return /سامري|عرضة|طرب|عود|بوب/.test(genre);
     if (filter === 'أخبار') return genre.includes('أخبار');
     if (filter === 'رياضة') return genre.includes('رياضي');
     if (filter === 'هادي') return /هادي|إنشاد/.test(genre);

@@ -111,6 +111,17 @@ export const RADIO_STATIONS: RadioStation[] = [
     accentColor: '#a7f3d0',
     freqLabel: '106.3 FM',
   },
+  {
+    id: 'shukran_pop',
+    name: 'شكرًا لكم',
+    genre: 'بوب عربي حماسي',
+    origin: 'إذاعة الفرح',
+    bpm: 118,
+    scale: 'مقام حجاز',
+    description: 'لحن بوب عربي أصلي مبهج بدربكة وتصفيق، مولّد داخل اللعبة.',
+    accentColor: '#facc15',
+    freqLabel: '103.3 FM',
+  },
 ];
 
 
@@ -590,6 +601,38 @@ export class AudioEngine {
       }
       const mel = [4, -1, -1, -1, 5, -1, -1, 4, 2, -1, -1, -1, 3, -1, 2, -1][s];
       if (mel >= 0) this.playReed(now, RAST_C[mel + 3] * 1.5, 0.09, 0.9);
+    } else if (stationId === 'shukran_pop') {
+      // Original cheerful Arabic pop loop composed for the game:
+      // darbuka dum/tek groove, claps, bright synth lead, warm bass.
+      // Dum on the beat, tek fills between, claps on 2 and 4.
+      if (s === 0 || s === 8) this.playDafDum(now, 0.4);
+      if (s === 6 || s === 10 || s === 14) this.playDafDum(now, 0.24);
+      if (s === 2 || s === 4 || s === 7 || s === 12 || s === 15) this.playDafTek(now, s === 4 || s === 12 ? 0.17 : 0.11);
+      if (s === 4 || s === 12) this.playClap(now, 0.15);
+      if (s % 2 === 0) this.playHat(now, s % 4 === 2 ? 0.055 : 0.03);
+      if (s === 0 || s === 8) this.playKick(now, 0.26, 56);
+      // Two-bar original melody (Hijaz colour), second bar answers the first.
+      const leadA = [7, -1, 8, 9, -1, 8, 7, -1, 5, -1, 7, 8, -1, 7, 5, -1];
+      const leadB = [9, -1, 10, 9, 8, -1, 7, 8, 7, -1, 5, 4, 5, -1, 4, -1];
+      const lead = (step >= 16 ? leadB : leadA)[s];
+      if (lead >= 0) {
+        const freq = HIJAZ_D[lead % HIJAZ_D.length] * 2;
+        this.playSynthPluck(now, freq, 0.13, 0.3);
+        this.playOudPluck(now, freq * 0.5, 0.07, 0.35);
+      }
+      // Bass follows a simple I–VI–III–VII pop movement under the loop.
+      if (s === 0 || s === 8) {
+        const roots = [HIJAZ_D[0], HIJAZ_D[5], HIJAZ_D[2], HIJAZ_D[4]];
+        const root = roots[Math.floor(step / 8) % roots.length];
+        this.playSubBass(now, root * 0.5, 0.22, 0.42);
+      }
+      if (s === 0 && step === 0) {
+        this.playPad(now, HIJAZ_D[0] * 2, 0.04, 1.8);
+        this.playPad(now, HIJAZ_D[4] * 2, 0.03, 1.8);
+      }
+      // Little celebratory sparkle at the loop turnaround.
+      if (step === 30) this.playSynthPluck(now, HIJAZ_D[11] * 2, 0.08, 0.25);
+      if (step === 31) this.playSynthPluck(now, HIJAZ_D[7] * 2, 0.09, 0.3);
     }
   }
 
