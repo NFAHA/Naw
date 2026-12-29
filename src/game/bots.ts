@@ -496,8 +496,8 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
               const ang = Math.random() * Math.PI * 2;
               const r = 8 + Math.random() * 20;
               const wt = safeTarget(
-                THREE.MathUtils.clamp(bot.x + Math.sin(ang) * r, -515, 515),
-                THREE.MathUtils.clamp(bot.z + Math.cos(ang) * r, -515, 515)
+                THREE.MathUtils.clamp(bot.x + Math.sin(ang) * r, -695, 695),
+                THREE.MathUtils.clamp(bot.z + Math.cos(ang) * r, -695, 695)
               );
               bot.targetX = wt.x;
               bot.targetZ = wt.z;

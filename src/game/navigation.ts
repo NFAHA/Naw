@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROADS, ROUNDABOUTS } from './worldData';
+import { BUSINESSES, LANDMARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from './worldData';
 
 // Forza-style ground navigation: a glowing chevron ribbon painted on the
 // road surface from the player to the destination, following the actual
@@ -9,6 +9,60 @@ import { ROADS, ROUNDABOUTS } from './worldData';
 export interface Pt {
   x: number;
   z: number;
+}
+
+/**
+ * Where guidance should END for a destination: at the building entrance on
+ * the sidewalk/road edge — never inside the building. If the target point
+ * lies inside a shop/bank/landmark footprint, it is moved to that place's
+ * door front (businesses) or to the nearest road edge (landmarks/other).
+ */
+export function entrancePoint(target: Pt): Pt {
+  // Business whose footprint contains (or nearly contains) the target:
+  // end at its door, a couple of metres out on the sidewalk.
+  for (const b of BUSINESSES) {
+    const rot90 = Math.abs(Math.sin(b.rotation)) > 0.5;
+    const hw = (rot90 ? b.depth : b.width) / 2;
+    const hd = (rot90 ? b.width : b.depth) / 2;
+    if (Math.abs(target.x - b.x) <= hw + 4 && Math.abs(target.z - b.z) <= hd + 4) {
+      const dirX = Math.sin(b.rotation);
+      const dirZ = Math.cos(b.rotation);
+      return {
+        x: b.x + dirX * (b.depth / 2 + 3),
+        z: b.z + dirZ * (b.depth / 2 + 3),
+      };
+    }
+  }
+  // Landmark footprint: end at the nearest point on a road edge beside it.
+  for (const lm of LANDMARKS) {
+    if (Math.abs(target.x - lm.x) <= lm.width / 2 + 4 && Math.abs(target.z - lm.z) <= lm.depth / 2 + 4) {
+      return nearestRoadEdgePoint({ x: lm.x, z: lm.z });
+    }
+  }
+  // Parking lot: end at its centre aisle (drivable), which is fine as-is.
+  for (const lot of PARKING_LOTS) {
+    if (Math.abs(target.x - lot.x) <= lot.w / 2 && Math.abs(target.z - lot.z) <= lot.d / 2) {
+      return { x: lot.x, z: lot.z };
+    }
+  }
+  return target;
+}
+
+/** Closest point on any road rectangle edge (curb), for ending a route. */
+export function nearestRoadEdgePoint(p: Pt): Pt {
+  let best: Pt = p;
+  let bestD = Infinity;
+  for (const r of ROADS) {
+    const hw = (r.axis === 'z' ? r.width : r.length) / 2;
+    const hd = (r.axis === 'z' ? r.length : r.width) / 2;
+    const q = {
+      x: THREE.MathUtils.clamp(p.x, r.x - hw, r.x + hw),
+      z: THREE.MathUtils.clamp(p.z, r.z - hd, r.z + hd),
+    };
+    const d = Math.hypot(p.x - q.x, p.z - q.z);
+    if (d < bestD) { bestD = d; best = q; }
+  }
+  return best;
 }
 
 // Candidate snap points: projection of p onto every road centreline.
@@ -197,9 +251,11 @@ function roundCorners(pts: Pt[], radius = 12): Pt[] {
  */
 export function computeNavRoute(
   player: Pt,
-  target: Pt,
+  rawTarget: Pt,
   heading?: { x: number; z: number }
 ): Pt[] {
+  // Guidance ends at the entrance on the sidewalk, never inside a building.
+  const target = entrancePoint(rawTarget);
   let best: { pts: Pt[]; cost: number } | null = null;
   for (const startSnap of snapCandidates(player)) {
     const connector = Math.hypot(player.x - startSnap.x, player.z - startSnap.z);

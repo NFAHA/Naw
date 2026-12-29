@@ -6,6 +6,7 @@ import {
   INTERSECTIONS,
   LANDMARKS,
   PARKS,
+  PARKING_LOTS,
   ROADS,
   ROUNDABOUTS,
   TERRAIN_SIZE,
@@ -77,13 +78,13 @@ export function buildRiyadhCity(
   // --- Shared PBR Materials ---
   const roadMat = new THREE.MeshStandardMaterial({
     map: textures.roadNS,
-    roughness: 0.88,
-    metalness: 0.05,
+    roughness: 0.58, // polished luxury asphalt
+    metalness: 0.14,
   });
   const highwayMat = new THREE.MeshStandardMaterial({
     map: textures.roadHighway,
-    roughness: 0.86,
-    metalness: 0.06,
+    roughness: 0.5,
+    metalness: 0.18,
   });
   const asphaltPlainMat = new THREE.MeshStandardMaterial({
     map: textures.asphaltPlain,
@@ -110,10 +111,10 @@ export function buildRiyadhCity(
     emissive: '#ffffff',
     emissiveMap: textures.skyscraperEmissive,
     emissiveIntensity: 0.15,
-    roughness: 0.25,
-    metalness: 0.72,
+    roughness: 0.16, // dark mirror glass
+    metalness: 0.88,
   });
-  registerNightMat(glassTowerMat, 0.08, 1.35);
+  registerNightMat(glassTowerMat, 0.1, 1.6);
 
   const najdiMat = new THREE.MeshStandardMaterial({
     map: textures.najdiWall,
@@ -121,9 +122,11 @@ export function buildRiyadhCity(
     metalness: 0.02,
   });
   const goldAccentMat = new THREE.MeshStandardMaterial({
-    color: '#d4a64a',
-    metalness: 0.88,
-    roughness: 0.24,
+    color: '#e8b85c',
+    emissive: '#7a5210',
+    emissiveIntensity: 0.35,
+    metalness: 0.95,
+    roughness: 0.18,
   });
   const lampBulbMat = registerNightMat(
     new THREE.MeshStandardMaterial({
@@ -273,8 +276,10 @@ export function buildRiyadhCity(
 
   // Clean Intersection Asphalt Patches + Zebra Crossings
   const stripeMat = new THREE.MeshStandardMaterial({
-    color: '#f8fafc',
-    roughness: 0.7,
+    color: '#ffffff',
+    emissive: '#dbeafe',
+    emissiveIntensity: 0.35,
+    roughness: 0.45,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -477,6 +482,57 @@ export function buildRiyadhCity(
     collidersCircle.push({ x: pk.x, z: pk.z, r: 4.8, maxY: 3 });
   }
 
+  // 4b. Luxury parking lots (مواقف): dark polished asphalt, gold border,
+  // white marked bays, glowing sign. Fully off the road lanes.
+  {
+    const lotMat = new THREE.MeshStandardMaterial({ map: textures.asphaltPlain, roughness: 0.52, metalness: 0.16 });
+    const bayMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#e0f2fe', emissiveIntensity: 0.3, roughness: 0.5 });
+    const bayGeo = new THREE.PlaneGeometry(0.28, 7);
+    const bayXforms: Array<[number, number, number]> = [];
+    for (const lot of PARKING_LOTS) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(lot.w, 0.14, lot.d), lotMat);
+      slab.position.set(lot.x, 0.07, lot.z);
+      slab.receiveShadow = true;
+      scene.add(slab);
+      // Gold border trim
+      for (const [bw, bd, bx, bz] of [
+        [lot.w, 0.5, lot.x, lot.z - lot.d / 2], [lot.w, 0.5, lot.x, lot.z + lot.d / 2],
+        [0.5, lot.d, lot.x - lot.w / 2, lot.z], [0.5, lot.d, lot.x + lot.w / 2, lot.z],
+      ] as const) {
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.22, bd), goldAccentMat);
+        trim.position.set(bx, 0.11, bz);
+        scene.add(trim);
+      }
+      // Marked bays along both long edges
+      for (let bx = lot.x - lot.w / 2 + 4; bx <= lot.x + lot.w / 2 - 4; bx += 5.4) {
+        bayXforms.push([bx, lot.z - lot.d / 2 + 3.8, 0]);
+        bayXforms.push([bx, lot.z + lot.d / 2 - 3.8, 0]);
+      }
+      // Sign: مواقف + lot name, on a gold pole at the lot corner (off-road)
+      const signTex = createSignTexture('مواقف 🅿️', lot.name, '#0b1526', '#e8b85c');
+      const signMat = registerNightMat(
+        new THREE.MeshStandardMaterial({ map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.5, roughness: 0.3 }),
+        0.3, 1.5
+      );
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 6.4, 8), goldAccentMat);
+      pole.position.set(lot.x - lot.w / 2 + 1.2, 3.2, lot.z - lot.d / 2 + 1.2);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(9, 2.8, 0.35), signMat);
+      board.position.set(pole.position.x + 4.5, 6.6, pole.position.z);
+      scene.add(pole, board);
+      collidersCircle.push({ x: pole.position.x, z: pole.position.z, r: 0.5, maxY: 7 });
+    }
+    const bays = new THREE.InstancedMesh(bayGeo, bayMat, bayXforms.length);
+    const dummy = new THREE.Object3D();
+    bayXforms.forEach(([bx, bz], i) => {
+      dummy.position.set(bx, 0.16, bz);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.updateMatrix();
+      bays.setMatrixAt(i, dummy.matrix);
+    });
+    bays.computeBoundingSphere();
+    scene.add(bays);
+  }
+
   // 5. ALL 8 FAMOUS RIYADH LANDMARKS
   for (const lm of LANDMARKS) {
     buildLandmark(
@@ -600,6 +656,7 @@ export function buildRiyadhCity(
     lightStrip.position.set(-28, 11.4, -30);
     scene.add(viaductDeck, lightStrip);
     for (let pz = -160; pz <= 100; pz += 38) {
+      if (isOnRoadSurface(-28, pz, 2)) continue; // bridge pier must never stand in a road
       const pier = new THREE.Mesh(new THREE.BoxGeometry(2.4, 12, 2.8), viaductMat);
       pier.position.set(-28, 6, pz);
       scene.add(pier);
@@ -1217,7 +1274,7 @@ function buildBusiness(
   g.position.set(biz.x, 0, biz.z);
   g.rotation.y = biz.rotation;
 
-  const wallMat = new THREE.MeshStandardMaterial({ color: biz.wallColor, roughness: 0.72 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: biz.wallColor, roughness: 0.5, metalness: 0.18 }); // polished stone facade
   const W = biz.width;
   const D = biz.depth;
   const H = biz.height;
@@ -1314,6 +1371,18 @@ function buildBusiness(
     awning.position.set(0, 3.9, D * 0.5 + 0.85);
     awning.rotation.x = 0.32;
     g.add(awning);
+    // Luxury gold band across the facade + dark marble plinth at the base
+    const goldBand = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.3, 0.42, 0.3),
+      new THREE.MeshStandardMaterial({ color: '#e8b85c', emissive: '#7a5210', emissiveIntensity: 0.45, metalness: 0.95, roughness: 0.18 })
+    );
+    goldBand.position.set(0, H - 0.7, D * 0.5 + 0.1);
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.4, 0.9, 0.35),
+      new THREE.MeshStandardMaterial({ color: '#141a26', roughness: 0.3, metalness: 0.5 })
+    );
+    plinth.position.set(0, 0.45, D * 0.5 + 0.08);
+    g.add(goldBand, plinth);
     const shopWinMat = new THREE.MeshStandardMaterial({
       color: '#16283f', emissive: '#ffca7a', emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.2,
     });
@@ -1492,6 +1561,18 @@ function buildBusiness(
     body.castShadow = !isSoftwareGl;
     body.receiveShadow = true;
     g.add(body);
+    // Luxury gold band + dark marble plinth (matches walk-in shops)
+    const goldBand2 = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.3, 0.42, 0.3),
+      new THREE.MeshStandardMaterial({ color: '#e8b85c', emissive: '#7a5210', emissiveIntensity: 0.45, metalness: 0.95, roughness: 0.18 })
+    );
+    goldBand2.position.set(0, H - 0.7, D * 0.5 + 0.1);
+    const plinth2 = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.4, 0.9, 0.35),
+      new THREE.MeshStandardMaterial({ color: '#141a26', roughness: 0.3, metalness: 0.5 })
+    );
+    plinth2.position.set(0, 0.45, D * 0.5 + 0.08);
+    g.add(goldBand2, plinth2);
 
     const winMat = new THREE.MeshStandardMaterial({
       color: '#1b2c44',
@@ -1606,6 +1687,19 @@ function populateDistrictBuildings(
     { x: -85, z: 420, hMin: 10, hMax: 22, modern: false },
     { x: 85, z: 420, hMin: 10, hMax: 20, modern: false },
     { x: 250, z: 420, hMin: 12, hMax: 24, modern: false },
+    // New outer districts on the enlarged map (beyond the ±520 boulevards)
+    { x: -612, z: -250, hMin: 24, hMax: 58, modern: true },
+    { x: -612, z: 250, hMin: 14, hMax: 30, modern: false },
+    { x: 612, z: -250, hMin: 26, hMax: 62, modern: true },
+    { x: 612, z: 250, hMin: 14, hMax: 32, modern: true },
+    { x: -250, z: -612, hMin: 24, hMax: 56, modern: true },
+    { x: 250, z: -612, hMin: 26, hMax: 60, modern: true },
+    { x: -250, z: 612, hMin: 12, hMax: 26, modern: false },
+    { x: 250, z: 612, hMin: 14, hMax: 30, modern: true },
+    { x: -612, z: 0, hMin: 18, hMax: 40, modern: true },
+    { x: 612, z: 0, hMin: 18, hMax: 42, modern: true },
+    { x: 0, z: -612, hMin: 20, hMax: 46, modern: true },
+    { x: 0, z: 612, hMin: 16, hMax: 36, modern: false },
   ];
 
   // Deterministic pseudo-random helper so skyline stays balanced every load
@@ -1631,7 +1725,7 @@ function populateDistrictBuildings(
   }
   const winTex = new THREE.CanvasTexture(winCanvas);
   const winFacadeMat = new THREE.MeshStandardMaterial({
-    map: winTex, emissive: '#ffffff', emissiveMap: winTex, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.3,
+    map: winTex, emissive: '#ffffff', emissiveMap: winTex, emissiveIntensity: 0.85, roughness: 0.22, metalness: 0.55,
   });
   const winPlaneGeo = new THREE.PlaneGeometry(1, 1);
   const acMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: 0.8 });
@@ -1646,6 +1740,12 @@ function populateDistrictBuildings(
       const h = blk.hMin + rand() * (blk.hMax - blk.hMin);
       const px = blk.x + ox;
       const pz = blk.z + oz;
+      // AUDIT: a tower footprint may never intrude into road lanes.
+      if (
+        isOnRoadSurface(px - w / 2, pz - d / 2, 1) || isOnRoadSurface(px + w / 2, pz - d / 2, 1) ||
+        isOnRoadSurface(px - w / 2, pz + d / 2, 1) || isOnRoadSurface(px + w / 2, pz + d / 2, 1) ||
+        isOnRoadSurface(px, pz, Math.max(w, d) / 2)
+      ) continue;
 
       const mat = blk.modern ? glassMat : najdiMat;
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -1657,7 +1757,7 @@ function populateDistrictBuildings(
       // Rooftop mechanical crown / Najdi parapet
       const crown = new THREE.Mesh(
         new THREE.BoxGeometry(w * 0.72, 2.2, d * 0.72),
-        new THREE.MeshStandardMaterial({ color: blk.modern ? '#202b3c' : '#c69f73', roughness: 0.7 })
+        new THREE.MeshStandardMaterial({ color: blk.modern ? '#c89b3c' : '#c69f73', emissive: blk.modern ? '#6b4a08' : '#000000', emissiveIntensity: 0.4, metalness: blk.modern ? 0.9 : 0.05, roughness: 0.28 })
       );
       crown.position.set(px, h + 1.1, pz);
       scene.add(crown);
@@ -1697,13 +1797,13 @@ function populatePalms(
   const palmSpots: Array<{ x: number; z: number; s: number }> = [];
 
   // Line King Fahd Highway & Tahlia Street with iconic Riyadh date palms!
-  for (let z = -420; z <= 420; z += 36) {
-    if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 160) < 22 || Math.abs(Math.abs(z) - 340) < 38) continue;
+  for (let z = -680; z <= 680; z += 36) {
+    if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 160) < 22 || Math.abs(Math.abs(z) - 340) < 38 || Math.abs(Math.abs(z) - 520) < 38) continue;
     palmSpots.push({ x: -20.5, z, s: 0.9 + (Math.abs(z) % 5) * 0.05 });
     palmSpots.push({ x: 20.5, z, s: 0.95 + (Math.abs(z) % 4) * 0.05 });
   }
-  for (let x = -420; x <= 420; x += 42) {
-    if (Math.abs(x) < 32 || Math.abs(Math.abs(x) - 160) < 22 || Math.abs(Math.abs(x) - 340) < 38) continue;
+  for (let x = -680; x <= 680; x += 42) {
+    if (Math.abs(x) < 32 || Math.abs(Math.abs(x) - 160) < 22 || Math.abs(Math.abs(x) - 340) < 38 || Math.abs(Math.abs(x) - 520) < 38) continue;
     palmSpots.push({ x, z: -18.5, s: 0.92 });
     palmSpots.push({ x, z: 18.5, s: 0.98 });
   }
@@ -1761,13 +1861,13 @@ function populatePalms(
 
 function populateStreetlights(scene: THREE.Scene, bulbMat: THREE.MeshStandardMaterial): void {
   const lampPositions: Array<{ x: number; z: number; rotY: number }> = [];
-  for (let z = -440; z <= 440; z += 48) {
-    if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 340) < 38) continue;
+  for (let z = -680; z <= 680; z += 48) {
+    if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 340) < 38 || Math.abs(Math.abs(z) - 520) < 38) continue;
     lampPositions.push({ x: -18.5, z, rotY: 0 });
     lampPositions.push({ x: 18.5, z, rotY: Math.PI });
   }
-  for (let x = -440; x <= 440; x += 56) {
-    if (Math.abs(x) < 28 || Math.abs(Math.abs(x) - 340) < 38) continue;
+  for (let x = -680; x <= 680; x += 56) {
+    if (Math.abs(x) < 28 || Math.abs(Math.abs(x) - 340) < 38 || Math.abs(Math.abs(x) - 520) < 38) continue;
     lampPositions.push({ x, z: -16.2, rotY: -Math.PI / 2 });
     lampPositions.push({ x, z: 16.2, rotY: Math.PI / 2 });
   }
@@ -2115,9 +2215,10 @@ function populateSaudiHeritage(
 
   // Desert rocks scattered along the outer edges (between ring road and corners)
   const edgeRocks: Array<[number, number, number]> = [
-    [-452, -170, 7], [-448, 150, 8], [452, -150, 7], [448, 180, 9],
-    [-170, -452, 8], [160, -448, 7], [-150, 452, 9], [180, 448, 7],
-    [-455, 0, 6], [455, -20, 6], [0, -455, 7], [-20, 455, 6],
+    [-452, -215, 7], [-448, 215, 8], [452, -215, 7], [448, 215, 9],
+    [-215, -452, 8], [215, -448, 7], [-215, 452, 9], [215, 448, 7],
+    [-455, 60, 6], [455, -70, 6], [60, -455, 7], [-70, 455, 6],
+    [-610, 300, 8], [610, -300, 8], [300, 610, 7], [-300, -610, 7],
   ];
   edgeRocks.forEach(([x, z, s], i) => addRock(x, z, s, s * 0.85, s * 0.9, i % 2 ? rockMat2 : rockMat, i * 0.9));
 

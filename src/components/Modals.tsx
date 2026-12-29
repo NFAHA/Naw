@@ -13,7 +13,8 @@ import {
   WaypointTarget,
 } from '../game/types';
 import { PAINT_SWATCHES, VEHICLE_SPECS } from '../game/vehicleSpecs';
-import { BUSINESSES, LANDMARKS, PARKS, ROADS, ROUNDABOUTS } from '../game/worldData';
+import { BUSINESSES, LANDMARKS, PARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from '../game/worldData';
+import { entrancePoint } from '../game/navigation';
 
 /* ==================== GARAGE ==================== */
 interface GarageModalProps {
@@ -651,7 +652,7 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                 <div className="flex gap-1 shrink-0">
                   <button
                     onClick={() => {
-                      onSetWaypoint({ id: lm.id, name: lm.name, x: lm.x, z: lm.z + 32, kind: 'custom' });
+                      const dp = entrancePoint({ x: lm.x, z: lm.z }); onSetWaypoint({ id: lm.id, name: lm.name, x: dp.x, z: dp.z, kind: 'custom' });
                       onClose();
                     }}
                     title="حدد الوجهة"
@@ -660,7 +661,7 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                     <Navigation className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={() => onFastTravel(lm.x, lm.z + 36, lm.name)}
+                    onClick={() => { const dp = entrancePoint({ x: lm.x, z: lm.z }); onFastTravel(dp.x, dp.z, lm.name); }}
                     title="تنقل سريع"
                     className="p-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
                   >
@@ -678,10 +679,33 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                   <div className="text-[10px] text-slate-400 truncate">{b.tagline}</div>
                 </div>
                 <button
-                  onClick={() => onFastTravel(b.x + (b.rotation === -Math.PI / 2 ? -10 : b.rotation === Math.PI / 2 ? 10 : 0), b.z + (b.rotation === Math.PI ? -12 : b.rotation === 0 ? 12 : 0), b.name)}
+                  onClick={() => { const dp = entrancePoint({ x: b.x, z: b.z }); onSetWaypoint({ id: b.id, name: b.name, x: dp.x, z: dp.z, kind: 'custom' }); onClose(); }}
+                  title="حدد الوجهة عند المدخل"
+                  className="p-1.5 rounded bg-[#d4a64a]/20 text-[#f3cf7a] hover:bg-[#d4a64a] hover:text-[#070f1e] cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => { const dp = entrancePoint({ x: b.x, z: b.z }); onFastTravel(dp.x, dp.z, b.name); }}
                   className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
                 >
                   روح
+                </button>
+              </div>
+            ))}
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">مواقف 🅿️</div>
+            {PARKING_LOTS.map((lot) => (
+              <div key={lot.name} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">{lot.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">مواقف واسعة للسيارات</div>
+                </div>
+                <button
+                  onClick={() => { onSetWaypoint({ id: lot.name, name: lot.name, x: lot.x, z: lot.z, kind: 'custom' }); onClose(); }}
+                  title="حدد الوجهة"
+                  className="p-1.5 rounded bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400 hover:text-[#070f1e] cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
                 </button>
               </div>
             ))}

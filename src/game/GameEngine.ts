@@ -11,7 +11,7 @@ import {
   generateRoomCode,
   normalizeRoomCode,
 } from './multiplayer';
-import { GroundNavLine } from './navigation';
+import { entrancePoint, GroundNavLine } from './navigation';
 import { buildPlayerCharacter, PlayerCharacter } from './player';
 import { createSkySystem, SkySystem } from './sky';
 import { loadSave, persistSave } from './storage';
@@ -1721,16 +1721,19 @@ export class GameEngine {
       const activeMission = this.getActiveMission();
       const target = this.customWaypoint ?? (activeMission ? { id: activeMission.id, name: activeMission.targetName, x: activeMission.targetX, z: activeMission.targetZ, kind: 'mission' as const } : null);
       if (target) {
+        // Beacon stands at the entrance on the sidewalk, never inside.
+        const doorPt = entrancePoint(target);
         this.beaconGroup.visible = true;
-        this.beaconGroup.position.set(target.x, 0, target.z);
+        this.beaconGroup.position.set(doorPt.x, 0, doorPt.z);
         this.beaconRing.scale.setScalar(0.92 + Math.sin(this.elapsed * 3.5) * 0.08);
       } else {
         this.beaconGroup.visible = false;
       }
       // Ground arrow line to the destination; clear custom waypoint on arrival
+      const wpDoor = this.customWaypoint ? entrancePoint(this.customWaypoint) : null;
       if (
-        this.customWaypoint &&
-        Math.hypot(this.playerX - this.customWaypoint.x, this.playerZ - this.customWaypoint.z) < 14
+        this.customWaypoint && wpDoor &&
+        Math.hypot(this.playerX - wpDoor.x, this.playerZ - wpDoor.z) < 14
       ) {
         this.customWaypoint = null;
         this.showToast('وصلت 🏁', 'وصلت وجهتك', 'success');

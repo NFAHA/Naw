@@ -1,27 +1,32 @@
 import { BusinessDef, LandmarkDef, RoadSegment, RoundaboutDef } from './types';
 
-export const WORLD_HALF_SIZE = 540; // Playable city area: -540..540
+export const WORLD_HALF_SIZE = 720; // Playable city area: -720..720 (enlarged map)
 export const TERRAIN_SIZE = 2400; // Distant desert dunes out to horizon
 
 // Major roads: right-hand drive grid inspired by King Fahd Road, Olaya Street, Tahlia Street & Ring Roads
 export const ROADS: RoadSegment[] = [
   // North-South King Fahd Highway (central spine)
-  { id: 'king_fahd_hw', x: 0, z: 0, width: 34, length: 1080, axis: 'z', isHighway: true, lanes: 4 },
+  { id: 'king_fahd_hw', x: 0, z: 0, width: 34, length: 1440, axis: 'z', isHighway: true, lanes: 4 },
   // Parallel Olaya avenues
-  { id: 'olaya_w', x: -160, z: 0, width: 22, length: 1040, axis: 'z', lanes: 2 },
-  { id: 'olaya_e', x: 160, z: 0, width: 22, length: 1040, axis: 'z', lanes: 2 },
+  { id: 'olaya_w', x: -160, z: 0, width: 22, length: 1400, axis: 'z', lanes: 2 },
+  { id: 'olaya_e', x: 160, z: 0, width: 22, length: 1400, axis: 'z', lanes: 2 },
   // Outer N-S boulevards
-  { id: 'ring_w', x: -340, z: 0, width: 24, length: 1040, axis: 'z', isHighway: true, lanes: 2 },
-  { id: 'ring_e', x: 340, z: 0, width: 24, length: 1040, axis: 'z', isHighway: true, lanes: 2 },
+  { id: 'ring_w', x: -340, z: 0, width: 24, length: 1400, axis: 'z', isHighway: true, lanes: 2 },
+  { id: 'ring_e', x: 340, z: 0, width: 24, length: 1400, axis: 'z', isHighway: true, lanes: 2 },
 
   // East-West Tahlia / Boulevard Axis (central spine)
-  { id: 'tahlia_st', x: 0, z: 0, width: 30, length: 1080, axis: 'x', isHighway: true, lanes: 4 },
+  { id: 'tahlia_st', x: 0, z: 0, width: 30, length: 1440, axis: 'x', isHighway: true, lanes: 4 },
   // Parallel E-W avenues
-  { id: 'north_ave', x: 0, z: -160, width: 22, length: 1040, axis: 'x', lanes: 2 },
-  { id: 'south_ave', x: 0, z: 160, width: 22, length: 1040, axis: 'x', lanes: 2 },
+  { id: 'north_ave', x: 0, z: -160, width: 22, length: 1400, axis: 'x', lanes: 2 },
+  { id: 'south_ave', x: 0, z: 160, width: 22, length: 1400, axis: 'x', lanes: 2 },
   // Outer E-W ring roads
-  { id: 'ring_n', x: 0, z: -340, width: 24, length: 1040, axis: 'x', isHighway: true, lanes: 2 },
-  { id: 'ring_s', x: 0, z: 340, width: 24, length: 1040, axis: 'x', isHighway: true, lanes: 2 },
+  { id: 'ring_n', x: 0, z: -340, width: 24, length: 1400, axis: 'x', isHighway: true, lanes: 2 },
+  { id: 'ring_s', x: 0, z: 340, width: 24, length: 1400, axis: 'x', isHighway: true, lanes: 2 },
+  // New outer luxury boulevards (enlarged map ring)
+  { id: 'outer_w', x: -520, z: 0, width: 26, length: 1400, axis: 'z', isHighway: true, lanes: 3 },
+  { id: 'outer_e', x: 520, z: 0, width: 26, length: 1400, axis: 'z', isHighway: true, lanes: 3 },
+  { id: 'outer_n', x: 0, z: -520, width: 26, length: 1400, axis: 'x', isHighway: true, lanes: 3 },
+  { id: 'outer_s', x: 0, z: 520, width: 26, length: 1400, axis: 'x', isHighway: true, lanes: 3 },
 ];
 
 export const ROUNDABOUTS: RoundaboutDef[] = [
@@ -49,6 +54,23 @@ export const INTERSECTIONS: Array<{ x: number; z: number; size: number; hasSigna
   { x: 160, z: -340, size: 26, hasSignals: false },
   { x: -160, z: 340, size: 26, hasSignals: false },
   { x: 160, z: 340, size: 26, hasSignals: false },
+  // Outer boulevard crossings (enlarged map)
+  { x: 0, z: -520, size: 34, hasSignals: true },
+  { x: 0, z: 520, size: 34, hasSignals: true },
+  { x: -520, z: 0, size: 34, hasSignals: true },
+  { x: 520, z: 0, size: 34, hasSignals: true },
+  { x: -520, z: -340, size: 28, hasSignals: false },
+  { x: 520, z: -340, size: 28, hasSignals: false },
+  { x: -520, z: 340, size: 28, hasSignals: false },
+  { x: 520, z: 340, size: 28, hasSignals: false },
+  { x: -340, z: -520, size: 28, hasSignals: false },
+  { x: 340, z: -520, size: 28, hasSignals: false },
+  { x: -340, z: 520, size: 28, hasSignals: false },
+  { x: 340, z: 520, size: 28, hasSignals: false },
+  { x: -520, z: -520, size: 30, hasSignals: false },
+  { x: 520, z: -520, size: 30, hasSignals: false },
+  { x: -520, z: 520, size: 30, hasSignals: false },
+  { x: 520, z: 520, size: 30, hasSignals: false },
 ];
 
 export const LANDMARKS: LandmarkDef[] = [
@@ -56,7 +78,7 @@ export const LANDMARKS: LandmarkDef[] = [
     id: 'kingdom_centre',
     name: 'برج المملكة',
     arabicHint: 'برج المملكة',
-    x: -44,
+    x: -54,
     z: -118,
     width: 66,
     depth: 42,
@@ -181,12 +203,12 @@ export const BUSINESSES: BusinessDef[] = [
     id: 'careplus_pharmacy',
     name: 'صيدلية كير بلس',
     category: 'pharmacy',
-    x: 36,
-    z: -4,
+    x: 64,
+    z: 32,
     width: 18,
     depth: 14,
     height: 7.2,
-    rotation: -Math.PI / 2, // Glowing green cross right beyond Page Shawarma!
+    rotation: Math.PI, // South side of Tahlia, facing the street (was in the road!)
     signColor: '#0c2b22',
     signAccent: '#34d399',
     wallColor: '#dde6ea',
@@ -401,12 +423,42 @@ export const PARKS: Array<{ x: number; z: number; w: number; d: number; name: st
 ];
 
 // Small paved vehicle drop-off/service zones connected to roads (cars cannot leave roads/zones onto sidewalks!)
+// Luxury parking lots (مواقف): paved, marked bays, gold trim, parked cars.
+// Every lot sits fully off the road lanes with a drivable entrance apron.
+export const PARKING_LOTS: Array<{ x: number; z: number; w: number; d: number; name: string }> = [
+  { x: 84, z: -40, w: 48, d: 32, name: 'مواقف العليا الفاخرة' },
+  { x: 256, z: -40, w: 60, d: 34, name: 'مواقف مول أبيكس' },
+  { x: -250, z: 190, w: 70, d: 36, name: 'مواقف البوليفارد' },
+  { x: 252, z: -190, w: 64, d: 36, name: 'مواقف المملكة أرينا' },
+  { x: 612, z: 84, w: 72, d: 42, name: 'مواقف الحي الشرقي الجديد' },
+  { x: -612, z: -84, w: 72, d: 42, name: 'مواقف الحي الغربي الجديد' },
+  { x: 84, z: 612, w: 72, d: 42, name: 'مواقف الحي الجنوبي الجديد' },
+  { x: -84, z: -612, w: 72, d: 42, name: 'مواقف الحي الشمالي الجديد' },
+];
+
 export const DRIVABLE_ZONES: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
   { minX: -72, maxX: -17, minZ: 15, maxZ: 30 }, // Apex Garage street apron
   { minX: -134, maxX: -98, minZ: 96, maxZ: 130 }, // FuelPoint gas station apron
   { minX: -130, maxX: -102, minZ: 15, maxZ: 100 }, // FuelPoint entry lane
   { minX: -206, maxX: -160, minZ: 42, maxZ: 66 }, // Boulevard City curbside drop-off lane
   { minX: -222, maxX: -160, minZ: -224, maxZ: -196 }, // KAFD plaza drop-off
+  // Parking lots + their entrance aprons to the nearest road
+  { minX: 60, maxX: 108, minZ: -56, maxZ: -24 },
+  { minX: 17, maxX: 60, minZ: -56, maxZ: -48 },
+  { minX: 226, maxX: 286, minZ: -57, maxZ: -23 },
+  { minX: 286, maxX: 340, minZ: -46, maxZ: -34 },
+  { minX: -285, maxX: -215, minZ: 172, maxZ: 208 },
+  { minX: -215, maxX: -160, minZ: 184, maxZ: 196 },
+  { minX: 220, maxX: 284, minZ: -208, maxZ: -172 },
+  { minX: 284, maxX: 340, minZ: -196, maxZ: -184 },
+  { minX: 576, maxX: 648, minZ: 63, maxZ: 105 },
+  { minX: 520, maxX: 576, minZ: 78, maxZ: 90 },
+  { minX: -648, maxX: -576, minZ: -105, maxZ: -63 },
+  { minX: -576, maxX: -520, minZ: -90, maxZ: -78 },
+  { minX: 48, maxX: 120, minZ: 591, maxZ: 633 },
+  { minX: 78, maxX: 90, minZ: 520, maxZ: 591 },
+  { minX: -120, maxX: -48, minZ: -633, maxZ: -591 },
+  { minX: -90, maxX: -78, minZ: -591, maxZ: -520 },
 ];
 
 // Parked cars positioned cleanly INSIDE road curb lanes (never on pedestrian sidewalks!)
@@ -434,6 +486,13 @@ export const SPAWN_CARS: Array<{
   { vehicleId: 'falcon_gt', x: -64, z: 22, yaw: Math.PI / 2 },
   { vehicleId: 'saqr_verde', x: -44, z: 22, yaw: Math.PI / 2 },
   { vehicleId: 'azraq_w16', x: 11.8, z: -38, yaw: 0 },
+  // Parked inside the new parking lots (enterable/drivable)
+  { vehicleId: 'sovereign', x: 70, z: -50, yaw: Math.PI / 2, color: '#f4f4f2' },
+  { vehicleId: 'regent_rover', x: 98, z: -30, yaw: Math.PI / 2 },
+  { vehicleId: 'veloce_r88', x: 240, z: -50, yaw: Math.PI / 2 },
+  { vehicleId: 'dune_cruiser', x: -268, z: 182, yaw: Math.PI / 2 },
+  { vehicleId: 'korsair_gt', x: 612, z: 74, yaw: Math.PI / 2 },
+  { vehicleId: 'patrol_titan', x: -612, z: -94, yaw: Math.PI / 2 },
 ];
 
 export const PLAYER_SPAWN = {
@@ -494,8 +553,8 @@ export function nearestPedestrianSafePoint(
   z: number,
   clearance = 2.4
 ): { x: number; z: number } {
-  let px = Math.max(-515, Math.min(515, x));
-  let pz = Math.max(-515, Math.min(515, z));
+  let px = Math.max(-695, Math.min(695, x));
+  let pz = Math.max(-695, Math.min(695, z));
   // Iteratively push out of each road band through its nearest edge;
   // at intersections this lands on the sidewalk corner.
   for (let iter = 0; iter < 6; iter++) {
@@ -528,8 +587,8 @@ export function nearestPedestrianSafePoint(
     if (!moved) break;
   }
   return {
-    x: Math.max(-515, Math.min(515, px)),
-    z: Math.max(-515, Math.min(515, pz)),
+    x: Math.max(-695, Math.min(695, px)),
+    z: Math.max(-695, Math.min(695, pz)),
   };
 }
 

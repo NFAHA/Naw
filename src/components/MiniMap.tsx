@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { HudSnapshot } from '../game/types';
-import { BUSINESSES, LANDMARKS, PARKS, ROADS, ROUNDABOUTS } from '../game/worldData';
+import { BUSINESSES, LANDMARKS, PARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from '../game/worldData';
 
 interface MiniMapProps {
   snap: HudSnapshot;
@@ -64,6 +64,20 @@ export function MiniMap({ snap, onClick }: MiniMapProps) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, hs.r * scale, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Parking lots (مواقف) with gold P marker
+    for (const lot of PARKING_LOTS) {
+      const p = project(lot.x - lot.w / 2, lot.z - lot.d / 2);
+      ctx.fillStyle = 'rgba(16, 60, 48, 0.85)';
+      ctx.fillRect(p.x, p.y, lot.w * scale, lot.d * scale * tiltY);
+      ctx.strokeStyle = 'rgba(212, 166, 74, 0.8)';
+      ctx.strokeRect(p.x, p.y, lot.w * scale, lot.d * scale * tiltY);
+      const c = project(lot.x, lot.z);
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('P', c.x, c.y + 3);
     }
 
     // Roads
