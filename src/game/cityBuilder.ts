@@ -71,7 +71,7 @@ export function buildRiyadhCity(
     metalness: 0.06,
   });
   const asphaltPlainMat = new THREE.MeshStandardMaterial({
-    color: '#232730',
+    map: textures.asphaltPlain,
     roughness: 0.9,
     metalness: 0.04,
   });
@@ -141,9 +141,15 @@ export function buildRiyadhCity(
   scene.add(ground);
 
   // Paved city plateau slightly above desert
+  const cityBaseMat = sidewalkMat.clone();
+  if (cityBaseMat.map) {
+    cityBaseMat.map = cityBaseMat.map.clone();
+    cityBaseMat.map.repeat.set(110, 110);
+    cityBaseMat.map.needsUpdate = true;
+  }
   const cityBase = new THREE.Mesh(
     new THREE.PlaneGeometry(WORLD_HALF_SIZE * 2, WORLD_HALF_SIZE * 2),
-    sidewalkMat
+    cityBaseMat
   );
   cityBase.rotation.x = -Math.PI / 2;
   cityBase.position.y = 0.0;
@@ -182,28 +188,69 @@ export function buildRiyadhCity(
     mesh.receiveShadow = true;
     scene.add(mesh);
 
-    // Raised granite sidewalk curbs physically delineating pedestrian walkways on main boulevards!
-    if (r.isHighway) {
-      const curbMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.78, metalness: 0.08 });
-      const stripeCurb = new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.6 });
-      const halfW = r.width * 0.5 + 0.32;
-      for (const side of [-1, 1]) {
-        const curbGeo = r.axis === 'z' ? new THREE.BoxGeometry(0.6, 0.24, r.length) : new THREE.BoxGeometry(r.length, 0.24, 0.6);
-        const curb = new THREE.Mesh(curbGeo, curbMat);
-        if (r.axis === 'z') curb.position.set(r.x + side * halfW, 0.12, r.z);
-        else curb.position.set(r.x, 0.12, r.z + side * halfW);
-        curb.receiveShadow = true;
-        scene.add(curb);
+    // Raised sidewalks + Saudi black/yellow curbs on BOTH sides of every road,
+    // segmented so they stop at intersections and roundabouts (no overlap/z-fight).
+    {
+      const halfLen = r.length / 2;
+      const blocked: Array<[number, number]> = [];
+      for (const inter of INTERSECTIONS) {
+        const along = r.axis === 'z' ? inter.z - r.z : inter.x - r.x;
+        const across = r.axis === 'z' ? inter.x - r.x : inter.z - r.z;
+        if (Math.abs(across) < r.width / 2 + 14 && Math.abs(along) < halfLen) {
+          blocked.push([along - inter.size / 2 - 6, along + inter.size / 2 + 6]);
+        }
       }
-      // Subtle gold curb reflector dashes along central King Fahd Blvd
-      if (r.id === 'king_fahd_hw') {
-        for (let dz = -110; dz <= 100; dz += 18) {
-          if (Math.abs(dz) < 22) continue;
-          for (const side of [-1, 1]) {
-            const dash = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.06, 4.5), stripeCurb);
-            dash.position.set(r.x + side * halfW, 0.25, dz);
-            scene.add(dash);
+      for (const rb of ROUNDABOUTS) {
+        const along = r.axis === 'z' ? rb.z - r.z : rb.x - r.x;
+        const across = r.axis === 'z' ? rb.x - r.x : rb.z - r.z;
+        if (Math.abs(across) < rb.outerRadius + 8 && Math.abs(along) < halfLen) {
+          blocked.push([along - rb.outerRadius - 4, along + rb.outerRadius + 4]);
+        }
+      }
+      blocked.sort((a, b) => a[0] - b[0]);
+      const segments: Array<[number, number]> = [];
+      let cursor = -halfLen;
+      for (const [b0, b1] of blocked) {
+        if (b0 > cursor + 4) segments.push([cursor, Math.min(b0, halfLen)]);
+        cursor = Math.max(cursor, b1);
+      }
+      if (cursor < halfLen - 4) segments.push([cursor, halfLen]);
+
+      const walkW = r.isHighway ? 4.2 : 3.4;
+      for (const [a0, a1] of segments) {
+        const segLen = a1 - a0;
+        const mid = (a0 + a1) / 2;
+        for (const side of [-1, 1]) {
+          const walkMat = sidewalkMat.clone();
+          if (walkMat.map) {
+            walkMat.map = walkMat.map.clone();
+            walkMat.map.repeat.set(1, Math.max(2, Math.round(segLen / 7)));
+            walkMat.map.needsUpdate = true;
           }
+          const walkGeo = r.axis === 'z'
+            ? new THREE.BoxGeometry(walkW, 0.18, segLen)
+            : new THREE.BoxGeometry(segLen, 0.18, walkW);
+          const walk = new THREE.Mesh(walkGeo, walkMat);
+          const off = r.width / 2 + walkW / 2 + 0.28;
+          if (r.axis === 'z') walk.position.set(r.x + side * off, 0.09, r.z + mid);
+          else walk.position.set(r.x + mid, 0.09, r.z + side * off);
+          walk.receiveShadow = true;
+          scene.add(walk);
+
+          const curbMat = new THREE.MeshStandardMaterial({ map: textures.curbStripe.clone(), roughness: 0.65 });
+          if (curbMat.map) {
+            curbMat.map.repeat.set(Math.max(2, Math.round(segLen / 3.2)), 1);
+            curbMat.map.needsUpdate = true;
+          }
+          const curbGeo = r.axis === 'z'
+            ? new THREE.BoxGeometry(0.55, 0.3, segLen)
+            : new THREE.BoxGeometry(segLen, 0.3, 0.55);
+          const curb = new THREE.Mesh(curbGeo, curbMat);
+          const coff = r.width / 2 + 0.28;
+          if (r.axis === 'z') curb.position.set(r.x + side * coff, 0.15, r.z + mid);
+          else curb.position.set(r.x + mid, 0.15, r.z + side * coff);
+          curb.receiveShadow = true;
+          scene.add(curb);
         }
       }
     }
@@ -211,7 +258,7 @@ export function buildRiyadhCity(
 
   // Clean Intersection Asphalt Patches + Zebra Crossings
   const stripeMat = new THREE.MeshStandardMaterial({
-    color: '#e5e7eb',
+    color: '#f8fafc',
     roughness: 0.7,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -241,6 +288,35 @@ export function buildRiyadhCity(
       const z4 = z3.clone();
       z4.position.set(inter.x - hs - 2.2, 0.065, inter.z + s);
       scene.add(z1, z2, z3, z4);
+    }
+    // Stop lines before each crossing
+    const stopNS = new THREE.Mesh(new THREE.PlaneGeometry(inter.size - 6, 0.9), stripeMat);
+    stopNS.rotation.x = -Math.PI / 2;
+    stopNS.position.set(inter.x, 0.066, inter.z + hs + 5.4);
+    const stopNS2 = stopNS.clone();
+    stopNS2.position.z = inter.z - hs - 5.4;
+    const stopEW = new THREE.Mesh(new THREE.PlaneGeometry(0.9, inter.size - 6), stripeMat);
+    stopEW.rotation.x = -Math.PI / 2;
+    stopEW.position.set(inter.x + hs + 5.4, 0.066, inter.z);
+    const stopEW2 = stopEW.clone();
+    stopEW2.position.x = inter.x - hs - 5.4;
+    scene.add(stopNS, stopNS2, stopEW, stopEW2);
+    // White lane-direction arrows on approach lanes
+    const arrowMat = new THREE.MeshBasicMaterial({ map: textures.laneArrow, transparent: true, depthWrite: false });
+    const arrowGeo = new THREE.PlaneGeometry(2.6, 5.2);
+    const laneOff = Math.min(6.5, inter.size * 0.22);
+    const arrows: Array<[number, number, number]> = [
+      [inter.x + laneOff, inter.z + hs + 13, Math.PI],
+      [inter.x - laneOff, inter.z - hs - 13, 0],
+      [inter.x + hs + 13, inter.z - laneOff, Math.PI / 2],
+      [inter.x - hs - 13, inter.z + laneOff, -Math.PI / 2],
+    ];
+    for (const [ax, az, rot] of arrows) {
+      const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+      arrow.rotation.x = -Math.PI / 2;
+      arrow.rotation.z = rot;
+      arrow.position.set(ax, 0.067, az);
+      scene.add(arrow);
     }
 
     // Traffic Lights
@@ -274,6 +350,24 @@ export function buildRiyadhCity(
         scene.add(g);
       }
       signals.push({ x: inter.x, z: inter.z, nsGreen, nsRed, ewGreen, ewRed });
+      // Green Saudi direction sign on one corner
+      const signNames: Array<[string, string]> = [
+        ['طريق الملك فهد', 'شمال · كافد'],
+        ['شارع التحلية', 'شرق · البوليفارد'],
+        ['طريق العليا', 'جنوب · المصمك'],
+        ['الدائري الشمالي', 'غرب · الدرعية'],
+      ];
+      const [signTitle, signSub] = signNames[Math.abs(Math.round(inter.x + inter.z)) % signNames.length];
+      const signTex = createSignTexture(signTitle, signSub, '#14532d', '#f8fafc');
+      const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.4, 8), poleMat);
+      signPole.position.set(inter.x - hs - 3.4, 2.7, inter.z + hs + 3.4);
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(6.4, 2.0, 0.16),
+        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
+      );
+      signBoard.position.set(inter.x - hs - 3.4, 5.2, inter.z + hs + 3.4);
+      signBoard.rotation.y = Math.PI / 4;
+      scene.add(signPole, signBoard);
     }
   }
 
@@ -310,6 +404,29 @@ export function buildRiyadhCity(
       arch.rotation.y = elapsed * 0.25;
     });
 
+    // Dashed white lane ring around the roundabout
+    {
+      const dashCount = 28;
+      const dashGeo = new THREE.PlaneGeometry(0.55, 2.6);
+      const dashMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 });
+      const dashes = new THREE.InstancedMesh(dashGeo, dashMat, dashCount);
+      const m4 = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const e = new THREE.Euler();
+      const midR = (rb.innerRadius + rb.outerRadius) / 2;
+      for (let i = 0; i < dashCount; i++) {
+        const a = (i / dashCount) * Math.PI * 2;
+        e.set(-Math.PI / 2, 0, -a);
+        q.setFromEuler(e);
+        m4.compose(
+          new THREE.Vector3(rb.x + Math.cos(a) * midR, 0.068, rb.z + Math.sin(a) * midR),
+          q,
+          new THREE.Vector3(1, 1, 1)
+        );
+        dashes.setMatrixAt(i, m4);
+      }
+      scene.add(dashes);
+    }
     collidersCircle.push({ x: rb.x, z: rb.z, r: rb.innerRadius + 0.3, maxY: 12 });
   }
 

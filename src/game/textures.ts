@@ -30,6 +30,9 @@ function finalizeTexture(
 export interface TextureBundle {
   roadNS: THREE.CanvasTexture;
   roadHighway: THREE.CanvasTexture;
+  asphaltPlain: THREE.CanvasTexture;
+  curbStripe: THREE.CanvasTexture;
+  laneArrow: THREE.CanvasTexture;
   sidewalk: THREE.CanvasTexture;
   desertSand: THREE.CanvasTexture;
   skyscraperDay: THREE.CanvasTexture;
@@ -71,6 +74,21 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
     rctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
     rctx.fillRect(x, y, 2, 2);
   }
+  // Repaired asphalt patches + cracks so the surface is not flat
+  for (let i = 0; i < 14; i++) {
+    rctx.fillStyle = `rgba(${18 + Math.random() * 22},${20 + Math.random() * 22},${26 + Math.random() * 22},0.35)`;
+    rctx.beginPath();
+    rctx.ellipse(Math.random() * 512, Math.random() * 512, 30 + Math.random() * 90, 18 + Math.random() * 50, Math.random() * 3, 0, Math.PI * 2);
+    rctx.fill();
+  }
+  rctx.strokeStyle = 'rgba(10,11,14,0.5)';
+  rctx.lineWidth = 1.6;
+  for (let i = 0; i < 10; i++) {
+    let x = Math.random() * 512; let y = Math.random() * 512;
+    rctx.beginPath(); rctx.moveTo(x, y);
+    for (let k = 0; k < 5; k++) { x += (Math.random() - 0.5) * 70; y += Math.random() * 55; rctx.lineTo(x, y); }
+    rctx.stroke();
+  }
   // Subtle tire wear tracks
   rctx.fillStyle = 'rgba(12,14,18,0.22)';
   rctx.fillRect(85, 0, 48, 512);
@@ -78,19 +96,22 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   rctx.fillRect(310, 0, 48, 512);
   rctx.fillRect(375, 0, 48, 512);
   // Edge lines
-  rctx.fillStyle = '#e5e7eb';
-  rctx.fillRect(16, 0, 7, 512);
-  rctx.fillRect(489, 0, 7, 512);
+  rctx.fillStyle = '#f8fafc';
+  rctx.fillRect(14, 0, 9, 512);
+  rctx.fillRect(489, 0, 9, 512);
   // Double center amber line
-  rctx.fillStyle = '#d9a441';
-  rctx.fillRect(247, 0, 5, 512);
-  rctx.fillRect(260, 0, 5, 512);
+  rctx.fillStyle = '#f5b921';
+  rctx.fillRect(245, 0, 7, 512);
+  rctx.fillRect(260, 0, 7, 512);
   // Dashed lane lines
-  rctx.fillStyle = '#d1d5db';
+  rctx.fillStyle = '#f1f5f9';
   for (let y = 0; y < 512; y += 64) {
-    rctx.fillRect(130, y + 10, 6, 36);
-    rctx.fillRect(376, y + 10, 6, 36);
+    rctx.fillRect(129, y + 8, 8, 40);
+    rctx.fillRect(375, y + 8, 8, 40);
   }
+  // Reflective road studs
+  rctx.fillStyle = '#fde68a';
+  for (let y = 32; y < 512; y += 64) { rctx.beginPath(); rctx.arc(256, y, 4, 0, Math.PI * 2); rctx.fill(); }
   const roadNS = track(finalizeTexture(rc, 1, 16, maxAniso));
 
   // 2. Wide Highway (King Fahd Road)
@@ -104,8 +125,14 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
     hctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
     hctx.fillRect(x, y, 2, 2);
   }
+  for (let i = 0; i < 12; i++) {
+    hctx.fillStyle = `rgba(${16 + Math.random() * 20},${18 + Math.random() * 20},${24 + Math.random() * 20},0.35)`;
+    hctx.beginPath();
+    hctx.ellipse(Math.random() * 512, Math.random() * 512, 40 + Math.random() * 90, 20 + Math.random() * 46, Math.random() * 3, 0, Math.PI * 2);
+    hctx.fill();
+  }
   // Shoulders
-  hctx.fillStyle = '#d9a441';
+  hctx.fillStyle = '#f5b921';
   hctx.fillRect(18, 0, 6, 512);
   hctx.fillRect(488, 0, 6, 512);
   // Center divider strip
@@ -115,14 +142,64 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   hctx.fillRect(230, 0, 6, 512);
   hctx.fillRect(276, 0, 6, 512);
   // 3-lane dashed dividers each side
-  hctx.fillStyle = '#e5e7eb';
+  hctx.fillStyle = '#f8fafc';
   for (let y = 0; y < 512; y += 64) {
-    hctx.fillRect(88, y + 8, 5, 34);
-    hctx.fillRect(160, y + 8, 5, 34);
-    hctx.fillRect(348, y + 8, 5, 34);
-    hctx.fillRect(420, y + 8, 5, 34);
+    hctx.fillRect(87, y + 7, 7, 38);
+    hctx.fillRect(159, y + 7, 7, 38);
+    hctx.fillRect(347, y + 7, 7, 38);
+    hctx.fillRect(419, y + 7, 7, 38);
+  }
+  hctx.fillStyle = '#fde68a';
+  for (let y = 32; y < 512; y += 64) {
+    hctx.beginPath(); hctx.arc(233, y, 4, 0, Math.PI * 2); hctx.fill();
+    hctx.beginPath(); hctx.arc(279, y, 4, 0, Math.PI * 2); hctx.fill();
   }
   const roadHighway = track(finalizeTexture(hc, 1, 18, maxAniso));
+
+  // 2b. Plain asphalt (intersections / roundabouts) with aggregate noise
+  const [ac, actx] = makeCanvas(256, 256);
+  actx.fillStyle = '#262a31';
+  actx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5200; i++) {
+    const v = 26 + Math.floor(Math.random() * 34);
+    actx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+    actx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  for (let i = 0; i < 8; i++) {
+    actx.fillStyle = 'rgba(14,16,20,0.28)';
+    actx.beginPath();
+    actx.ellipse(Math.random() * 256, Math.random() * 256, 22 + Math.random() * 55, 12 + Math.random() * 30, Math.random() * 3, 0, Math.PI * 2);
+    actx.fill();
+  }
+  const asphaltPlain = track(finalizeTexture(ac, 3, 3, maxAniso));
+
+  // 2c. Saudi black/yellow painted curb stripes (repeats along length)
+  const [cc, cctx] = makeCanvas(128, 32);
+  cctx.fillStyle = '#f5b921';
+  cctx.fillRect(0, 0, 128, 32);
+  cctx.fillStyle = '#17191d';
+  cctx.fillRect(0, 0, 64, 32);
+  cctx.fillStyle = 'rgba(255,255,255,0.14)';
+  cctx.fillRect(0, 0, 128, 5);
+  const curbStripe = track(finalizeTexture(cc, 1, 1, maxAniso));
+
+  // 2d. White lane direction arrow decal (transparent)
+  const [arc, arctx] = makeCanvas(128, 256);
+  arctx.clearRect(0, 0, 128, 256);
+  arctx.fillStyle = 'rgba(248,250,252,0.92)';
+  arctx.beginPath();
+  arctx.moveTo(64, 8);
+  arctx.lineTo(116, 92);
+  arctx.lineTo(84, 92);
+  arctx.lineTo(84, 248);
+  arctx.lineTo(44, 248);
+  arctx.lineTo(44, 92);
+  arctx.lineTo(12, 92);
+  arctx.closePath();
+  arctx.fill();
+  const laneArrow = track(finalizeTexture(arc, 1, 1, maxAniso));
+  laneArrow.wrapS = THREE.ClampToEdgeWrapping;
+  laneArrow.wrapT = THREE.ClampToEdgeWrapping;
 
   // 3. Limestone Riyadh Sidewalk pavers
   const [sc, sctx] = makeCanvas(256, 256);
@@ -538,6 +615,9 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   return {
     roadNS,
     roadHighway,
+    asphaltPlain,
+    curbStripe,
+    laneArrow,
     sidewalk,
     desertSand,
     skyscraperDay,

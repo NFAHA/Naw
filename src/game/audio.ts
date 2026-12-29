@@ -67,7 +67,52 @@ export const RADIO_STATIONS: RadioStation[] = [
     accentColor: '#22d3ee',
     freqLabel: '107.9 FM',
   },
+  {
+    id: 'tarab_songs',
+    name: 'أغاني الطرب',
+    genre: 'طرب خليجي',
+    origin: 'إذاعة الأغاني',
+    bpm: 104,
+    scale: 'مقام حجاز',
+    description: 'لحن طربي خليجي بإيقاع راقص.',
+    accentColor: '#fb7185',
+    freqLabel: '89.7 FM',
+  },
+  {
+    id: 'riyadh_news',
+    name: 'أخبار الرياض',
+    genre: 'نشرة أخبار',
+    origin: 'استوديو العاصمة',
+    bpm: 72,
+    scale: 'خلفية هادية',
+    description: 'خلفية نشرة أخبار مع تنبيهات.',
+    accentColor: '#60a5fa',
+    freqLabel: '94.1 FM',
+  },
+  {
+    id: 'stadium_sports',
+    name: 'رياضة الملاعب',
+    genre: 'حماس رياضي',
+    origin: 'من المملكة أرينا',
+    bpm: 140,
+    scale: 'ري صغير',
+    description: 'إيقاع حماسي سريع زي أجواء المباريات.',
+    accentColor: '#4ade80',
+    freqLabel: '99.9 FM',
+  },
+  {
+    id: 'calm_nasheed',
+    name: 'أناشيد هادئة',
+    genre: 'إنشاد هادي',
+    origin: 'إذاعة الهدوء',
+    bpm: 66,
+    scale: 'مقام راست',
+    description: 'لحن هادي بدون كلمات للاسترخاء.',
+    accentColor: '#a7f3d0',
+    freqLabel: '106.3 FM',
+  },
 ];
+
 
 // Scale frequency helpers (in Hz)
 const HIJAZ_D = [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66, 311.13, 369.99, 392.0, 440.0];
@@ -504,6 +549,47 @@ export class AudioEngine {
       if (s === 6 || s === 14) {
         this.playSubBass(now, A_MINOR[rootShift] * 0.5, 0.2, 0.25);
       }
+    } else if (stationId === 'tarab_songs') {
+      // Khaliji tarab pop: daf groove + oud lead + warm bass
+      if (s === 0 || s === 6 || s === 10) this.playDafDum(now, 0.3);
+      if (s === 4 || s === 12) this.playClap(now, 0.12);
+      if (s % 2 === 0) this.playHat(now, 0.035);
+      const lead = [7, -1, 8, 7, 5, -1, 4, 5, 7, -1, 9, 8, 7, 5, 4, -1][s];
+      if (lead >= 0) this.playOudPluck(now, HIJAZ_D[lead % HIJAZ_D.length] * 1.5, 0.15, 0.4);
+      if (s === 0 || s === 8) this.playSubBass(now, HIJAZ_D[0] * 0.5, 0.18, 0.4);
+      if (s === 0 && step === 0) this.playPad(now, HIJAZ_D[0] * 2, 0.04, 1.6);
+    } else if (stationId === 'riyadh_news') {
+      // News bed: soft pad, gentle pulse, bulletin beeps at bar start
+      if (s === 0) {
+        this.playPad(now, RAST_C[0] * 2, 0.05, 2.2);
+        this.playPad(now, RAST_C[4] * 2, 0.035, 2.2);
+        if (step === 0) {
+          this.playSynthPluck(now, 880, 0.1, 0.18);
+          this.playSynthPluck(now + 0.22, 880, 0.1, 0.18);
+          this.playSynthPluck(now + 0.44, 1174.66, 0.12, 0.3);
+        }
+      }
+      if (s % 4 === 0) this.playKick(now, 0.1, 70);
+      if (s === 8) this.playSynthPluck(now, RAST_C[7] * 2, 0.05, 0.3);
+    } else if (stationId === 'stadium_sports') {
+      // Stadium hype: driving beat + synth stabs + crowd-like claps
+      if (s % 4 === 0 || s === 14) this.playKick(now, 0.38, 54);
+      if (s === 4 || s === 12) { this.playClap(now, 0.16); this.playSoftSnare(now, 0.12); }
+      if (s % 2 === 0) this.playHat(now, s % 4 === 2 ? 0.08 : 0.04);
+      const stab = [0, -1, -1, 0, -1, 3, -1, -1, 0, -1, -1, 5, -1, 3, 2, -1][s];
+      if (stab >= 0) this.playSynthPluck(now, D_MINOR[stab + 4] * 1.5, 0.11, 0.18);
+      if (s === 0 && step === 16) this.playReed(now, 1567.98, 0.06, 0.35); // referee-whistle-ish chirp
+    } else if (stationId === 'calm_nasheed') {
+      // Calm wordless nasheed-style: slow pad + soft reed melody + gentle daf
+      if (s === 0 || s === 8) this.playDafDum(now, 0.14);
+      if (s === 0) {
+        const roots = [RAST_C[0], RAST_C[3], RAST_C[4], RAST_C[1]];
+        const root = roots[Math.floor(step / 8) % roots.length];
+        this.playPad(now, root * 2, 0.055, 2.6);
+        this.playPad(now, root * 3, 0.03, 2.6);
+      }
+      const mel = [4, -1, -1, -1, 5, -1, -1, 4, 2, -1, -1, -1, 3, -1, 2, -1][s];
+      if (mel >= 0) this.playReed(now, RAST_C[mel + 3] * 1.5, 0.09, 0.9);
     }
   }
 

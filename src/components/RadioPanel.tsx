@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -6,6 +6,7 @@ import {
   Play,
   Power,
   Radio,
+  Star,
   Volume2,
   X,
 } from 'lucide-react';
@@ -43,6 +44,31 @@ export function RadioPanel({
 }: RadioPanelProps) {
   const barsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const station = RADIO_STATIONS[radio.stationIndex];
+  const [filter, setFilter] = useState<string>('الكل');
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('naw-radio-favs') || '[]'); } catch { return []; }
+  });
+  const toggleFavorite = (id: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((f) => f !== id) : [...prev, id];
+      try { localStorage.setItem('naw-radio-favs', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+  const filters = ['الكل', 'المفضلة', 'طرب', 'أخبار', 'رياضة', 'هادي', 'ليلي'];
+  const matchesFilter = (genre: string, id: string) => {
+    if (filter === 'الكل') return true;
+    if (filter === 'المفضلة') return favorites.includes(id);
+    if (filter === 'طرب') return /سامري|عرضة|طرب|عود/.test(genre);
+    if (filter === 'أخبار') return genre.includes('أخبار');
+    if (filter === 'رياضة') return genre.includes('رياضي');
+    if (filter === 'هادي') return /هادي|إنشاد/.test(genre);
+    if (filter === 'ليلي') return /ليلي|تراب|سينث/.test(genre);
+    return true;
+  };
+  const visibleStations = RADIO_STATIONS
+    .map((st, idx) => ({ st, idx }))
+    .filter(({ st }) => matchesFilter(st.genre, st.id));
 
   // Live audio frequency visualizer tied to real Web Audio AnalyserNode
   useEffect(() => {
@@ -88,7 +114,7 @@ export function RadioPanel({
             راديو السيارة
           </span>
           <span className="text-xs text-slate-400 font-mono-tech whitespace-nowrap">
-            {station.freqLabel}
+            {station.freqLabel} · محطة {radio.stationIndex + 1} من {RADIO_STATIONS.length}
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -195,26 +221,57 @@ export function RadioPanel({
         </div>
       </div>
 
+      {/* Filter chips */}
+      <div className="flex gap-1.5 px-3 pt-2.5 overflow-x-auto custom-scroll border-t border-white/10">
+        {filters.map((f) => (
+          <button
+            key={f}
+            onClick={() => setFilter(f)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer border transition-colors ${
+              filter === f
+                ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                : 'bg-slate-900/75 text-slate-300 border-white/10 hover:bg-slate-800'
+            }`}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+
       {/* Station Presets Grid */}
-      <div className="grid grid-cols-2 gap-1.5 px-3 pb-3 pt-1 max-h-[146px] overflow-y-auto custom-scroll border-t border-white/10">
-        {RADIO_STATIONS.map((st, idx) => {
+      <div className="grid grid-cols-2 gap-1.5 px-3 pb-3 pt-2 max-h-[146px] overflow-y-auto custom-scroll">
+        {visibleStations.length === 0 && (
+          <div className="col-span-2 text-center text-xs text-slate-400 py-3">
+            ما فيه محطات هنا بعد. اضغط النجمة على أي محطة عشان تضيفها للمفضلة.
+          </div>
+        )}
+        {visibleStations.map(({ st, idx }) => {
           const active = idx === radio.stationIndex && radio.poweredOn;
+          const fav = favorites.includes(st.id);
           return (
-            <button
+            <div
               key={st.id}
-              onClick={() => onSelectStation(idx)}
-              className={`text-right px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+              className={`relative text-right px-2.5 py-2 rounded-lg border transition-colors ${
                 active
                   ? 'bg-[#d4a64a]/18 border-[#d4a64a] text-white'
                   : 'bg-slate-900/75 border-white/5 text-slate-300 hover:bg-slate-800/90'
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-xs font-semibold truncate">{st.name}</span>
-                <span className="font-mono-tech text-[10px] text-[#d4a64a] shrink-0">{st.freqLabel.replace(' FM', '')}</span>
-              </div>
-              <div className="text-[10px] text-slate-400 truncate mt-0.5">{st.genre}</div>
-            </button>
+              <button onClick={() => onSelectStation(idx)} className="w-full text-right cursor-pointer">
+                <div className="flex items-center justify-between gap-1 pl-6">
+                  <span className="font-display text-xs font-semibold truncate">{st.name}</span>
+                  <span className="font-mono-tech text-[10px] text-[#d4a64a] shrink-0">{st.freqLabel.replace(' FM', '')}</span>
+                </div>
+                <div className="text-[10px] text-slate-400 truncate mt-0.5">{st.genre}</div>
+              </button>
+              <button
+                onClick={() => toggleFavorite(st.id)}
+                aria-label={fav ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+                className="absolute left-1.5 top-1.5 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-white/10"
+              >
+                <Star className={`w-3.5 h-3.5 ${fav ? 'text-[#d4a64a] fill-current' : 'text-slate-500'}`} />
+              </button>
+            </div>
           );
         })}
       </div>
