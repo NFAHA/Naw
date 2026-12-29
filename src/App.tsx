@@ -19,6 +19,8 @@ import {
   Play,
   Plus,
   Radio,
+  RotateCcw,
+  Heart,
   Settings,
   ShieldAlert,
   Shirt,
@@ -228,6 +230,22 @@ export default function App() {
               </div>
             </div>
 
+            {/* Health bar (bots hit you!) */}
+            <div className="flex items-center gap-2 bg-[#0a101d]/86 border border-white/20 rounded-xl px-2 py-1 shadow-lg">
+              <Heart className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${snap.playerHp > 35 ? 'fill-red-500 text-red-400' : 'fill-red-700 text-red-300 animate-pulse'}`} />
+              <div className="w-20 sm:w-28">
+                <div className="text-[10px] sm:text-[11px] font-display font-bold text-white leading-none">
+                  الصحة {snap.playerHp}
+                </div>
+                <div className="h-1.5 sm:h-2 bg-slate-800 rounded-full overflow-hidden mt-1 border border-white/10">
+                  <div
+                    className={`h-full transition-all duration-300 ${snap.playerHp > 35 ? 'bg-gradient-to-r from-red-600 to-red-400' : 'bg-red-500'}`}
+                    style={{ width: `${Math.max(0, Math.min(100, snap.playerHp))}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Vertical Left Quick-Action Menu Stack (Garage, Style, Missions, Shop, Map, Settings) */}
             <div className="hud-menu-stack pointer-events-auto flex flex-col gap-1 sm:gap-1.5 mt-0.5">
               {[
@@ -237,6 +255,7 @@ export default function App() {
                 { label: 'Shop', icon: ShoppingCart, iconCol: 'text-[#facc15]', onClick: () => engine?.setScreen('shop') },
                 { label: 'Map', icon: MapPin, iconCol: 'text-rose-400', onClick: () => engine?.setScreen('map') },
                 { label: 'Settings', icon: Settings, iconCol: 'text-slate-200', onClick: () => engine?.setScreen('settings') },
+                { label: 'ريسباون', icon: RotateCcw, iconCol: 'text-emerald-300', onClick: () => engine?.respawnPlayer() },
               ].map((btn) => (
                 <button
                   key={btn.label}
@@ -334,15 +353,19 @@ export default function App() {
               </button>
             )}
 
-            {/* Wanted Alert Banner after Grocery Store Robbery! */}
+            {/* Wanted stars — police heat, GTA style */}
             {snap.wantedLevel > 0 && (
               <div className="bg-[#2a0a0e]/94 border-2 border-red-500 rounded-xl px-3 py-1.5 shadow-[0_0_20px_rgba(239,68,68,0.45)] flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
                 <div className="leading-tight">
-                  <div className="font-display font-bold text-[11px] text-red-300 tracking-wide uppercase">
-                    Wanted · Escape ({snap.wantedTimer}s)
+                  <div className="text-[15px] leading-none tracking-[2px]" aria-label={`نجوم الشرطة ${snap.wantedLevel}`}>
+                    {'⭐'.repeat(snap.wantedLevel)}
+                    <span className="opacity-30">{'⭐'.repeat(5 - snap.wantedLevel)}</span>
                   </div>
-                  <div className="text-[10px] text-white/85">Head to Boulevard City</div>
+                  <div className="text-[10px] text-white/85 mt-0.5">
+                    الشرطة تلحقك! اهرب وابتعد عنهم
+                    {snap.wantedTimer > 0 ? ` (${snap.wantedTimer})` : ' — النجوم تنقص…'}
+                  </div>
                 </div>
               </div>
             )}
@@ -804,6 +827,13 @@ export default function App() {
               >
                 RESUME
               </button>
+              <button
+                onClick={() => engine?.respawnPlayer()}
+                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#06281a] font-display font-bold tracking-wider cursor-pointer flex items-center justify-center gap-2"
+              >
+                <RotateCcw className="w-4 h-4" /> ريسباون / RESPAWN
+              </button>
+              <div className="text-center text-[11px] text-slate-400 -mt-1">علّقت اللعبة أو السيارة؟ هذا يرجعك للطريق</div>
               <button
                 onClick={() => engine?.setScreen('garage')}
                 className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/10 text-white font-display font-semibold cursor-pointer"

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from './audio';
+import { createBots, BotsSystem } from './bots';
 import { buildRiyadhCity, CityBuildResult } from './cityBuilder';
 import { MISSIONS } from './missions';
 import {
@@ -34,7 +35,7 @@ import {
 import { buildVehicleModel, VehicleVisual } from './vehicles';
 import { VoiceChat } from './voice';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
-import { getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
+import { getDistrictName, isOnDrivableSurface, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
 
 interface LiveVehicle {
   spec: VehicleSpec;
@@ -80,6 +81,7 @@ export class GameEngine {
   private sky!: SkySystem;
   private city!: CityBuildResult;
   private cityLife!: CityLifeSystem;
+  private bots!: BotsSystem;
   private player!: PlayerCharacter;
   private vehicles: LiveVehicle[] = [];
   private beaconGroup!: THREE.Group;
@@ -110,12 +112,21 @@ export class GameEngine {
   private currentToast: NotificationToast | null = null;
   private toastTimer = 0;
   private toastCounter = 0;
-  private wantedLevel = 0;
-  private wantedTimer = 0;
+  private wantedLevel = 0; // stars 0..5
+  private wantedTimer = 0; // seconds until heat starts decaying (display)
+  private crimePoints = 0;
+  private lastCrimeAt = -100;
+  private crimeDecayAccum = 0;
   private weapon: WeaponId = 'cane';
   private hitCount = 0;
   private lastSwingAt = -10;
-  private policeVehicle: LiveVehicle | null = null;
+  private policeVehicles: LiveVehicle[] = [];
+  private playerHp = 100;
+  private lastHurtAt = -100;
+  private knockVx = 0;
+  private knockVz = 0;
+  private stuckTimer = 0;
+  private ramCrimeCooldown = 0;
   private swingSeq = 0;
 
   // Online multiplayer (free public broker, see multiplayer.ts)
@@ -254,6 +265,9 @@ export class GameEngine {
     // Traffic & pedestrians
     this.cityLife = createCityLife(this.scene, this.isSoftwareGl);
 
+    // Hostile bots that chase and hit the player («بوتات»)
+    this.bots = createBots(this.scene, this.isSoftwareGl);
+
     // Spawn all parked/showcase cars around Riyadh
     for (const sc of SPAWN_CARS) {
       const spec = getVehicleSpec(sc.vehicleId);
@@ -375,6 +389,8 @@ export class GameEngine {
       } else if (code === 'KeyR' && this.activeVehicle) {
         this.audio.setRadioOpen(!this.audio.radioState.isOpen);
         this.pushSnapshot();
+      } else if (code === 'KeyR') {
+        this.respawnPlayer();
       } else if (code === 'KeyC') {
         this.cycleCameraMode();
       } else if (code === 'KeyV') {
@@ -998,8 +1014,8 @@ export class GameEngine {
         this.showToast('Register Empty', 'Come back later after restock', 'info');
       } else {
         this.storeRobbedCooldown = 90;
-        this.wantedLevel = 2;
-        this.wantedTimer = 45;
+        this.crimePoints = Math.max(this.crimePoints, 11);
+        this.addCrime(0);
         const loot = 4500;
         this.save.coins += loot;
         this.awardXp(400);
@@ -1107,57 +1123,229 @@ export class GameEngine {
     const dirX = Math.sin(this.playerYaw);
     const dirZ = Math.cos(this.playerYaw);
     const range = this.weapon === 'cane' ? 3.1 : 2.5;
+    const botResult = this.bots.hitBot(this.playerX, this.playerZ, dirX, dirZ, range + 0.3);
+    if (botResult) {
+      this.hitCount++;
+      this.addCrime(botResult === 'down' ? 2 : 1);
+      this.showToast(
+        botResult === 'down' ? 'طيّحت البوت! 💥' : this.weapon === 'cane' ? 'ضربة خيزرانة! 🎋' : 'ضربة شبشب! 🩴',
+        botResult === 'down' ? 'بيرجع بعد شوي… انتبه للباقين' : `عدد الضربات: ${this.hitCount}`,
+        'success'
+      );
+    }
     const hit = this.cityLife.hitPedestrian(this.playerX, this.playerZ, dirX, dirZ, range);
     if (hit) {
       this.hitCount++;
-      if (this.hitCount % 5 === 0) {
-        this.wantedLevel = Math.min(3, Math.max(1, this.wantedLevel + 1));
-        this.wantedTimer = 45;
-        this.spawnPoliceIfNeeded();
-        this.showToast('الشرطة جاتك! 🚔', 'اهرب منهم لين يهدأ الوضع', 'gold');
-      } else {
+      this.addCrime(1);
+      if (!botResult) {
         this.showToast(this.weapon === 'cane' ? 'ضربة خيزرانة! 🎋' : 'ضربة شبشب! 🩴', `عدد الضربات: ${this.hitCount}`, 'success');
+      }
+    }
+    // Whacking a police car is a bigger crime
+    for (const cop of this.policeVehicles) {
+      if (Math.hypot(cop.x - this.playerX, cop.z - this.playerZ) < 3.6) {
+        this.addCrime(3);
+        this.showToast('ضربت سيارة الشرطة! 🚔', 'النجوم زادت، اهرب!', 'gold');
+        break;
       }
     }
     this.pushSnapshot();
   }
 
-  private spawnPoliceIfNeeded(): void {
-    if (this.policeVehicle) return;
-    const spec = getVehicleSpec('interceptor');
-    const backX = this.playerX - Math.sin(this.playerYaw) * 42;
-    const backZ = this.playerZ - Math.cos(this.playerYaw) * 42;
-    const res = this.resolveCollisions(backX, backZ, 1.4);
-    this.policeVehicle = this.spawnVehicle(spec, res.x, res.z, this.playerYaw, spec.defaultColor);
+  // ---------- Wanted stars / crime ----------
+  private starsForCrime(points: number): number {
+    if (points <= 0) return 0;
+    if (points < 3) return 1;
+    if (points < 6) return 2;
+    if (points < 10) return 3;
+    if (points < 15) return 4;
+    return 5;
+  }
+
+  private addCrime(points: number): void {
+    this.crimePoints = Math.min(24, this.crimePoints + points);
+    this.lastCrimeAt = this.elapsed;
+    this.crimeDecayAccum = 0;
+    const stars = this.starsForCrime(this.crimePoints);
+    if (stars > this.wantedLevel) {
+      this.wantedLevel = stars;
+      this.showToast(
+        `الشرطة جاتك! ${'⭐'.repeat(stars)}`,
+        'اهرب وابتعد عنهم عشان تنقص النجوم',
+        'gold'
+      );
+    }
+    this.ensurePoliceForStars();
+  }
+
+  private clearWanted(reason: 'escaped' | 'respawn'): void {
+    this.crimePoints = 0;
+    this.wantedLevel = 0;
+    this.wantedTimer = 0;
+    this.hitCount = 0;
+    for (const cop of this.policeVehicles) {
+      if (cop !== this.activeVehicle) {
+        this.scene.remove(cop.visual.root);
+        this.vehicles = this.vehicles.filter((v) => v !== cop);
+      }
+    }
+    this.policeVehicles = this.policeVehicles.filter((c) => c === this.activeVehicle);
+    if (reason === 'escaped') {
+      this.showToast('هربت من الشرطة! ✅', 'راحت النجوم، الوضع هادي', 'success');
+    }
+  }
+
+  private updateWanted(dt: number): void {
+    if (this.wantedLevel <= 0) {
+      this.wantedTimer = 0;
+      return;
+    }
+    const sinceCrime = this.elapsed - this.lastCrimeAt;
+    // Heat only cools when no police car is close by
+    const nearestCop = this.policeVehicles.reduce(
+      (m, c) => Math.min(m, Math.hypot(c.x - this.playerX, c.z - this.playerZ)),
+      Infinity
+    );
+    const hiding = sinceCrime > 14 && nearestCop > 65;
+    this.wantedTimer = hiding ? 0 : Math.max(0, 14 - sinceCrime);
+    if (hiding) {
+      this.crimeDecayAccum += dt;
+      if (this.crimeDecayAccum >= 3.5) {
+        this.crimeDecayAccum = 0;
+        this.crimePoints = Math.max(0, this.crimePoints - 1);
+        const stars = this.starsForCrime(this.crimePoints);
+        if (stars < this.wantedLevel) {
+          this.wantedLevel = stars;
+          if (stars === 0) {
+            this.clearWanted('escaped');
+            return;
+          }
+          this.showToast(`نقصت نجمة ${'⭐'.repeat(stars)}`, 'كمّل هروب وبتروح كلها', 'info');
+          this.ensurePoliceForStars();
+        }
+      }
+    } else {
+      this.crimeDecayAccum = 0;
+    }
+  }
+
+  // ---------- Respawn ----------
+  private nearestRoadPoint(x: number, z: number): { x: number; z: number; yaw: number } {
+    let best = { x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z, yaw: PLAYER_SPAWN.yaw };
+    let bestDist = Infinity;
+    for (const r of ROADS) {
+      const hw = (r.axis === 'z' ? r.width : r.length) * 0.5 - 3.2;
+      const hd = (r.axis === 'z' ? r.length : r.width) * 0.5 - 3.2;
+      const cx = THREE.MathUtils.clamp(x, r.x - hw, r.x + hw);
+      const cz = THREE.MathUtils.clamp(z, r.z - hd, r.z + hd);
+      const d = Math.hypot(cx - x, cz - z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { x: cx, z: cz, yaw: r.axis === 'z' ? 0 : Math.PI / 2 };
+      }
+    }
+    return best;
+  }
+
+  /** «ريسباون»: unstick the player (and car) onto the nearest safe road. */
+  public respawnPlayer(): void {
+    this.audio.unlock();
+    const spot = this.nearestRoadPoint(this.playerX, this.playerZ);
+    const res = this.resolveCollisions(spot.x, spot.z, 1.2);
+    this.knockVx = 0;
+    this.knockVz = 0;
+    this.stuckTimer = 0;
+    this.playerHp = Math.max(this.playerHp, 60);
+    if (this.activeVehicle) {
+      const v = this.activeVehicle;
+      v.x = res.x;
+      v.z = res.z;
+      v.yaw = spot.yaw;
+      v.speed = 0;
+      v.vx = 0;
+      v.vz = 0;
+      v.visual.root.position.set(v.x, 0, v.z);
+      v.visual.root.rotation.y = v.yaw;
+      this.playerX = v.x;
+      this.playerZ = v.z;
+      this.playerYaw = v.yaw;
+    } else {
+      this.playerX = res.x;
+      this.playerZ = res.z;
+      this.playerY = 0;
+      this.playerVy = 0;
+      this.playerYaw = spot.yaw;
+      this.walkCamYaw = spot.yaw;
+      this.player.root.position.set(this.playerX, 0, this.playerZ);
+      this.player.root.rotation.y = this.playerYaw;
+    }
+    this.camYawOffset = 0;
+    this.insideBusinessName = null;
+    this.setScreen('playing');
+    this.audio.playButtonClick();
+    this.showToast('ريسباون ✅', 'رجعت للطريق، كمّل لعب', 'success');
+    this.pushSnapshot();
+  }
+
+  private ensurePoliceForStars(): void {
+    const wanted = Math.min(3, this.wantedLevel);
+    // Remove extra police when stars drop
+    while (this.policeVehicles.length > wanted) {
+      const cop = this.policeVehicles.pop()!;
+      if (cop !== this.activeVehicle) {
+        this.scene.remove(cop.visual.root);
+        this.vehicles = this.vehicles.filter((v) => v !== cop);
+      }
+    }
+    while (this.policeVehicles.length < wanted) {
+      const spec = getVehicleSpec('interceptor');
+      const i = this.policeVehicles.length;
+      const backDist = 40 + i * 16;
+      const side = i === 0 ? 0 : i % 2 === 1 ? 9 : -9;
+      const bx = this.playerX - Math.sin(this.playerYaw) * backDist + Math.cos(this.playerYaw) * side;
+      const bz = this.playerZ - Math.cos(this.playerYaw) * backDist - Math.sin(this.playerYaw) * side;
+      const spot = this.nearestRoadPoint(bx, bz);
+      const res = this.resolveCollisions(spot.x, spot.z, 1.4);
+      this.policeVehicles.push(this.spawnVehicle(spec, res.x, res.z, this.playerYaw, spec.defaultColor));
+    }
   }
 
   private updatePoliceChase(dt: number): void {
-    const cop = this.policeVehicle;
-    if (!cop || this.wantedLevel <= 0 || cop === this.activeVehicle) return;
-    const dx = this.playerX - cop.x;
-    const dz = this.playerZ - cop.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist > 260) {
-      const res = this.resolveCollisions(this.playerX - Math.sin(this.playerYaw) * 55, this.playerZ - Math.cos(this.playerYaw) * 55, 1.4);
+    if (this.wantedLevel <= 0) return;
+    const stars = this.wantedLevel;
+    for (const cop of this.policeVehicles) {
+      if (cop === this.activeVehicle) continue;
+      const dx = this.playerX - cop.x;
+      const dz = this.playerZ - cop.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 260) {
+        const spot = this.nearestRoadPoint(
+          this.playerX - Math.sin(this.playerYaw) * 55,
+          this.playerZ - Math.cos(this.playerYaw) * 55
+        );
+        const res = this.resolveCollisions(spot.x, spot.z, 1.4);
+        cop.x = res.x;
+        cop.z = res.z;
+      }
+      const targetYaw = Math.atan2(dx, dz);
+      let diff = targetYaw - cop.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const turnRate = 1.5 + stars * 0.22;
+      cop.yaw += THREE.MathUtils.clamp(diff, -turnRate * dt, turnRate * dt);
+      const maxChase = 21 + stars * 3.4; // 1 star gentle, 5 stars relentless
+      const targetSpeed = dist > 7 ? Math.min(maxChase, 9 + dist * 0.4) : 0;
+      cop.speed = THREE.MathUtils.lerp(cop.speed, targetSpeed, Math.min(1, dt * 2.4));
+      const nx = cop.x + Math.sin(cop.yaw) * cop.speed * dt;
+      const nz = cop.z + Math.cos(cop.yaw) * cop.speed * dt;
+      const res = this.resolveCollisions(nx, nz, 1.25);
       cop.x = res.x;
       cop.z = res.z;
+      cop.wheelSpin += cop.speed * dt * 2.2;
+      cop.visual.root.position.set(cop.x, 0, cop.z);
+      cop.visual.root.rotation.y = cop.yaw;
+      cop.visual.updateWheels(THREE.MathUtils.clamp(diff, -0.45, 0.45), cop.wheelSpin);
     }
-    const targetYaw = Math.atan2(dx, dz);
-    let diff = targetYaw - cop.yaw;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    cop.yaw += THREE.MathUtils.clamp(diff, -1.6 * dt, 1.6 * dt);
-    const targetSpeed = dist > 7 ? Math.min(24, 8 + dist * 0.35) : 0;
-    cop.speed = THREE.MathUtils.lerp(cop.speed, targetSpeed, Math.min(1, dt * 2.2));
-    const nx = cop.x + Math.sin(cop.yaw) * cop.speed * dt;
-    const nz = cop.z + Math.cos(cop.yaw) * cop.speed * dt;
-    const res = this.resolveCollisions(nx, nz, 1.25);
-    cop.x = res.x;
-    cop.z = res.z;
-    cop.wheelSpin += cop.speed * dt * 2.2;
-    cop.visual.root.position.set(cop.x, 0, cop.z);
-    cop.visual.root.rotation.y = cop.yaw;
-    cop.visual.updateWheels(THREE.MathUtils.clamp(diff, -0.45, 0.45), cop.wheelSpin);
   }
 
   private showToast(title: string, subtitle?: string, tone: 'gold' | 'info' | 'success' = 'info', amount?: number): void {
@@ -1254,18 +1442,11 @@ export class GameEngine {
         this.storeRobbedCooldown = Math.max(0, this.storeRobbedCooldown - dt);
       }
 
-      if (this.wantedTimer > 0) {
-        this.wantedTimer = Math.max(0, this.wantedTimer - dt);
-        if (this.wantedTimer === 0 && this.wantedLevel > 0) {
-          this.wantedLevel = 0;
-          this.hitCount = 0;
-          if (this.policeVehicle && this.policeVehicle !== this.activeVehicle) {
-            this.scene.remove(this.policeVehicle.visual.root);
-            this.vehicles = this.vehicles.filter((v) => v !== this.policeVehicle);
-            this.policeVehicle = null;
-          }
-          this.showToast('Heat Cleared', 'You escaped the police!', 'success');
-        }
+      this.updateWanted(dt);
+      if (this.ramCrimeCooldown > 0) this.ramCrimeCooldown -= dt;
+      // Health slowly returns when nobody is hitting you
+      if (this.playerHp < 100 && this.elapsed - this.lastHurtAt > 5) {
+        this.playerHp = Math.min(100, this.playerHp + dt * 5);
       }
 
       if (!this.isDraggingLook) {
@@ -1401,7 +1582,7 @@ export class GameEngine {
       // Steering visual & yaw rate scaled smoothly by velocity
       const targetSteer = -steerInput * 0.48;
       v.steerAngle = THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * 9));
-      const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 8, 0, 1);
+      const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 8, throttle || brakeOrRev ? 0.32 : 0, 1);
       const turnDir = v.speed >= -0.1 ? 1 : -1;
       const yawRate = -steerInput * spec.physicsTurn * speedFactor * turnDir * (handbrake ? 1.38 : 1);
       v.yaw += yawRate * dt;
@@ -1421,24 +1602,55 @@ export class GameEngine {
       const nextZ = v.z + v.vz * dt;
       let res = this.resolveCollisions(nextX, nextZ, spec.width * 0.62);
 
-      // STRICT SIDEWALK PROTECTION: prevent cars from driving over pedestrian sidewalks!
-      // Slides smoothly along granite curb edges so cars never hit walking crowds.
-      const curbMargin = Math.max(1.15, spec.width * 0.56);
-      if (!isOnDrivableSurface(res.x, res.z, curbMargin)) {
+      // SIDEWALK CURB: mounting the curb is allowed but slow and bumpy, so
+      // the car can always climb off again — it must NEVER get trapped on
+      // the sidewalk (الرصيف) with steering dead. Fast approaches slide
+      // along the curb instead of ploughing through crowds.
+      const curbMargin = Math.max(1.0, spec.width * 0.5);
+      const onRoadNow = isOnDrivableSurface(v.x, v.z, curbMargin);
+      const onRoadNext = isOnDrivableSurface(res.x, res.z, curbMargin);
+      if (!onRoadNext && onRoadNow && Math.abs(v.speed) > 9) {
+        // Fast: slide along the curb edge
         if (isOnDrivableSurface(res.x, v.z, curbMargin)) {
           res = { x: res.x, z: v.z, hit: true };
-          v.vz *= -0.15;
-          v.speed *= 0.88;
+          v.vz *= -0.1;
+          v.speed *= 0.92;
         } else if (isOnDrivableSurface(v.x, res.z, curbMargin)) {
           res = { x: v.x, z: res.z, hit: true };
-          v.vx *= -0.15;
-          v.speed *= 0.88;
-        } else if (isOnDrivableSurface(v.x, v.z, curbMargin)) {
-          res = { x: v.x, z: v.z, hit: true };
-          v.vx *= 0.2;
-          v.vz *= 0.2;
-          v.speed *= 0.35;
+          v.vx *= -0.1;
+          v.speed *= 0.92;
+        } else {
+          // Head-on into the curb at speed: scrub speed but keep creeping
+          v.speed = Math.sign(v.speed) * Math.min(Math.abs(v.speed), 4.5);
+          v.vx *= 0.45;
+          v.vz *= 0.45;
         }
+      } else if (!onRoadNext) {
+        // Slow / already on the sidewalk: curb climb — crawl, don't freeze.
+        const crawl = 5.5;
+        if (Math.abs(v.speed) > crawl) v.speed = Math.sign(v.speed) * crawl;
+      }
+
+      // UNSTUCK ASSIST: throttle/reverse held but barely moving (wedged on a
+      // curb, pole or wall) -> gentle nudge toward the nearest road point,
+      // and steering works at crawl speed so you can always turn out.
+      const tryingToMove = throttle || brakeOrRev;
+      if (tryingToMove && Math.abs(v.speed) < 1.1) {
+        this.stuckTimer += dt;
+        if (this.stuckTimer > 0.7) {
+          const spot = this.nearestRoadPoint(v.x, v.z);
+          const ux = spot.x - v.x;
+          const uz = spot.z - v.z;
+          const ud = Math.hypot(ux, uz);
+          if (ud > 0.4) {
+            const push = Math.min(ud, 3.2 * dt);
+            const nudged = this.resolveCollisions(v.x + (ux / ud) * push, v.z + (uz / ud) * push, spec.width * 0.55);
+            res = { x: nudged.x, z: nudged.z, hit: res.hit };
+          }
+          v.speed += (throttle ? 1 : -1) * 2.6 * dt;
+        }
+      } else {
+        this.stuckTimer = 0;
       }
 
       if (res.hit) {
@@ -1457,6 +1669,11 @@ export class GameEngine {
           const d = Math.sqrt(dSq);
           res.x += (dx / d) * (minR - d);
           res.z += (dz / d) * (minR - d);
+          if (Math.abs(v.speed) > 11 && this.ramCrimeCooldown <= 0) {
+            this.ramCrimeCooldown = 6;
+            this.addCrime(2);
+            this.showToast('صدمت سيارة! 💥', 'الشرطة انتبهت لك', 'gold');
+          }
           v.speed *= 0.55;
         }
       }
@@ -1513,6 +1730,20 @@ export class GameEngine {
         this.playerYaw += diff * Math.min(1, dt * 11);
       }
 
+      // Knockback when a bot lands a hit
+      if (Math.abs(this.knockVx) > 0.05 || Math.abs(this.knockVz) > 0.05) {
+        const kres = this.resolveCollisions(
+          this.playerX + this.knockVx * dt,
+          this.playerZ + this.knockVz * dt,
+          0.55
+        );
+        this.playerX = kres.x;
+        this.playerZ = kres.z;
+        const decay = Math.exp(-5.5 * dt);
+        this.knockVx *= decay;
+        this.knockVz *= decay;
+      }
+
       // Jump & gravity
       if ((this.keys['Space'] || this.touchInput.jump) && this.isGrounded) {
         this.playerVy = 8.4;
@@ -1546,6 +1777,45 @@ export class GameEngine {
     }
 
     this.updatePoliceChase(dt);
+
+    // Hostile bots chase and hit the player
+    this.bots.update(
+      dt,
+      this.playerX,
+      this.playerZ,
+      !!this.activeVehicle,
+      this.activeVehicle ? Math.abs(this.activeVehicle.speed) : 0,
+      (x, z, r) => this.resolveCollisions(x, z, r),
+      (ev) => {
+        if (this.activeVehicle) {
+          this.showToast('البوت يضرب سيارتك! 😡', 'امش بسرعة أو انزل واضربه', 'info');
+          return;
+        }
+        this.playerHp = Math.max(0, this.playerHp - (ev.weapon === 'cane' ? 9 : 7));
+        this.lastHurtAt = this.elapsed;
+        this.knockVx = ev.dirX * 6.5;
+        this.knockVz = ev.dirZ * 6.5;
+        this.audio.playHorn();
+        if (this.playerHp <= 0) {
+          this.playerHp = 100;
+          this.clearWanted('respawn');
+          this.playerX = PLAYER_SPAWN.x;
+          this.playerZ = PLAYER_SPAWN.z;
+          this.playerY = 0;
+          this.playerYaw = PLAYER_SPAWN.yaw;
+          this.walkCamYaw = PLAYER_SPAWN.yaw;
+          this.player.root.position.set(this.playerX, 0, this.playerZ);
+          this.showToast('طيّحوك البوتات! 😵', 'رجعت لنقطة البداية، صحتك كاملة', 'gold');
+        } else {
+          this.showToast(
+            ev.weapon === 'cane' ? 'البوت ضربك بالخيزرانة! 🎋' : 'البوت ضربك بالشبشب! 🩴',
+            `صحتك ${Math.round(this.playerHp)} — اضربه بزر «اضرب»`,
+            'info'
+          );
+        }
+        this.pushSnapshot();
+      }
+    );
 
     // Update nearby interact prompt
     this.updateInteractPrompt();
@@ -1663,8 +1933,7 @@ export class GameEngine {
       if (mission.requireVehicleLuxury && (!this.activeVehicle || !this.activeVehicle.spec.isLuxuryOrSports)) return;
 
       if (mission.requireAction === 'escape_heat') {
-        this.wantedLevel = 0;
-        this.wantedTimer = 0;
+        this.clearWanted('respawn');
       }
 
       this.save.completedMissions.push(mission.id);
@@ -1855,6 +2124,7 @@ export class GameEngine {
       completedMissions: [...this.save.completedMissions],
       waypoint: this.customWaypoint,
       wantedLevel: this.wantedLevel,
+      playerHp: Math.round(this.playerHp),
       weapon: this.weapon,
       hitCount: this.hitCount,
       wantedTimer: Math.ceil(this.wantedTimer),
@@ -1900,6 +2170,7 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestoredBound);
     this.city.dispose();
     this.cityLife.dispose();
+    this.bots.dispose();
     this.sky.dispose();
     this.textures.dispose();
     this.audio.dispose();

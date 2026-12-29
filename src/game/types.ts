@@ -271,6 +271,7 @@ export interface HudSnapshot {
   completedMissions: string[];
   waypoint: WaypointTarget | null;
   wantedLevel: number;
+  playerHp: number;
   weapon: WeaponId;
   hitCount: number;
   wantedTimer: number;
