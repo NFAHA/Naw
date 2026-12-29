@@ -204,6 +204,9 @@ export class GameEngine {
   private fpsEstimate = 60;
   private interactPrompt: InteractPrompt | null = null;
 
+  private baseFov = 62;
+  private resizeTimer = 0;
+
   // Bound listeners
   private handleResizeBound: () => void;
   private handleKeyDownBound: (e: KeyboardEvent) => void;
@@ -267,7 +270,8 @@ export class GameEngine {
     pmrem.dispose();
 
     const aspect = (this.container.clientWidth || window.innerWidth) / Math.max(1, this.container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.35, 1800);
+    this.baseFov = GameEngine.fovForAspect(aspect);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.35, 1800);
 
     // Zero-404 procedural texture library
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -373,8 +377,18 @@ export class GameEngine {
     return v;
   }
 
+  /** Vertical FOV by aspect: wide landscape needs less, or the view looks stretched. */
+  private static fovForAspect(aspect: number): number {
+    if (aspect >= 1.7) return 54;
+    if (aspect >= 1.3) return 58;
+    if (aspect >= 1) return 62;
+    return 68;
+  }
+
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResizeBound);
+    window.addEventListener('orientationchange', this.handleResizeBound);
+    window.visualViewport?.addEventListener('resize', this.handleResizeBound);
     window.addEventListener('keydown', this.handleKeyDownBound);
     window.addEventListener('keyup', this.handleKeyUpBound);
     this.renderer.domElement.addEventListener('wheel', this.handleWheelBound, { passive: true });
@@ -383,12 +397,27 @@ export class GameEngine {
   }
 
   private handleResize(): void {
+    if (!this.camera || !this.renderer) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.camera.aspect = w / h;
+    this.baseFov = GameEngine.fovForAspect(this.camera.aspect);
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.applyQualityPixelRatio();
+    // Safari settles its chrome a moment after rotation — resize once more.
+    window.clearTimeout(this.resizeTimer);
+    this.resizeTimer = window.setTimeout(() => {
+      const w2 = this.container.clientWidth || window.innerWidth;
+      const h2 = Math.max(1, this.container.clientHeight || window.innerHeight);
+      if (w2 === w && h2 === h) return;
+      this.camera.aspect = w2 / h2;
+      this.baseFov = GameEngine.fovForAspect(this.camera.aspect);
+      this.camera.fov = this.baseFov;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w2, h2);
+    }, 350);
   }
 
   private handleWheel(e: WheelEvent): void {
@@ -1231,18 +1260,40 @@ export class GameEngine {
       this.pushSnapshot();
     }
     const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
+    // Standard mapping: stick up = axes Y -1, so forward = -ly.
+    // BUT Safari on iPhone/iPad/Mac reports PlayStation (DualSense/DualShock)
+    // stick Y inverted (up = +1), which made pushing forward walk backward.
+    // Flip Y back for Sony pads on Apple Safari, and let the player override
+    // with the «عكس العصا» setting if their pad behaves the other way.
+    const isSonyPad = /dual|playstation|sony|wireless controller/i.test(pad.id);
+    const ua = navigator.userAgent;
+    const appleSafari =
+      /iPhone|iPad|Macintosh/.test(ua) && /Safari/.test(ua) && !/CriOS|Chrome|Edg|FxiOS/.test(ua);
+    let ySign = isSonyPad && (appleSafari || pad.mapping !== 'standard') ? -1 : 1;
+    if (this.save.settings.invertStickY) ySign = -ySign;
     const lx = dz(pad.axes[0] ?? 0);
-    const ly = dz(pad.axes[1] ?? 0);
+    const ly = dz(pad.axes[1] ?? 0) * ySign;
     const rx = dz(pad.axes[2] ?? 0);
+    const ry = dz(pad.axes[3] ?? 0) * ySign;
     this.padSteer = lx;
     this.padMoveX = lx;
-    this.padMoveY = -ly;
+    this.padMoveY = -ly; // stick up (ly -1) = walk/drive forward, down = back
     this.padThrottle = pad.buttons[7]?.value ?? 0; // R2
     this.padBrake = pad.buttons[6]?.value ?? 0; // L2
     this.padSprint = !!pad.buttons[10]?.pressed; // L3
     if (rx !== 0) {
-      if (this.activeVehicle) this.camYawOffset += rx * dt * 2.2;
+      // Push right stick right = camera turns right, same on foot and driving
+      // (driving used += before, which turned the camera the opposite way).
+      if (this.activeVehicle) this.camYawOffset -= rx * dt * 2.2;
       else this.walkCamYaw -= rx * dt * 2.2;
+    }
+    if (ry !== 0) {
+      // Push right stick up = look up (camera lowers), down = look down.
+      this.camPitch = THREE.MathUtils.clamp(
+        this.camPitch + ry * dt * 1.6,
+        0.08,
+        this.activeVehicle ? 1.05 : 0.95
+      );
     }
     const pressed = (i: number) => !!pad!.buttons[i]?.pressed;
     const edge = (i: number) => pressed(i) && !this.padPrevButtons[i];
@@ -2285,7 +2336,7 @@ export class GameEngine {
       this.player.root.visible = this.cameraMode !== 'hood';
     }
 
-    let targetFov = 62;
+    let targetFov = this.baseFov;
     if (this.activeVehicle && this.cameraMode === 'hood') {
       const hx = fx + Math.sin(baseYaw) * (this.activeVehicle.spec.length * 0.28);
       const hz = fz + Math.cos(baseYaw) * (this.activeVehicle.spec.length * 0.28);
@@ -2293,7 +2344,7 @@ export class GameEngine {
       this.camera.position.set(hx, hy, hz);
       _camTarget.set(hx + Math.sin(baseYaw) * 28, hy - 0.18, hz + Math.cos(baseYaw) * 28);
       this.camera.lookAt(_camTarget);
-      targetFov = 68 + Math.min(12, Math.abs(this.activeVehicle.speed) * 0.18);
+      targetFov = this.baseFov + 6 + Math.min(12, Math.abs(this.activeVehicle.speed) * 0.18);
     } else if (this.cameraMode === 'topdown') {
       const alt = this.activeVehicle ? 34 : 24;
       let desiredY = fy + alt;
@@ -2341,7 +2392,7 @@ export class GameEngine {
       this.camera.lookAt(_camTarget);
 
       if (this.activeVehicle) {
-        targetFov = 62 + Math.min(14, Math.abs(this.activeVehicle.speed) * 0.22);
+        targetFov = this.baseFov + Math.min(14, Math.abs(this.activeVehicle.speed) * 0.22);
       }
     }
 
@@ -2505,6 +2556,9 @@ export class GameEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResizeBound);
+    window.removeEventListener('orientationchange', this.handleResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.handleResizeBound);
+    window.clearTimeout(this.resizeTimer);
     window.removeEventListener('keydown', this.handleKeyDownBound);
     window.removeEventListener('keyup', this.handleKeyUpBound);
     this.renderer.domElement.removeEventListener('wheel', this.handleWheelBound);

@@ -858,6 +858,19 @@ export function SettingsModal({
               </div>
             </div>
             <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-300">عكس عصا يد التحكم 🎮</span>
+              <button
+                onClick={() => onUpdate({ invertStickY: !settings.invertStickY })}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  settings.invertStickY
+                    ? 'bg-[#d4a64a] text-[#070f1e] border-[#d4a64a]'
+                    : 'bg-[#0d182d] text-slate-300 border-white/15'
+                }`}
+              >
+                {settings.invertStickY ? 'مشغّل' : 'مطفأ'}
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
               <span className="text-xs text-slate-300">جودة الرسوم</span>
               <div className="flex gap-1.5">
                 {(['mobile', 'balanced', 'high'] as const).map((q) => (

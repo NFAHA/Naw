@@ -220,6 +220,7 @@ export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   steeringStyle: SteeringStyle;
   showTouchControls: boolean;
+  invertStickY: boolean; // عكس عصا يد التحكم (قدام/ورا)
   audio: AudioSettings;
 }
 

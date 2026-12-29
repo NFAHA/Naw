@@ -31,6 +31,7 @@ export function getDefaultSave(): SaveData {
       graphicsQuality: 'high',
       steeringStyle: 'buttons',
       showTouchControls: true,
+      invertStickY: false,
       audio: {
         masterVolume: 0.78,
         sfxVolume: 0.7,

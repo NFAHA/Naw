@@ -132,7 +132,7 @@ export function TouchControls({
 
   if (isDriving) {
     return (
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="tc-root pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {/* Bottom-Left: Sleek Circular Steering Buttons (or Wheel) */}
         <div className="pointer-events-auto flex flex-col items-start gap-2">
           <div className="flex items-center gap-1.5">
@@ -295,7 +295,7 @@ export function TouchControls({
 
   // Walking mobile controls (responsive for both portrait AND horizontal landscape iPhone!)
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div className="tc-root pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {/* Bottom-Left: Translucent Circular Joystick */}
       <div
         onPointerDown={onJoyDown}

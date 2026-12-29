@@ -73,14 +73,14 @@ function ApexLogo() {
       </svg>
       <div className="leading-[0.86]">
         <div
-          className="font-display font-bold text-[15px] sm:text-2xl tracking-tight text-white whitespace-nowrap"
+          className="hud-logo-a font-display font-bold text-[15px] sm:text-2xl tracking-tight text-white whitespace-nowrap"
           style={{ textShadow: '0 2px 0 #091224, 0 4px 12px rgba(0,0,0,0.9)' }}
         >
           APEX DROP
         </div>
         <div className="flex items-center gap-1.5">
           <span
-            className="font-display font-bold text-base sm:text-[26px] tracking-tight text-[#facc15] whitespace-nowrap"
+            className="hud-logo-b font-display font-bold text-base sm:text-[26px] tracking-tight text-[#facc15] whitespace-nowrap"
             style={{ textShadow: '0 2px 0 #451a03, 0 4px 12px rgba(0,0,0,0.9)' }}
           >
             RIYADH
@@ -152,7 +152,7 @@ export default function App() {
 
       {/* ==================== MAIN MENU (Floating Cleanly Over Live Boulevard Shot!) ==================== */}
       {snap?.screen === 'menu' && (
-        <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-5 sm:p-8 bg-gradient-to-t from-[#050a18]/70 via-transparent to-[#050a18]/35">
+        <div className="hud-mainmenu pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-5 sm:p-8 bg-gradient-to-t from-[#050a18]/70 via-transparent to-[#050a18]/35">
           <div className="flex items-start justify-between">
             <ApexLogo />
             <div className="flex items-center gap-2 bg-[#0b1222]/88 border border-white/25 rounded-full px-3.5 py-1.5 font-mono-tech text-sm font-bold text-white shadow-xl">
@@ -197,11 +197,11 @@ export default function App() {
       {snap?.screen === 'playing' && (
         <>
           {/* TOP-LEFT STACK: Logo + Cash + Level Bar + Vertical Quick Action Menu */}
-          <div className="pointer-events-none fixed top-0 left-0 z-20 p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-start gap-1.5 sm:gap-2">
+          <div className="hud-left pointer-events-none fixed top-0 left-0 z-20 p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-start gap-1.5 sm:gap-2">
             <ApexLogo />
 
             {/* Cash Pill */}
-            <div className="pointer-events-auto flex items-center gap-1.5 bg-[#0a101d]/88 border border-[#facc15]/40 rounded-full pl-2 pr-1 py-0.5 sm:py-1 shadow-[0_6px_18px_rgba(0,0,0,0.55)]">
+            <div className="hud-cash pointer-events-auto flex items-center gap-1.5 bg-[#0a101d]/88 border border-[#facc15]/40 rounded-full pl-2 pr-1 py-0.5 sm:py-1 shadow-[0_6px_18px_rgba(0,0,0,0.55)]">
               <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-emerald-500/20 flex items-center justify-center">
                 <Banknote className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
               </span>
@@ -234,7 +234,7 @@ export default function App() {
             </div>
 
             {/* Health bar (bots hit you!) */}
-            <div className="flex items-center gap-2 bg-[#0a101d]/86 border border-white/20 rounded-xl px-2 py-1 shadow-lg">
+            <div className="hud-health flex items-center gap-2 bg-[#0a101d]/86 border border-white/20 rounded-xl px-2 py-1 shadow-lg">
               <Heart className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${snap.playerHp > 35 ? 'fill-red-500 text-red-400' : 'fill-red-700 text-red-300 animate-pulse'}`} />
               <div className="w-20 sm:w-28">
                 <div className="text-[10px] sm:text-[11px] font-display font-bold text-white leading-none">
@@ -251,11 +251,11 @@ export default function App() {
 
             {/* Car damage bar — repair at the workshop 🔧 */}
             {snap.vehicleDamage > 0 && (
-              <div className="flex items-center gap-2 bg-[#0a101d]/86 border border-orange-400/50 rounded-xl px-2 py-1 shadow-lg">
+              <div className="hud-damage flex items-center gap-2 bg-[#0a101d]/86 border border-orange-400/50 rounded-xl px-2 py-1 shadow-lg">
                 <span className="text-sm shrink-0" aria-hidden="true">🔧</span>
                 <div className="w-20 sm:w-28">
                   <div className="text-[10px] sm:text-[11px] font-display font-bold text-orange-200 leading-none">
-                    ضرر السيارة {snap.vehicleDamage}% — صلّحها بالورشة
+                    ضرر السيارة {snap.vehicleDamage}%<span className="hud-damage-suffix"> — صلّحها بالورشة</span>
                   </div>
                   <div className="h-1.5 sm:h-2 bg-slate-800 rounded-full overflow-hidden mt-1 border border-white/10">
                     <div
@@ -316,10 +316,10 @@ export default function App() {
           </div>
 
           {/* TOP-RIGHT STACK: Square Mini-Map + Current Mission Card + Quick Utility Buttons */}
-          <div className="pointer-events-none fixed top-0 right-0 z-20 p-2.5 sm:p-4 pr-[max(0.65rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-end gap-1.5 sm:gap-2">
-            <div className="pointer-events-auto flex items-start gap-1.5 sm:gap-2">
+          <div className="hud-right pointer-events-none fixed top-0 right-0 z-20 p-2.5 sm:p-4 pr-[max(0.65rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-end gap-1.5 sm:gap-2">
+            <div className="hud-right-top pointer-events-auto flex items-start gap-1.5 sm:gap-2">
               {/* Compact vertical time/camera/pause controls */}
-              <div className="flex flex-col gap-1.5">
+              <div className="hud-utils flex flex-col gap-1.5">
                 <button
                   onClick={cycleTimeQuick}
                   title={`Time: ${snap.timeMode}`}
@@ -377,7 +377,7 @@ export default function App() {
             {snap.activeMission && (
               <button
                 onClick={() => engine?.setScreen('missions')}
-                className="pointer-events-auto w-[166px] sm:w-[196px] text-left bg-[#0a101d]/90 border border-[#facc15]/55 rounded-xl p-2.5 shadow-xl cursor-pointer hover:border-[#facc15]"
+                className="hud-mission pointer-events-auto w-[166px] sm:w-[196px] text-left bg-[#0a101d]/90 border border-[#facc15]/55 rounded-xl p-2.5 shadow-xl cursor-pointer hover:border-[#facc15]"
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-display font-bold text-[#facc15]">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -397,7 +397,7 @@ export default function App() {
 
             {/* Wanted stars — police heat, GTA style */}
             {snap.wantedLevel > 0 && (
-              <div className="bg-[#2a0a0e]/94 border-2 border-red-500 rounded-xl px-3 py-1.5 shadow-[0_0_20px_rgba(239,68,68,0.45)] flex items-center gap-2">
+              <div className="hud-wanted bg-[#2a0a0e]/94 border-2 border-red-500 rounded-xl px-3 py-1.5 shadow-[0_0_20px_rgba(239,68,68,0.45)] flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
                 <div className="leading-tight">
                   <div className="text-[15px] leading-none tracking-[2px]" aria-label={`نجوم الشرطة ${snap.wantedLevel}`}>
@@ -422,8 +422,8 @@ export default function App() {
 
           {/* خيزرانة / شبشب side selector + اضرب button (on foot only) */}
           {!snap.isDriving && (
-            <div className="pointer-events-auto fixed right-[max(0.65rem,env(safe-area-inset-right))] top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2">
-              <div className="flex flex-col gap-1.5 bg-[#0a101d]/88 border border-white/20 rounded-2xl p-1.5 shadow-xl">
+            <div className="hud-weapon pointer-events-auto fixed right-[max(0.65rem,env(safe-area-inset-right))] top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2">
+              <div className="hud-weapon-btns flex flex-col gap-1.5 bg-[#0a101d]/88 border border-white/20 rounded-2xl p-1.5 shadow-xl">
                 <button
                   onClick={() => engine?.selectWeapon('cane')}
                   aria-label="خيزرانة"
@@ -450,7 +450,7 @@ export default function App() {
               <button
                 onClick={() => engine?.swingWeapon()}
                 aria-label="اضرب"
-                className="w-[74px] h-[74px] rounded-full bg-red-600 hover:bg-red-500 border-4 border-red-300/70 text-white font-display font-bold text-lg shadow-[0_10px_28px_rgba(220,38,38,0.55)] cursor-pointer transition active:scale-90"
+                className="hud-hit-btn w-[74px] h-[74px] rounded-full bg-red-600 hover:bg-red-500 border-4 border-red-300/70 text-white font-display font-bold text-lg shadow-[0_10px_28px_rgba(220,38,38,0.55)] cursor-pointer transition active:scale-90"
               >
                 اضرب
               </button>
@@ -464,7 +464,7 @@ export default function App() {
 
           {/* Center Toast Notification */}
           {snap.toast && (
-            <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-40">
+            <div className="hud-toast pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-40">
               <div
                 className={`px-5 py-2.5 rounded-xl border shadow-2xl text-center ${
                   snap.toast.tone === 'gold'
@@ -487,7 +487,7 @@ export default function App() {
 
           {/* Dynamic Context Prompt when near car / shop door / bank / grocery register */}
           {snap.interactPrompt && !snap.isDriving && (
-            <div className="pointer-events-auto fixed bottom-36 sm:bottom-20 left-1/2 -translate-x-1/2 z-30">
+            <div className="hud-interact pointer-events-auto fixed bottom-36 sm:bottom-20 left-1/2 -translate-x-1/2 z-30">
               <button
                 onClick={() => engine?.triggerInteract()}
                 className={`flex items-center gap-3 px-4 py-2 rounded-full border-2 shadow-2xl cursor-pointer active:scale-95 transition ${
@@ -534,7 +534,7 @@ export default function App() {
           {/* Driving Dashboard Cluster (Speedometer + Vehicle Name + In-Car Radio Trigger!) */}
           {snap.isDriving && (
             <div
-              className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 ${
+              className={`hud-dashboard pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 ${
                 save?.settings.showTouchControls
                   ? 'bottom-[136px] sm:bottom-5'
                   : 'bottom-3 sm:bottom-5'
@@ -623,7 +623,7 @@ export default function App() {
 
       {/* ==================== ONLINE MULTIPLAYER CHIP + PANEL ==================== */}
       {snap && (snap.screen === 'playing' || snap.screen === 'menu') && (
-        <div className="pointer-events-auto fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1.5 w-[124px] sm:w-auto">
+        <div className="hud-online pointer-events-auto fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1.5 w-[124px] sm:w-auto">
           <button
             onClick={() => {
               setNameInput(snap.playerName);
@@ -693,7 +693,7 @@ export default function App() {
           )}
 
           {showOnline && (
-            <div className="w-[280px] bg-[#070f1e]/96 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl text-center">
+            <div className="hud-online-panel w-[280px] bg-[#070f1e]/96 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl text-center">
               <div className="font-display font-bold text-white text-base mb-1">سيرفر الأخويا 🟢</div>
 
               {snap.roomCode ? (
@@ -988,7 +988,7 @@ export default function App() {
 
       {/* Gamepad connected indicator */}
       {snap?.gamepad.connected && snap.screen === 'playing' && (
-        <div className="fixed bottom-3 left-3 z-40 bg-[#0a101d]/90 border border-sky-400/50 rounded-full px-3 py-1.5 text-white text-xs font-bold shadow-xl pointer-events-none">
+        <div className="hud-gamepad fixed bottom-3 left-3 z-40 bg-[#0a101d]/90 border border-sky-400/50 rounded-full px-3 py-1.5 text-white text-xs font-bold shadow-xl pointer-events-none">
           {snap.gamepad.name} متصلة
         </div>
       )}
