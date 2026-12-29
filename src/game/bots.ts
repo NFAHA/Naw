@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WeaponId } from './types';
+import { isOnRoadSurface, nearestPedestrianSafePoint } from './worldData';
 
 /**
  * «بوتات» — mostly normal people wandering the city. Every so often one
@@ -301,15 +302,21 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
       const nx = playerX + Math.sin(ang) * dist;
       const nz = playerZ + Math.cos(ang) * dist;
       if (Math.abs(nx) > 510 || Math.abs(nz) > 510) continue;
-      const res = resolve(nx, nz, 0.55);
-      bot.x = res.x;
-      bot.z = res.z;
-      bot.targetX = res.x;
-      bot.targetZ = res.z;
+      // Bots are people: they spawn/recycle on sidewalks, never in lanes.
+      const safe = nearestPedestrianSafePoint(nx, nz);
+      const res = resolve(safe.x, safe.z, 0.55);
+      const fin = isOnRoadSurface(res.x, res.z, 0.4)
+        ? nearestPedestrianSafePoint(res.x, res.z)
+        : res;
+      bot.x = fin.x;
+      bot.z = fin.z;
+      bot.targetX = fin.x;
+      bot.targetZ = fin.z;
       return;
     }
-    bot.x = playerX + minDist;
-    bot.z = playerZ;
+    const fb = nearestPedestrianSafePoint(playerX + minDist, playerZ);
+    bot.x = fb.x;
+    bot.z = fb.z;
     bot.targetX = bot.x;
     bot.targetZ = bot.z;
   };
@@ -409,9 +416,15 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
 
         // Knockback from the player's hits
         if (Math.abs(bot.knockVx) > 0.05 || Math.abs(bot.knockVz) > 0.05) {
+          const wasSafe = !isOnRoadSurface(bot.x, bot.z, 0.4);
           const res = resolve(bot.x + bot.knockVx * dt, bot.z + bot.knockVz * dt, 0.55);
           bot.x = res.x;
           bot.z = res.z;
+          if ((wasSafe || playerDriving) && isOnRoadSurface(bot.x, bot.z, 0.4)) {
+            const safe = nearestPedestrianSafePoint(bot.x, bot.z);
+            bot.x = safe.x;
+            bot.z = safe.z;
+          }
           const decay = Math.exp(-6 * dt);
           bot.knockVx *= decay;
           bot.knockVz *= decay;
@@ -426,17 +439,28 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
           while (diff < -Math.PI) diff += Math.PI * 2;
           bot.yaw += THREE.MathUtils.clamp(diff, -rate * dt, rate * dt);
         };
-        const stepToward = (tx: number, tz: number, speed: number) => {
+        // Move toward a target without entering traffic lanes. If the bot
+        // is already in the street (attacking the player on foot), he may
+        // keep moving to get out / reach the player; once on the sidewalk
+        // he stays there. allowRoad is only for attacking on foot.
+        const stepToward = (tx: number, tz: number, speed: number, allowRoad = false) => {
           const ddx = tx - bot.x;
           const ddz = tz - bot.z;
           const d = Math.hypot(ddx, ddz);
           if (d < 0.05) return;
+          const wasSafe = !isOnRoadSurface(bot.x, bot.z, 0.4);
           const res = resolve(bot.x + (ddx / d) * speed * dt, bot.z + (ddz / d) * speed * dt, 0.55);
           bot.x = res.x;
           bot.z = res.z;
+          if (!allowRoad && wasSafe && isOnRoadSurface(bot.x, bot.z, 0.4)) {
+            const safe = nearestPedestrianSafePoint(bot.x, bot.z);
+            bot.x = safe.x;
+            bot.z = safe.z;
+          }
           moving = 1;
           moveSpeed = speed;
         };
+        const safeTarget = (tx: number, tz: number) => nearestPedestrianSafePoint(tx, tz);
 
         switch (bot.state) {
           case 'wander': {
@@ -451,9 +475,15 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
             // Step aside from a fast car / the player bumping into him
             if (dist < 3.2 && (!playerDriving || playerSpeed > 3)) {
               const side = bot.x > playerX ? 1 : -1;
+              const wasSafe = !isOnRoadSurface(bot.x, bot.z, 0.4);
               const res = resolve(bot.x + side * 4.5 * dt, bot.z, 0.55);
               bot.x = res.x;
               bot.z = res.z;
+              if (wasSafe && isOnRoadSurface(bot.x, bot.z, 0.4)) {
+                const safe = nearestPedestrianSafePoint(bot.x, bot.z);
+                bot.x = safe.x;
+                bot.z = safe.z;
+              }
               moving = 1;
               moveSpeed = 4.5;
             }
@@ -465,8 +495,12 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
               bot.state = 'wander';
               const ang = Math.random() * Math.PI * 2;
               const r = 8 + Math.random() * 20;
-              bot.targetX = THREE.MathUtils.clamp(bot.x + Math.sin(ang) * r, -515, 515);
-              bot.targetZ = THREE.MathUtils.clamp(bot.z + Math.cos(ang) * r, -515, 515);
+              const wt = safeTarget(
+                THREE.MathUtils.clamp(bot.x + Math.sin(ang) * r, -515, 515),
+                THREE.MathUtils.clamp(bot.z + Math.cos(ang) * r, -515, 515)
+              );
+              bot.targetX = wt.x;
+              bot.targetZ = wt.z;
             }
             break;
           }
@@ -490,17 +524,38 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
               // He gives up and walks off like nothing happened.
               endEncounter(bot);
               bot.state = 'wander';
-              bot.targetX = bot.x + (Math.random() - 0.5) * 30;
-              bot.targetZ = bot.z + (Math.random() - 0.5) * 30;
+              const gt = safeTarget(
+                bot.x + (Math.random() - 0.5) * 30,
+                bot.z + (Math.random() - 0.5) * 30
+              );
+              bot.targetX = gt.x;
+              bot.targetZ = gt.z;
+            } else if (playerDriving && isOnRoadSurface(playerX, playerZ, 0.4)) {
+              // Player is in a car in the street: the bot does NOT walk
+              // into traffic. He waits at the sidewalk edge nearest the
+              // car, shaking his slipper/cane, and only swings if the
+              // car comes right up to the curb.
+              const wait = safeTarget(playerX, playerZ);
+              const wd = Math.hypot(wait.x - bot.x, wait.z - bot.z);
+              if (wd > 0.6) {
+                stepToward(wait.x, wait.z, bot.speed);
+              } else if (
+                dist <= attackRange &&
+                bot.attackCooldown <= 0 &&
+                bot.swingT < 0 &&
+                playerSpeed < 4
+              ) {
+                bot.swingT = 0;
+                bot.attackCooldown = 1.15 + Math.random() * 0.45;
+                const d = Math.max(0.001, dist);
+                onHitPlayer({ weapon: bot.weapon, dirX: dx / d, dirZ: dz / d });
+              }
             } else if (carThreat) {
-              const side = bot.x > playerX ? 1 : -1;
-              const res = resolve(bot.x + side * 6.5 * dt, bot.z - Math.sign(dz || 1) * 2 * dt, 0.55);
-              bot.x = res.x;
-              bot.z = res.z;
-              moving = 1;
-              moveSpeed = 6.5;
+              const dodge = safeTarget(bot.x + (bot.x > playerX ? 7 : -7), bot.z);
+              stepToward(dodge.x, dodge.z, 6.5);
             } else if (dist > attackRange) {
-              stepToward(playerX, playerZ, bot.speed);
+              // Player on foot (or parked off-road): come and hit him.
+              stepToward(playerX, playerZ, bot.speed, !playerDriving);
             } else if (bot.attackCooldown <= 0 && bot.swingT < 0) {
               bot.swingT = 0;
               bot.attackCooldown = 1.15 + Math.random() * 0.45;
@@ -526,13 +581,15 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
           case 'flee': {
             bot.stateTimer -= dt;
             faceToward(bot.x - dx, bot.z - dz, 7);
-            stepToward(bot.x - dx * 2, bot.z - dz * 2, bot.speed * 1.25);
+            const ft = safeTarget(bot.x - dx * 2, bot.z - dz * 2);
+            stepToward(ft.x, ft.z, bot.speed * 1.25);
             if (bot.stateTimer <= 0 || dist > 45) {
               endEncounter(bot);
               bot.hp = 3;
               bot.state = 'wander';
-              bot.targetX = bot.x;
-              bot.targetZ = bot.z;
+              const et = safeTarget(bot.x, bot.z);
+              bot.targetX = et.x;
+              bot.targetZ = et.z;
             }
             break;
           }
@@ -547,8 +604,14 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
           const sz = bot.z - other.z;
           const sd = Math.hypot(sx, sz);
           if (sd > 0.01 && sd < 1.15) {
+            const wasSafe = !isOnRoadSurface(bot.x, bot.z, 0.4);
             bot.x += (sx / sd) * (1.15 - sd) * 0.5;
             bot.z += (sz / sd) * (1.15 - sd) * 0.5;
+            if (wasSafe && isOnRoadSurface(bot.x, bot.z, 0.4)) {
+              const safe = nearestPedestrianSafePoint(bot.x, bot.z);
+              bot.x = safe.x;
+              bot.z = safe.z;
+            }
           }
         }
 
@@ -572,6 +635,16 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
           bot.rightArmPivot.rotation.x = -2.4 + Math.sin(bot.phase * 3.2) * 0.45;
         } else {
           bot.rightArmPivot.rotation.x = swing * 0.8 - 0.35;
+        }
+        // Safety net: a calm bot (wander/idle/notice) is never left
+        // standing in the street, whatever pushed him there.
+        if (
+          (bot.state === 'wander' || bot.state === 'idle' || bot.state === 'notice') &&
+          isOnRoadSurface(bot.x, bot.z, 0.4)
+        ) {
+          const safe = nearestPedestrianSafePoint(bot.x, bot.z);
+          bot.x = safe.x;
+          bot.z = safe.z;
         }
         const bob = moving ? Math.abs(Math.sin(bot.phase)) * 0.09 : 0;
         bot.root.position.set(bot.x, bob, bot.z);

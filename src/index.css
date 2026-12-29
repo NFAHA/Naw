@@ -137,3 +137,16 @@ input[type='range'].gold-slider::-moz-range-thumb {
   }
 }
 
+
+/* Portrait phones: shrink logo + minimap so the online/voice pills
+   fit between them at the top without overlapping either. */
+@media (max-width: 480px) {
+  .hud-logo svg {
+    width: 24px;
+    height: 21px;
+  }
+  .hud-minimap {
+    width: 84px !important;
+    height: 84px !important;
+  }
+}

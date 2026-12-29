@@ -44,6 +44,10 @@ export function TouchControls({
   const joyOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [wheelAngle, setWheelAngle] = useState(0);
   const wheelCenterRef = useRef<{ x: number; y: number } | null>(null);
+  const wheelLastPointerAngleRef = useRef<number | null>(null);
+  const wheelAngleRef = useRef(0);
+  const wheelReturnRafRef = useRef<number | null>(null);
+  const WHEEL_MAX_DEG = 135;
 
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -79,31 +83,51 @@ export function TouchControls({
     touchInput.moveY = -dy / maxR;
   };
 
+  const setWheel = (deg: number) => {
+    const clamped = Math.max(-WHEEL_MAX_DEG, Math.min(WHEEL_MAX_DEG, deg));
+    wheelAngleRef.current = clamped;
+    setWheelAngle(clamped);
+    // Proportional steering: full lock at ±135 degrees of wheel turn.
+    touchInput.steer = clamped / WHEEL_MAX_DEG;
+  };
+  const pointerAngleDeg = (cx: number, cy: number) => {
+    const c = wheelCenterRef.current!;
+    return (Math.atan2(cy - c.y, cx - c.x) * 180) / Math.PI;
+  };
   const onWheelDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    if (wheelReturnRafRef.current) cancelAnimationFrame(wheelReturnRafRef.current);
     const rect = e.currentTarget.getBoundingClientRect();
     wheelCenterRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    updateWheel(e.clientX, e.clientY);
+    wheelLastPointerAngleRef.current = pointerAngleDeg(e.clientX, e.clientY);
   };
   const onWheelMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!wheelCenterRef.current) return;
+    if (!wheelCenterRef.current || wheelLastPointerAngleRef.current === null) return;
     e.stopPropagation();
-    updateWheel(e.clientX, e.clientY);
+    // Rotate the wheel by exactly how far the finger travelled around it.
+    const now = pointerAngleDeg(e.clientX, e.clientY);
+    let delta = now - wheelLastPointerAngleRef.current;
+    while (delta > 180) delta -= 360;
+    while (delta < -180) delta += 360;
+    wheelLastPointerAngleRef.current = now;
+    setWheel(wheelAngleRef.current + delta);
   };
   const onWheelUp = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     wheelCenterRef.current = null;
-    setWheelAngle(0);
-    touchInput.steer = 0;
-  };
-  const updateWheel = (cx: number, cy: number) => {
-    if (!wheelCenterRef.current) return;
-    const dx = cx - wheelCenterRef.current.x;
-    const clamped = Math.max(-72, Math.min(72, dx));
-    const norm = clamped / 72;
-    setWheelAngle(norm * 65);
-    touchInput.steer = norm;
+    wheelLastPointerAngleRef.current = null;
+    // Spring back to centre like a real steering wheel.
+    const step = () => {
+      const cur = wheelAngleRef.current;
+      if (Math.abs(cur) < 1.5) {
+        setWheel(0);
+        return;
+      }
+      setWheel(cur * 0.78);
+      wheelReturnRafRef.current = requestAnimationFrame(step);
+    };
+    wheelReturnRafRef.current = requestAnimationFrame(step);
   };
 
   if (isDriving) {
@@ -138,14 +162,32 @@ export function TouchControls({
               onPointerMove={onWheelMove}
               onPointerUp={onWheelUp}
               onPointerCancel={onWheelUp}
-              style={{ transform: `rotate(${wheelAngle}deg)` }}
-              className="touch-control tc-wheel w-24 h-24 sm:w-32 sm:h-32 rounded-full border-[9px] border-[#1c283d] ring-2 ring-[#facc15]/65 bg-[#081020]/70 flex items-center justify-center relative shadow-[0_10px_28px_rgba(0,0,0,0.65)]"
+              role="slider"
+              aria-label="دركسون — لفّه بإصبعك للتوجيه"
+              aria-valuemin={-135}
+              aria-valuemax={135}
+              aria-valuenow={Math.round(wheelAngle)}
+              className="touch-control tc-wheel relative w-[124px] h-[124px] sm:w-36 sm:h-36"
             >
-              <div className="absolute inset-x-0 h-2.5 bg-[#1c283d]" />
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#0f1a2d] border-2 border-[#facc15] flex items-center justify-center">
-                <CarFront className="w-3.5 h-3.5 text-[#facc15]" />
+              <div
+                style={{ transform: `rotate(${wheelAngle}deg)` }}
+                className="absolute inset-0 rounded-full border-[11px] border-[#141d2e] ring-2 ring-[#facc15]/70 bg-[#081020]/55 shadow-[0_12px_30px_rgba(0,0,0,0.7)]"
+              >
+                {/* Spokes */}
+                <div className="absolute left-1/2 top-1/2 h-[9px] w-[86%] -translate-x-1/2 -translate-y-1/2 rounded bg-[#141d2e]" />
+                <div className="absolute left-1/2 top-1/2 h-[46%] w-[9px] -translate-x-1/2 rounded-b bg-[#141d2e]" />
+                {/* Top-centre marker so rotation is obvious */}
+                <div className="absolute left-1/2 top-[-7px] h-4 w-2.5 -translate-x-1/2 rounded-full bg-[#facc15] shadow" />
+                {/* Grip marks */}
+                <div className="absolute left-[6%] top-[24%] h-2 w-2 rounded-full bg-white/35" />
+                <div className="absolute right-[6%] top-[24%] h-2 w-2 rounded-full bg-white/35" />
+                <div className="absolute bottom-[8%] left-[24%] h-2 w-2 rounded-full bg-white/35" />
+                <div className="absolute bottom-[8%] right-[24%] h-2 w-2 rounded-full bg-white/35" />
+                {/* Hub */}
+                <div className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#facc15] bg-[#0f1a2d]">
+                  <CarFront className="w-5 h-5 text-[#facc15]" />
+                </div>
               </div>
-              <div className="absolute top-0 w-2.5 h-2.5 rounded-full bg-[#facc15]" />
             </div>
           ) : (
             <div className="flex items-center gap-2.5">

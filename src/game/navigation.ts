@@ -1,45 +1,48 @@
 import * as THREE from 'three';
-import { ROADS } from './worldData';
+import { ROADS, ROUNDABOUTS } from './worldData';
 
 // Forza-style ground navigation: a glowing chevron ribbon painted on the
 // road surface from the player to the destination, following the actual
-// road grid (Dijkstra over road intersections), with arrows flowing
-// toward the destination.
+// road grid (Dijkstra over road intersections), in the correct right-hand
+// lane, starting ahead of the car and flowing toward the destination.
 
-interface Pt {
+export interface Pt {
   x: number;
   z: number;
 }
 
-function snapToRoad(p: Pt): Pt {
-  let best: Pt = { x: p.x, z: p.z };
-  let bestD = Infinity;
+// Candidate snap points: projection of p onto every road centreline.
+function snapCandidates(p: Pt): Pt[] {
+  const out: Pt[] = [];
   for (const r of ROADS) {
     const half = r.length / 2;
-    let q: Pt;
-    if (r.axis === 'z') {
-      q = { x: r.x, z: THREE.MathUtils.clamp(p.z, r.z - half, r.z + half) };
-    } else {
-      q = { x: THREE.MathUtils.clamp(p.x, r.x - half, r.x + half), z: r.z };
-    }
-    const d = Math.hypot(p.x - q.x, p.z - q.z);
-    if (d < bestD) {
-      bestD = d;
-      best = q;
-    }
+    const q: Pt =
+      r.axis === 'z'
+        ? { x: r.x, z: THREE.MathUtils.clamp(p.z, r.z - half, r.z + half) }
+        : { x: THREE.MathUtils.clamp(p.x, r.x - half, r.x + half), z: r.z };
+    if (!out.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 1)) out.push(q);
   }
-  return best;
+  return out;
 }
 
 // Shortest road route between two snapped points on the grid.
-function roadRoute(from: Pt, to: Pt, heading?: { x: number; z: number }): Pt[] {
+function roadRoute(
+  from: Pt,
+  to: Pt,
+  heading?: { x: number; z: number }
+): { pts: Pt[]; cost: number } {
   const nodes: Pt[] = [from, to];
   const ns = ROADS.filter((r) => r.axis === 'z');
   const ew = ROADS.filter((r) => r.axis === 'x');
   for (const a of ns) {
     for (const b of ew) {
       if (Math.abs(b.z - a.z) <= a.length / 2 && Math.abs(a.x - b.x) <= b.length / 2) {
-        nodes.push({ x: a.x, z: b.z });
+        const node = { x: a.x, z: b.z };
+        // Skip intersections coinciding with start/end (zero-length legs
+        // confused the heading penalty and made the line flip).
+        if (Math.hypot(node.x - from.x, node.z - from.z) < 1) continue;
+        if (Math.hypot(node.x - to.x, node.z - to.z) < 1) continue;
+        nodes.push(node);
       }
     }
   }
@@ -47,18 +50,19 @@ function roadRoute(from: Pt, to: Pt, heading?: { x: number; z: number }): Pt[] {
   const adj: Array<Array<{ to: number; w: number }>> = Array.from({ length: n }, () => []);
   const link = (i: number, j: number) => {
     const w = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
-    // Heading-aware start: heavily penalise a first leg that sends the
-    // driver BACKWARD (عكس) — route forward and loop around instead.
+    // Heading-aware start: penalise a first leg that sends the driver
+    // BACKWARD (عكس) — prefer going forward and looping around.
     let wIJ = w;
     let wJI = w;
-    if (heading && (i === 0 || j === 0)) {
+    if (heading && (i === 0 || j === 0) && w > 0.5) {
       const other = i === 0 ? nodes[j] : nodes[i];
       const dx = other.x - nodes[0].x;
       const dz = other.z - nodes[0].z;
       const len = Math.hypot(dx, dz) || 1;
       const dot = (dx / len) * heading.x + (dz / len) * heading.z;
-      const penalty = dot < -0.25 ? 420 : dot < 0.25 ? 60 : 0;
-      if (i === 0) wIJ += penalty; else wJI += penalty;
+      const penalty = dot < -0.25 ? 300 : dot < 0.25 ? 45 : 0;
+      if (i === 0) wIJ += penalty;
+      else wJI += penalty;
     }
     adj[i].push({ to: j, w: wIJ });
     adj[j].push({ to: i, w: wJI });
@@ -100,16 +104,46 @@ function roadRoute(from: Pt, to: Pt, heading?: { x: number; z: number }): Pt[] {
       }
     }
   }
-  if (!isFinite(dist[1])) return [from, to];
+  if (!isFinite(dist[1])) return { pts: [from, to], cost: Math.hypot(to.x - from.x, to.z - from.z) };
   const path: Pt[] = [];
   for (let cur = 1; cur >= 0; cur = prev[cur]) path.push(nodes[cur]);
   path.reverse();
-  return path;
+  return { pts: path, cost: dist[1] };
+}
+
+// Replace a route point at a roundabout centre with an arc around the
+// island, circulating with the island on the driver's left.
+function arcRoundabouts(pts: Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const rb = ROUNDABOUTS.find((r) => Math.hypot(p.x - r.x, p.z - r.z) < 1);
+    if (!rb || i === 0 || i === pts.length - 1) {
+      out.push(p);
+      continue;
+    }
+    const prev = pts[i - 1];
+    const next = pts[i + 1];
+    const R = rb.innerRadius + 5;
+    const a0 = Math.atan2(prev.z - rb.z, prev.x - rb.x);
+    let a1 = Math.atan2(next.z - rb.z, next.x - rb.x);
+    // Travel with island on the left = decreasing angle in (x, z-south) coords.
+    while (a1 >= a0) a1 -= Math.PI * 2;
+    const sweep = a0 - a1;
+    const steps = Math.max(3, Math.ceil(sweep / (Math.PI / 10)));
+    for (let sIdx = 0; sIdx <= steps; sIdx++) {
+      const a = a0 - (sweep * sIdx) / steps;
+      out.push({ x: rb.x + Math.cos(a) * R, z: rb.z + Math.sin(a) * R });
+    }
+  }
+  return out;
 }
 
 // Shift the route into the correct right-hand driving lane so the line
-// sits in YOUR lane and flows with traffic, not down the road centre.
-function offsetToRightLane(pts: Pt[], offset = 4.4): Pt[] {
+// sits in YOUR lane and flows with traffic, not against it.
+// World coords: x east, z south. Right of travel dir (dx,dz) is (-dz, dx):
+// northbound (0,-1) -> right is east (+x), matching the traffic lanes.
+function offsetToRightLane(pts: Pt[], offset = 5.2): Pt[] {
   if (pts.length < 2) return pts;
   return pts.map((p, i) => {
     const a = pts[Math.max(0, i - 1)];
@@ -117,14 +151,14 @@ function offsetToRightLane(pts: Pt[], offset = 4.4): Pt[] {
     let dx = b.x - a.x;
     let dz = b.z - a.z;
     const len = Math.hypot(dx, dz) || 1;
-    dx /= len; dz /= len;
-    // Right of travel direction (x,z) is (dz, -dx) in this world (yaw: sin,cos).
-    return { x: p.x + dz * offset, z: p.z - dx * offset };
+    dx /= len;
+    dz /= len;
+    return { x: p.x - dz * offset, z: p.z + dx * offset };
   });
 }
 
 // Round sharp corners so the ribbon sweeps like a racing line.
-function roundCorners(pts: Pt[], radius = 14): Pt[] {
+function roundCorners(pts: Pt[], radius = 12): Pt[] {
   if (pts.length < 3) return pts;
   const out: Pt[] = [pts[0]];
   for (let i = 1; i < pts.length - 1; i++) {
@@ -152,6 +186,111 @@ function roundCorners(pts: Pt[], radius = 14): Pt[] {
     out.push(p2);
   }
   out.push(pts[pts.length - 1]);
+  return out;
+}
+
+/**
+ * Full guidance polyline from the player to the target: short connector
+ * to the road, right-lane road route, short final approach to the target.
+ * Chooses start/end road snaps by total cost (not just nearest centreline,
+ * which used to overshoot destinations and come back).
+ */
+export function computeNavRoute(
+  player: Pt,
+  target: Pt,
+  heading?: { x: number; z: number }
+): Pt[] {
+  let best: { pts: Pt[]; cost: number } | null = null;
+  for (const startSnap of snapCandidates(player)) {
+    const connector = Math.hypot(player.x - startSnap.x, player.z - startSnap.z);
+    if (connector > 90) continue;
+    for (const endSnap of snapCandidates(target)) {
+      const tail = Math.hypot(target.x - endSnap.x, target.z - endSnap.z);
+      if (tail > 90) continue;
+      const route = roadRoute(startSnap, endSnap, heading);
+      let cost = connector + route.cost + tail * 1.15;
+      // Penalise a final approach that doubles back on the last leg.
+      if (route.pts.length >= 2 && tail > 6) {
+        const a = route.pts[route.pts.length - 2];
+        const b = route.pts[route.pts.length - 1];
+        const l1 = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        const dot =
+          ((b.x - a.x) / l1) * ((target.x - b.x) / tail) +
+          ((b.z - a.z) / l1) * ((target.z - b.z) / tail);
+        if (dot < -0.25) cost += 220;
+        else if (dot < 0.25) cost += 40;
+      }
+      if (!best || cost < best.cost) best = { pts: route.pts, cost };
+    }
+  }
+  if (!best) return [player, target];
+  let pts = offsetToRightLane(arcRoundabouts(best.pts));
+  if (Math.hypot(player.x - pts[0].x, player.z - pts[0].z) > 3) {
+    pts = [{ x: player.x, z: player.z }, ...pts];
+  }
+  const last = pts[pts.length - 1];
+  if (Math.hypot(target.x - last.x, target.z - last.z) > 3) {
+    pts = [...pts, { x: target.x, z: target.z }];
+  }
+  pts = pts.filter(
+    (p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) > 2
+  );
+  return roundCorners(pts);
+}
+
+/** Project a point onto a polyline: arc-length position + distance. */
+export function projectOnRoute(
+  pts: Pt[],
+  p: Pt
+): { s: number; dist: number; dirX: number; dirZ: number; total: number } {
+  let bestS = 0;
+  let bestDist = Infinity;
+  let bestDir = { x: 0, z: -1 };
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 0.001) continue;
+    const t = THREE.MathUtils.clamp(
+      ((p.x - a.x) * dx + (p.z - a.z) * dz) / (segLen * segLen),
+      0,
+      1
+    );
+    const qx = a.x + dx * t;
+    const qz = a.z + dz * t;
+    const d = Math.hypot(p.x - qx, p.z - qz);
+    if (d < bestDist) {
+      bestDist = d;
+      bestS = acc + segLen * t;
+      bestDir = { x: dx / segLen, z: dz / segLen };
+    }
+    acc += segLen;
+  }
+  return { s: bestS, dist: bestDist, dirX: bestDir.x, dirZ: bestDir.z, total: acc };
+}
+
+/** Sub-polyline starting `startS` metres along the route. */
+export function trimRoute(pts: Pt[], startS: number): Pt[] {
+  const out: Pt[] = [];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+    if (acc + segLen < startS) {
+      acc += segLen;
+      continue;
+    }
+    if (out.length === 0) {
+      const t = segLen > 0 ? (startS - acc) / segLen : 0;
+      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+    }
+    out.push(b);
+    acc += segLen;
+  }
   return out;
 }
 
@@ -195,10 +334,11 @@ export class GroundNavLine {
   private chevronMesh: THREE.Mesh | null = null;
   private glowMesh: THREE.Mesh | null = null;
   private target: Pt | null = null;
-  private routeStart: Pt | null = null;
   private checkTimer = 0;
   private routePts: Pt[] = [];
   private lastHeading: { x: number; z: number } | null = null;
+  private lastTrimS = -Infinity;
+  private reverseTimer = 0;
 
   constructor() {
     this.chevronMat = new THREE.MeshBasicMaterial({
@@ -229,9 +369,10 @@ export class GroundNavLine {
     this.target = target;
     if (!target) {
       this.group.visible = false;
-      this.routeStart = null;
+      this.routePts = [];
     } else if (changed) {
-      this.routeStart = null; // force rebuild on next update
+      this.routePts = []; // force reroute on next update
+      this.lastTrimS = -Infinity;
     }
   }
 
@@ -243,37 +384,53 @@ export class GroundNavLine {
       this.lastHeading = { x: Math.sin(headingYaw), z: Math.cos(headingYaw) };
     }
     this.checkTimer -= dt;
-    if (this.checkTimer > 0 && this.routeStart) return;
-    this.checkTimer = 0.35;
-    const moved = this.routeStart
-      ? Math.hypot(playerX - this.routeStart.x, playerZ - this.routeStart.z)
-      : Infinity;
-    // Off-route? Reroute immediately instead of pointing back the wrong way.
-    let offRoute = Infinity;
-    for (const p of this.routePts) {
-      offRoute = Math.min(offRoute, Math.hypot(playerX - p.x, playerZ - p.z));
+    if (this.checkTimer > 0 && this.routePts.length >= 2) return;
+    this.checkTimer = 0.12;
+
+    if (this.routePts.length < 2) {
+      this.reroute(playerX, playerZ);
+      return;
     }
-    if (moved < 11 && offRoute < 16) return;
-    this.rebuild(playerX, playerZ);
+    const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ });
+    // Reroute only when genuinely off the line, or driving against it
+    // for a moment (U-turn) — not every few metres, which made the
+    // arrows jump around while driving straight.
+    const headingDot = this.lastHeading
+      ? proj.dirX * this.lastHeading.x + proj.dirZ * this.lastHeading.z
+      : 1;
+    if (headingDot < -0.55 && proj.dist < 15) {
+      this.reverseTimer += 0.12;
+    } else {
+      this.reverseTimer = 0;
+    }
+    if (proj.dist > 15 || this.reverseTimer > 0.6) {
+      this.reverseTimer = 0;
+      this.reroute(playerX, playerZ);
+      return;
+    }
+    this.applyTrim(playerX, playerZ, proj.s, proj.dist);
   }
 
-  private rebuild(playerX: number, playerZ: number): void {
+  private reroute(playerX: number, playerZ: number): void {
     if (!this.target) return;
-    this.routeStart = { x: playerX, z: playerZ };
-    const startSnap = snapToRoad({ x: playerX, z: playerZ });
-    const endSnap = snapToRoad(this.target);
-    let pts = offsetToRightLane(roadRoute(startSnap, endSnap, this.lastHeading ?? undefined));
-    // Short connector from the player to the road, and final approach tail.
-    if (Math.hypot(playerX - startSnap.x, playerZ - startSnap.z) > 4) {
-      pts = [{ x: playerX, z: playerZ }, ...pts];
-    }
-    if (Math.hypot(this.target.x - endSnap.x, this.target.z - endSnap.z) > 4) {
-      pts = [...pts, { x: this.target.x, z: this.target.z }];
-    }
-    // Drop near-duplicate points, then round corners.
-    pts = pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) > 2);
-    pts = roundCorners(pts);
-    this.routePts = pts;
+    this.routePts = computeNavRoute(
+      { x: playerX, z: playerZ },
+      this.target,
+      this.lastHeading ?? undefined
+    );
+    this.lastTrimS = -Infinity;
+    const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ });
+    this.applyTrim(playerX, playerZ, proj.s, proj.dist);
+  }
+
+  // Draw the ribbon starting a few metres AHEAD of the car, trimming
+  // smoothly as he drives along the route.
+  private applyTrim(playerX: number, playerZ: number, s: number, dist: number): void {
+    const ahead = dist < 7 ? 3.2 : 0;
+    const startS = Math.max(0, s + ahead);
+    if (Math.abs(startS - this.lastTrimS) < 1.2 && this.group.visible) return;
+    this.lastTrimS = startS;
+    const pts = trimRoute(this.routePts, startS);
     if (pts.length < 2) {
       this.group.visible = false;
       return;

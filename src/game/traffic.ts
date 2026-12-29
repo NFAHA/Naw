@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SignalPhase } from './cityBuilder';
+import { isOnRoadSurface, nearestPedestrianSafePoint } from './worldData';
 
 interface TrafficCar {
   mesh: THREE.Group;
@@ -36,6 +37,12 @@ interface Pedestrian {
   fleeTimer: number;
   fleeVx: number;
   fleeVz: number;
+  homeX: number;
+  homeZ: number;
+  homeFixed: number;
+  homeMin: number;
+  homeMax: number;
+  returning: boolean;
 }
 
 export interface CityLifeSystem {
@@ -44,7 +51,8 @@ export interface CityLifeSystem {
     playerX: number,
     playerZ: number,
     phase: { ns: SignalPhase; ew: SignalPhase },
-    nightFactor: number
+    nightFactor: number,
+    elapsed?: number
   ) => void;
   getTrafficColliders: () => Array<{ x: number; z: number; r: number }>;
   hitPedestrian: (playerX: number, playerZ: number, dirX: number, dirZ: number, range: number) => boolean;
@@ -281,6 +289,12 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       fleeTimer: 0,
       fleeVx: 0,
       fleeVz: 0,
+      homeX: g.position.x,
+      homeZ: g.position.z,
+      homeFixed: fixed,
+      homeMin: opts.minPos ?? -105,
+      homeMax: opts.maxPos ?? 105,
+      returning: false,
     });
   };
 
@@ -309,9 +323,9 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     { x: 24.4, z: 36, thobe: true, shemagh: true },
     { x: 25.5, z: 34.5, abaya: true },
     { x: 23.6, z: 24, thobe: true, shemagh: true },
-    { x: 24.9, z: 12, abaya: true },
-    { x: 23.5, z: -2, thobe: true },
-    { x: 25.2, z: -4.5, abaya: true },
+    { x: 24.9, z: 19.5, abaya: true },
+    { x: 23.5, z: -19.5, thobe: true },
+    { x: 25.2, z: -23, abaya: true },
     { x: 24.2, z: -69, thobe: true, shemagh: true },
     { x: 25.6, z: -72, abaya: true },
   ].forEach((spot) => {
@@ -418,8 +432,8 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   for (let i = 0; i < 6; i++) {
     spawnPedestrian({
       mode: 'cross', axis: 'x', fixed: i % 2 === 0 ? 20.2 : -20.2,
-      start: i % 2 === 0 ? -21 : 21, minPos: -21, maxPos: 21,
-      dir: i % 2 === 0 ? 1 : -1, speed: 2.1 + (i % 3) * 0.3,
+      start: i % 2 === 0 ? -19.6 : 19.6, minPos: -19.6, maxPos: 19.6,
+      dir: i % 2 === 0 ? 1 : -1, speed: 4.3 + (i % 3) * 0.25,
       thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++,
     });
   }
@@ -427,14 +441,14 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   for (let i = 0; i < 6; i++) {
     spawnPedestrian({
       mode: 'cross', axis: 'z', fixed: i % 2 === 0 ? 20.2 : -20.2,
-      start: i % 2 === 0 ? 21 : -21, minPos: -21, maxPos: 21,
-      dir: i % 2 === 0 ? -1 : 1, speed: 2.1 + (i % 3) * 0.3,
+      start: i % 2 === 0 ? 19.6 : -19.6, minPos: -19.6, maxPos: 19.6,
+      dir: i % 2 === 0 ? -1 : 1, speed: 4.3 + (i % 3) * 0.25,
       thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++,
     });
   }
 
   return {
-    update: (dt, playerX, playerZ, phase, nightFactor) => {
+    update: (dt, playerX, playerZ, phase, nightFactor, elapsed = 0) => {
       for (const m of headlightMats) {
         m.emissiveIntensity = THREE.MathUtils.lerp(0.2, 2.5, nightFactor);
       }
@@ -491,8 +505,28 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         if (p.fleeTimer > 0) {
           p.fleeTimer -= dt;
           p.phase += dt * 14;
-          p.mesh.position.x += p.fleeVx * dt;
-          p.mesh.position.z += p.fleeVz * dt;
+          if (p.mode === 'cross') {
+            // Hit while crossing: run straight to the nearest curb,
+            // never deeper into traffic.
+            const end = p.pos >= 0 ? p.maxPos : p.minPos;
+            const step = Math.sign(end - p.pos) * Math.min(Math.abs(end - p.pos), 6.2 * dt);
+            p.pos += step;
+            if (p.axis === 'x') { p.mesh.position.x = p.pos; p.mesh.position.z = p.fixedCoord; }
+            else { p.mesh.position.z = p.pos; p.mesh.position.x = p.fixedCoord; }
+            p.fleeVx = p.axis === 'x' ? Math.sign(end - p.pos) : 0;
+            p.fleeVz = p.axis === 'z' ? Math.sign(end - p.pos) : 0;
+            if (Math.abs(end - p.pos) < 0.05) p.fleeTimer = Math.min(p.fleeTimer, 0.01);
+          } else {
+            p.mesh.position.x += p.fleeVx * dt;
+            p.mesh.position.z += p.fleeVz * dt;
+            // Panic stays on the sidewalk: slide along the curb,
+            // never flee into the street.
+            if (isOnRoadSurface(p.mesh.position.x, p.mesh.position.z, 0.4)) {
+              const safe = nearestPedestrianSafePoint(p.mesh.position.x, p.mesh.position.z);
+              p.mesh.position.x = safe.x;
+              p.mesh.position.z = safe.z;
+            }
+          }
           p.mesh.position.y = Math.abs(Math.sin(p.phase)) * 0.32;
           p.mesh.rotation.y = Math.atan2(p.fleeVx, p.fleeVz);
           const runSwing = Math.sin(p.phase) * 0.85;
@@ -507,12 +541,52 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
             if (p.leftArm) p.leftArm.rotation.x = 0;
             if (p.rightArm) p.rightArm.rotation.x = 0;
             if (p.mode === 'line') {
-              if (p.axis === 'x') { p.pos = p.mesh.position.x; p.fixedCoord = p.mesh.position.z; }
-              else { p.pos = p.mesh.position.z; p.fixedCoord = p.mesh.position.x; }
-              p.minPos = Math.min(p.minPos, p.pos - 4);
-              p.maxPos = Math.max(p.maxPos, p.pos + 4);
+              // Back to the ORIGINAL sidewalk line — never adopt
+              // wherever the panic ended (that put people in the street).
+              p.fixedCoord = p.homeFixed;
+              p.minPos = p.homeMin;
+              p.maxPos = p.homeMax;
+              const along = p.axis === 'x' ? p.mesh.position.x : p.mesh.position.z;
+              p.pos = Math.max(p.minPos, Math.min(p.maxPos, along));
+              p.returning = true;
+            } else if (p.mode === 'idle') {
+              p.returning = true;
             } else if (p.mode === 'circle') {
               p.orbitAngle = Math.atan2(p.mesh.position.z - (p.centerZ ?? 0), p.mesh.position.x - (p.centerX ?? 0));
+            } else if (p.mode === 'cross') {
+              p.dir = p.pos >= 0 ? -1 : 1;
+            }
+          }
+          continue;
+        }
+        if (p.returning) {
+          // Walk back to the home sidewalk spot/line after panicking.
+          const tx = p.mode === 'line' ? (p.axis === 'x' ? p.pos : p.homeFixed) : p.homeX;
+          const tz = p.mode === 'line' ? (p.axis === 'x' ? p.homeFixed : p.pos) : p.homeZ;
+          const dx = tx - p.mesh.position.x;
+          const dz = tz - p.mesh.position.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.25) {
+            p.returning = false;
+            p.mesh.position.x = tx;
+            p.mesh.position.z = tz;
+          } else {
+            const step = Math.min(d, 3.1 * dt);
+            p.mesh.position.x += (dx / d) * step;
+            p.mesh.position.z += (dz / d) * step;
+            if (isOnRoadSurface(p.mesh.position.x, p.mesh.position.z, 0.4)) {
+              const safe = nearestPedestrianSafePoint(p.mesh.position.x, p.mesh.position.z);
+              p.mesh.position.x = safe.x;
+              p.mesh.position.z = safe.z;
+            }
+            p.mesh.rotation.y = Math.atan2(dx, dz);
+            p.phase += dt * 9;
+            const swing = Math.sin(p.phase) * 0.55;
+            p.leftLeg.rotation.x = swing;
+            p.rightLeg.rotation.x = -swing;
+            if (p.leftArm && p.rightArm) {
+              p.leftArm.rotation.x = -swing * 0.65;
+              p.rightArm.rotation.x = swing * 0.65;
             }
           }
           continue;
@@ -536,7 +610,14 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           // Cross only while the road being crossed has red for cars.
           const carsRed = p.axis === 'x' ? phase.ns === 'red' : phase.ew === 'red';
           const atCurb = p.pos <= p.minPos + 0.2 || p.pos >= p.maxPos - 0.2;
-          if (!atCurb || carsRed) {
+          // 19s signal cycle: NS red is t in [9.5,19), EW red t in [0,9.5).
+          // Only step off the curb if the red lasts long enough to clear
+          // the whole road — otherwise wait for the next cycle.
+          const tCycle = ((elapsed % 19) + 19) % 19;
+          const redLeft = p.axis === 'x' ? 19 - tCycle : 9.5 - tCycle;
+          const farCurb = p.dir === 1 ? p.maxPos : p.minPos;
+          const canClear = redLeft > Math.abs(farCurb - p.pos) / p.speed + 0.8;
+          if (!atCurb || (carsRed && canClear)) {
             p.pos += p.speed * p.dir * dt;
             if (p.pos >= p.maxPos) { p.pos = p.maxPos; p.dir = -1; }
             if (p.pos <= p.minPos) { p.pos = p.minPos; p.dir = 1; }
@@ -550,7 +631,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
             p.mesh.position.x = p.fixedCoord;
             p.mesh.rotation.y = p.dir === 1 ? 0 : Math.PI;
           }
-          if (atCurb && !carsRed) continue; // waiting at curb, no leg swing
+          if (atCurb && !(carsRed && canClear)) continue; // waiting at curb, no leg swing
         } else {
           p.pos += p.speed * p.dir * dt;
           if (p.pos > p.maxPos) p.dir = -1;

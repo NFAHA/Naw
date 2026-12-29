@@ -1592,7 +1592,7 @@ export class GameEngine {
       }
 
       // Animate traffic & pedestrians
-      this.cityLife.update(dt, focusX, focusZ, this.city.signalPhase(this.elapsed), this.nightFactor);
+      this.cityLife.update(dt, focusX, focusZ, this.city.signalPhase(this.elapsed), this.nightFactor, this.elapsed);
       if (this.crashCooldown > 0) this.crashCooldown -= dt;
       this.updateSparks(dt);
 

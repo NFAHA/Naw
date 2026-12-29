@@ -466,6 +466,73 @@ export function isOnDrivableSurface(x: number, z: number, margin = 1.25): boolea
   return false;
 }
 
+// True if a point is on a traffic surface (road lanes / roundabout ring).
+// Pedestrians and bots must never walk or stand there — sidewalks, plazas
+// and parks are safe. `margin` widens the road band (curb safety buffer).
+export function isOnRoadSurface(x: number, z: number, margin = 0): boolean {
+  for (const r of ROADS) {
+    const hw = (r.axis === 'z' ? r.width : r.length) * 0.5 + margin;
+    const hd = (r.axis === 'z' ? r.length : r.width) * 0.5 + margin;
+    if (x >= r.x - hw && x <= r.x + hw && z >= r.z - hd && z <= r.z + hd) {
+      return true;
+    }
+  }
+  for (const rb of ROUNDABOUTS) {
+    const d = Math.hypot(x - rb.x, z - rb.z);
+    // The island centre is safe; the circulating ring is traffic.
+    if (d > rb.innerRadius - 1 && d <= rb.outerRadius + margin) return true;
+  }
+  return false;
+}
+
+// Nearest point that is safely off the traffic surface (on a sidewalk).
+// Points already safe are returned unchanged. Used to keep every
+// pedestrian/bot out of the street: spawns, wander targets, fleeing,
+// knockback and waiting at the curb.
+export function nearestPedestrianSafePoint(
+  x: number,
+  z: number,
+  clearance = 2.4
+): { x: number; z: number } {
+  let px = Math.max(-515, Math.min(515, x));
+  let pz = Math.max(-515, Math.min(515, z));
+  // Iteratively push out of each road band through its nearest edge;
+  // at intersections this lands on the sidewalk corner.
+  for (let iter = 0; iter < 6; iter++) {
+    let moved = false;
+    for (const r of ROADS) {
+      const hw = (r.axis === 'z' ? r.width : r.length) * 0.5;
+      const hd = (r.axis === 'z' ? r.length : r.width) * 0.5;
+      if (px > r.x - hw && px < r.x + hw && pz > r.z - hd && pz < r.z + hd) {
+        // Only push across the road's width, never along its length
+        // (pushing along the length could fling someone across the city).
+        if (r.axis === 'z') {
+          px = px >= r.x ? r.x + hw + clearance : r.x - hw - clearance;
+        } else {
+          pz = pz >= r.z ? r.z + hd + clearance : r.z - hd - clearance;
+        }
+        moved = true;
+      }
+    }
+    for (const rb of ROUNDABOUTS) {
+      const dx = px - rb.x;
+      const dz = pz - rb.z;
+      const d = Math.hypot(dx, dz);
+      if (d > rb.innerRadius - 1 && d <= rb.outerRadius + clearance) {
+        const s = (rb.outerRadius + clearance) / Math.max(d, 0.001);
+        px = rb.x + dx * s;
+        pz = rb.z + dz * s;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return {
+    x: Math.max(-515, Math.min(515, px)),
+    z: Math.max(-515, Math.min(515, pz)),
+  };
+}
+
 export function getDistrictName(x: number, z: number): string {
   if (Math.hypot(x - -250, z - -250) < 120) return 'مركز الملك عبدالله المالي';
   if (Math.hypot(x - -250, z - 82) < 125) return 'بوليفارد سيتي';

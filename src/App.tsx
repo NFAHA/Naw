@@ -73,14 +73,14 @@ function ApexLogo() {
       </svg>
       <div className="leading-[0.86]">
         <div
-          className="font-display font-bold text-lg sm:text-2xl tracking-tight text-white"
+          className="font-display font-bold text-[15px] sm:text-2xl tracking-tight text-white whitespace-nowrap"
           style={{ textShadow: '0 2px 0 #091224, 0 4px 12px rgba(0,0,0,0.9)' }}
         >
           APEX DROP
         </div>
         <div className="flex items-center gap-1.5">
           <span
-            className="font-display font-bold text-xl sm:text-[26px] tracking-tight text-[#facc15]"
+            className="font-display font-bold text-base sm:text-[26px] tracking-tight text-[#facc15] whitespace-nowrap"
             style={{ textShadow: '0 2px 0 #451a03, 0 4px 12px rgba(0,0,0,0.9)' }}
           >
             RIYADH
@@ -623,13 +623,13 @@ export default function App() {
 
       {/* ==================== ONLINE MULTIPLAYER CHIP + PANEL ==================== */}
       {snap && (snap.screen === 'playing' || snap.screen === 'menu') && (
-        <div className="pointer-events-auto fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2">
+        <div className="pointer-events-auto fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1.5 w-[124px] sm:w-auto">
           <button
             onClick={() => {
               setNameInput(snap.playerName);
               setShowOnline((v) => !v);
             }}
-            className="flex items-center gap-2 bg-[#0a101d]/90 border border-emerald-400/50 rounded-full px-3.5 py-1.5 shadow-xl cursor-pointer active:scale-95 transition"
+            className="flex items-center justify-center gap-1.5 bg-[#0a101d]/90 border border-emerald-400/50 rounded-full px-2 py-1.5 sm:px-3.5 shadow-xl cursor-pointer active:scale-95 transition w-full sm:w-auto"
             aria-label="أونلاين"
           >
             <span
@@ -641,7 +641,7 @@ export default function App() {
                   : 'bg-red-500'
               }`}
             />
-            <span className="font-display font-bold text-xs sm:text-sm text-white">
+            <span className="font-display font-bold text-[11px] sm:text-sm text-white whitespace-nowrap">
               {snap.onlineStatus === 'online'
                 ? snap.roomCode
                   ? `🏠 ${snap.roomCode} • ${snap.onlineCount}`
@@ -659,7 +659,7 @@ export default function App() {
               if (snap.voice.status === 'on') engine?.toggleVoiceMute();
               else if (snap.voice.status !== 'joining') engine?.toggleVoice();
             }}
-            className={`flex items-center gap-2 rounded-full px-4 py-2 shadow-xl cursor-pointer active:scale-95 transition border font-display font-black text-sm ${
+            className={`flex items-center justify-center gap-1.5 rounded-full px-2 py-1.5 sm:px-4 sm:py-2 shadow-xl cursor-pointer active:scale-95 transition border font-display font-black text-[11px] sm:text-sm w-full sm:w-auto whitespace-nowrap ${
               snap.voice.status === 'on'
                 ? snap.voice.muted
                   ? 'bg-red-600/95 border-red-300/60 text-white'
@@ -673,12 +673,12 @@ export default function App() {
             </span>
             <span>
               {snap.voice.status === 'joining'
-                ? 'يشغّل المايك…'
+                ? 'يشغّل…'
                 : snap.voice.status === 'on'
                 ? snap.voice.muted
-                  ? 'المايك مكتوم — اضغط للكلام'
-                  : `الصوت شغال (${snap.voice.peerCount + 1}) — اضغط للكتم`
-                : 'ادخل الصوت 🎙️'}
+                  ? 'المايك مكتوم 🔇'
+                  : `الصوت شغال (${snap.voice.peerCount + 1})`
+                : 'ادخل الصوت'}
             </span>
           </button>
           {snap.voice.status === 'on' && snap.voice.talkingNames.length > 0 && (
@@ -805,7 +805,7 @@ export default function App() {
                   onClick={() => engine?.toggleVoice()}
                   className="w-full py-3 rounded-xl bg-emerald-500 text-white font-display font-black text-base cursor-pointer active:scale-95 mb-3"
                 >
-                  {snap.voice.status === 'joining' ? 'يشغّل المايك…' : '🎙️ ادخل الصوت مع أخوياك'}
+                  {snap.voice.status === 'joining' ? 'يشغّل…' : '🎙️ ادخل الصوت مع أخوياك'}
                 </button>
               )}
               <div className="text-[11px] text-slate-400 mb-3">

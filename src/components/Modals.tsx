@@ -816,7 +816,7 @@ export function SettingsModal({
               </button>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-300">طريقة التوجيه بالجوال</span>
+              <span className="text-xs text-slate-300">التوجيه</span>
               <div className="flex gap-1.5">
                 {(['buttons', 'wheel'] as const).map((st) => (
                   <button
@@ -828,7 +828,7 @@ export function SettingsModal({
                         : 'bg-[#0d182d] text-slate-300 border-white/10'
                     }`}
                   >
-                    {{ buttons: 'أزرار', wheel: 'دركسون' }[st]}
+                    {{ buttons: '⬅️ أسهم ➡️', wheel: '🛞 دركسون' }[st]}
                   </button>
                 ))}
               </div>
