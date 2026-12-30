@@ -25,7 +25,8 @@ export interface BotsSystem {
     playerDriving: boolean,
     playerSpeed: number,
     resolve: (x: number, z: number, radius: number) => { x: number; z: number },
-    onHitPlayer: (ev: BotHitPlayerEvent) => void
+    onHitPlayer: (ev: BotHitPlayerEvent) => void,
+    playerLookYaw?: number
   ) => void;
   /** Returns 'hit' if a bot was struck, 'down' if that strike felled it. */
   hitBot: (
@@ -206,26 +207,65 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
     });
     const root = new THREE.Group();
 
-    const torso = new THREE.Mesh(torsoGeo, mat);
-    torso.position.y = 1.14;
+    // Clothing variety per bot: thobe+shmagh / hoodie+cap / business / casual
+    const style = idx % 4;
+    const torsoMat = style === 0
+      ? new THREE.MeshStandardMaterial({ color: '#f3f4f6', roughness: 0.74 })
+      : style === 2
+        ? new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.7 })
+        : mat;
+    const torso = new THREE.Mesh(
+      style === 0 ? new THREE.BoxGeometry(0.54, 1.05, 0.32) : torsoGeo, torsoMat);
+    torso.position.y = style === 0 ? 0.98 : 1.14;
     torso.castShadow = !isSoftwareGl;
     const head = new THREE.Mesh(headGeo, skinMat);
     head.position.y = 1.68;
-    const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.y = 1.9;
-    root.add(torso, head, cap);
+    root.add(torso, head);
+    if (style === 0) {
+      const shmagh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.38),
+        new THREE.MeshStandardMaterial({ color: idx % 8 === 0 ? '#991b1b' : '#f3f4f6', roughness: 0.75 }));
+      shmagh.position.set(0, 1.72, -0.05);
+      const igal = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.03, 6, 12), capMat);
+      igal.rotation.x = Math.PI / 2;
+      igal.position.y = 1.92;
+      root.add(shmagh, igal);
+    } else if (style === 1) {
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.y = 1.9;
+      const brim = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.24), capMat);
+      brim.position.set(0, 1.86, 0.3);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.36, 0.18), mat);
+      hood.position.set(0, 1.5, -0.2);
+      root.add(cap, brim, hood);
+    } else if (style === 2) {
+      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.58, 0.04),
+        new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.7 }));
+      shirt.position.set(0, 1.16, 0.17);
+      const tie = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 0.04),
+        new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.7 }));
+      tie.position.set(0, 1.14, 0.2);
+      const hair = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.14, 0.37),
+        new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.85 }));
+      hair.position.y = 1.88;
+      root.add(shirt, tie, hair);
+    } else {
+      const hair = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.16, 0.37),
+        new THREE.MeshStandardMaterial({ color: '#2b1a10', roughness: 0.85 }));
+      hair.position.y = 1.88;
+      root.add(hair);
+    }
 
     const leftLeg = new THREE.Mesh(legGeo, pantsMat);
     leftLeg.position.set(-0.13, 0.37, 0);
     const rightLeg = new THREE.Mesh(legGeo, pantsMat);
     rightLeg.position.set(0.13, 0.37, 0);
-    const leftArm = new THREE.Mesh(armGeo, mat);
+    const leftArm = new THREE.Mesh(armGeo, torsoMat);
     leftArm.position.set(-0.35, 1.12, 0);
     root.add(leftLeg, rightLeg, leftArm);
 
     const rightArmPivot = new THREE.Group();
     rightArmPivot.position.set(0.35, 1.4, 0);
-    const rightArm = new THREE.Mesh(armGeo, mat);
+    const rightArm = new THREE.Mesh(armGeo, torsoMat);
     rightArm.position.y = -0.28;
     rightArmPivot.add(rightArm);
     const weaponMesh = new THREE.Mesh(
@@ -327,15 +367,19 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
     bot.bubble.visible = true;
   };
 
-  // Encounter pacing: first surprise after ~15s on foot, then every 28-48s.
-  let encounterCooldown = 15;
+  // Encounter pacing: RARE. A bot only confronts Le if he stares at him
+  // up close for a long time; long cooldown after each encounter.
+  let encounterCooldown = 45;
+  let stareBot: Bot | null = null;
+  let stareTime = 0;
+  let stareWarned = false;
   let activeBot: Bot | null = null;
   let initialized = false;
 
   const endEncounter = (bot: Bot) => {
     if (activeBot === bot) {
       activeBot = null;
-      encounterCooldown = 28 + Math.random() * 20;
+      encounterCooldown = 150 + Math.random() * 90;
     }
     bot.badge.visible = false;
     bot.bubble.visible = false;
@@ -351,36 +395,51 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
   };
 
   return {
-    update: (dt, playerX, playerZ, playerDriving, playerSpeed, resolve, onHitPlayer) => {
+    update: (dt, playerX, playerZ, playerDriving, playerSpeed, resolve, onHitPlayer, playerLookYaw = 0) => {
       if (!initialized) {
         initialized = true;
         for (const bot of bots) placeNearPlayer(bot, playerX, playerZ, resolve, 26, 60);
       }
 
-      // ---- Sudden encounter trigger ----
+      // ---- Stare encounter trigger (rare, never random chasing) ----
+      // Only if Le stands close (<=13m) on foot and keeps looking straight
+      // at the same bot for ~3 seconds: warning bubble, then he shouts
+      // «هيه ورع وش تناظر» with voice + bubble before coming over.
       if (!activeBot) {
-        encounterCooldown -= dt;
-        if (encounterCooldown <= 0 && !playerDriving) {
-          // Nearest calm bot; if none close, quietly place one nearby.
-          let candidate: Bot | null = null;
-          let best = Infinity;
+        encounterCooldown = Math.max(0, encounterCooldown - dt);
+        let stared: Bot | null = null;
+        if (!playerDriving && encounterCooldown <= 0) {
+          const lookX = Math.sin(playerLookYaw);
+          const lookZ = Math.cos(playerLookYaw);
+          let bestDot = 0.93; // looking almost straight at him
           for (const bot of bots) {
             if (bot.state !== 'wander' && bot.state !== 'idle') continue;
-            const d = Math.hypot(playerX - bot.x, playerZ - bot.z);
-            if (d < best) {
-              best = d;
-              candidate = bot;
-            }
+            const dx = bot.x - playerX;
+            const dz = bot.z - playerZ;
+            const d = Math.hypot(dx, dz);
+            if (d < 2.5 || d > 13) continue;
+            const dot = (dx * lookX + dz * lookZ) / d;
+            if (dot > bestDot) { bestDot = dot; stared = bot; }
           }
-          if (candidate) {
-            if (best > 55) placeNearPlayer(candidate, playerX, playerZ, resolve, 20, 30);
-            candidate.hp = 3;
-            startNotice(candidate, TAUNTS[Math.floor(Math.random() * TAUNTS.length)]);
-          } else {
-            encounterCooldown = 6;
+        }
+        if (stared) {
+          if (stareBot !== stared) { stareBot = stared; stareTime = 0; stareWarned = false; }
+          stareTime += dt;
+          if (stareTime > 1.6 && !stareWarned) {
+            stareWarned = true;
+            showBubble(stared, 'وش تناظر؟ 👀');
           }
-        } else if (encounterCooldown <= 0 && playerDriving) {
-          encounterCooldown = 5; // wait until he's on foot
+          if (stareTime >= 3.0) {
+            stared.hp = 3;
+            stareBot = null;
+            stareTime = 0;
+            startNotice(stared, TAUNTS[Math.floor(Math.random() * TAUNTS.length)]);
+          }
+        } else {
+          if (stareBot && stareWarned && stareBot !== activeBot) stareBot.bubble.visible = false;
+          stareBot = null;
+          stareTime = 0;
+          stareWarned = false;
         }
       }
 

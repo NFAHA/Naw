@@ -23,6 +23,10 @@ export type GraphicsQuality = 'high' | 'balanced' | 'mobile';
 
 export type VehicleCategory =
   | 'luxury_sedan'
+  | 'family_sedan'
+  | 'german_sport_sedan'
+  | 'german_luxury_sedan'
+  | 'truck'
   | 'supercar'
   | 'sports_car'
   | 'luxury_suv_box'
@@ -167,6 +171,8 @@ export interface InteriorTaskDef {
   choices: string[];
   correctIndex: number;
   successText: string;
+  /** Harder second stage: must also be answered to finish the task. */
+  stage2?: { question: string; choices: string[]; correctIndex: number };
 }
 
 export interface MissionDef {

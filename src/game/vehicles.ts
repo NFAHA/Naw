@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VehicleSpec } from './types';
 
 export interface VehicleVisual {
@@ -39,7 +40,7 @@ export function buildVehicleModel(
     spec.category === 'expedition_suv' ||
     spec.category === 'patrol_suv';
   const isPickup = spec.category === 'pickup';
-  const wheelR = isLow ? 0.36 : isSuv || isPickup ? 0.46 : 0.39;
+  const wheelR = spec.category === 'truck' ? 0.52 : isLow ? 0.36 : isSuv || isPickup ? 0.46 : 0.39;
   const wheelW = isLow ? 0.3 : 0.28;
   const groundClearance = wheelR * 0.62;
 
@@ -120,6 +121,29 @@ export function buildVehicleModel(
   bodyMesh.receiveShadow = true;
   root.add(bodyMesh);
 
+  // Sculpted real-car proportions (all cars, incl. traffic): sloped hood,
+  // tapered nose/tail, wheel-arch trims and bumpers — no plain cubes.
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(W * 0.94, lowerH * 0.34, L * 0.3), paintMat);
+  hood.position.set(0, lowerY + lowerH * 0.42, L * 0.33);
+  hood.rotation.x = isLow ? 0.22 : 0.1;
+  const trunkDeck = new THREE.Mesh(new THREE.BoxGeometry(W * 0.94, lowerH * 0.3, L * 0.24), paintMat);
+  trunkDeck.position.set(0, lowerY + lowerH * 0.44, -L * 0.36);
+  trunkDeck.rotation.x = isLow ? -0.18 : -0.07;
+  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(W * 0.98, lowerH * 0.42, 0.3), paintMat);
+  frontBumper.position.set(0, groundClearance + lowerH * 0.3, L * 0.49);
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(W * 0.98, lowerH * 0.42, 0.3), paintMat);
+  rearBumper.position.set(0, groundClearance + lowerH * 0.3, -L * 0.49);
+  root.add(hood, trunkDeck, frontBumper, rearBumper);
+  const archGeo = new THREE.TorusGeometry(wheelR * 1.18, 0.055, 6, 14, Math.PI);
+  for (const sx of [-W * 0.5, W * 0.5]) {
+    for (const az of [L * 0.31, -L * 0.31]) {
+      const arch = new THREE.Mesh(archGeo, trimMat);
+      arch.position.set(sx, wheelR, az);
+      arch.rotation.y = Math.PI / 2;
+      root.add(arch);
+    }
+  }
+
   // Lower front splitter / skid plate & rear diffuser
   const splitter = new THREE.Mesh(
     new THREE.BoxGeometry(W * 1.01, lowerH * 0.22, L * 1.02),
@@ -136,6 +160,18 @@ export function buildVehicleModel(
   if (spec.category === 'luxury_sedan') {
     cabinL = L * 0.52;
     cabinZ = -L * 0.08;
+  }
+  if (spec.category === 'family_sedan' || spec.category === 'police' || spec.category === 'taxi') {
+    cabinL = L * 0.5;
+    cabinZ = -L * 0.05;
+  }
+  if (spec.category === 'german_sport_sedan' || spec.category === 'german_luxury_sedan') {
+    cabinL = L * 0.48;
+    cabinZ = -L * 0.07;
+  }
+  if (spec.category === 'truck') {
+    cabinL = L * 0.3;
+    cabinZ = L * 0.3;
   }
 
   const beltY = lowerY + lowerH * 0.5;
@@ -165,6 +201,7 @@ export function buildVehicleModel(
   }
 
   // Visible dark-leather cabin interior: floor well, dash, steering wheel, console & twin bucket seats!
+  if (!isSimplified) {
   const interiorMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.85, metalness: 0.05 });
   const leatherMat = new THREE.MeshStandardMaterial({ color: spec.category === 'luxury_sedan' ? '#3d281f' : '#252932', roughness: 0.65 });
   const dash = new THREE.Mesh(new THREE.BoxGeometry(cabinW * 0.88, cabinH * 0.36, 0.48), interiorMat);
@@ -183,6 +220,7 @@ export function buildVehicleModel(
     const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.12), leatherMat);
     headrest.position.set(sx, beltY + cabinH * 0.6, cabinZ - 0.2);
     root.add(seatBack, headrest);
+  }
   }
 
   // Transparent recessed glass wrap (front, rear, sides) so driver & leather seats are clearly visible inside!
@@ -225,12 +263,12 @@ export function buildVehicleModel(
     const line = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, L * 0.62), chromeMat);
     line.position.set(sx, beltY - lowerH * 0.18, -L * 0.02);
     root.add(line);
-    for (const hz of [cabinZ + cabinL * 0.22, cabinZ - cabinL * 0.24]) {
+    for (const hz of isSimplified ? [] : [cabinZ + cabinL * 0.22, cabinZ - cabinL * 0.24]) {
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.3), chromeMat);
       handle.position.set(sx, beltY - 0.09, hz);
       root.add(handle);
     }
-    for (const sz of [cabinZ + cabinL * 0.42, cabinZ - 0.02, cabinZ - cabinL * 0.44]) {
+    for (const sz of isSimplified ? [] : [cabinZ + cabinL * 0.42, cabinZ - 0.02, cabinZ - cabinL * 0.44]) {
       const seam = new THREE.Mesh(new THREE.BoxGeometry(0.02, lowerH * 0.72, 0.035), trimMat);
       seam.position.set(sx, lowerY, sz);
       root.add(seam);
@@ -238,7 +276,49 @@ export function buildVehicleModel(
   }
 
   // Category-specific signature design details!
-  if (spec.category === 'luxury_sedan') {
+  if (spec.category === 'family_sedan') {
+    // Camry-style family sedan (original, no badges): wide mesh grille,
+    // slim LED brow, chrome window line, ducktail, twin exhausts.
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, lowerH * 0.5, 0.14), trimMat);
+    grille.position.set(0, groundClearance + lowerH * 0.42, L * 0.505);
+    root.add(grille);
+    for (let i = 0; i < 4; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(W * 0.68, 0.035, 0.16), chromeMat);
+      slat.position.set(0, groundClearance + lowerH * (0.26 + i * 0.12), L * 0.506);
+      root.add(slat);
+    }
+    for (const sx of [-W * 0.36, W * 0.36]) {
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(W * 0.3, 0.07, 0.12), headlightMat);
+      brow.position.set(sx, beltY - 0.1, L * 0.505);
+      brow.rotation.z = Math.sign(sx) * -0.16;
+      root.add(brow);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(W * 0.32, 0.09, 0.1), brakeLightMat);
+      tail.position.set(sx, lowerY + lowerH * 0.36, -L * 0.505);
+      root.add(tail);
+    }
+    const duck = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, 0.08, 0.3), paintMat);
+    duck.position.set(0, beltY + 0.1, -L * 0.46);
+    duck.rotation.x = 0.28;
+    root.add(duck);
+  } else if (spec.category === 'patrol_suv') {
+    // Nissan-Patrol-style big SUV (original, no badges): bold chrome
+    // V-frame grille, skid plate, roof rails, side steps.
+    for (const sx of [-W * 0.3, W * 0.3]) {
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.12, lowerH * 0.62, 0.14), chromeMat);
+      vBar.position.set(sx, lowerY + 0.06, L * 0.505);
+      vBar.rotation.z = Math.sign(sx) * 0.5;
+      root.add(vBar);
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, L * 0.5), trimMat);
+      step.position.set(Math.sign(sx) * W * 0.54, groundClearance + 0.02, 0);
+      root.add(step);
+    }
+    const grilleIn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.62, lowerH * 0.52, 0.12), trimMat);
+    grilleIn.position.set(0, lowerY + 0.06, L * 0.5);
+    const skid = new THREE.Mesh(new THREE.BoxGeometry(W * 0.7, 0.16, 0.34), chromeMat);
+    skid.position.set(0, groundClearance + 0.06, L * 0.48);
+    skid.rotation.x = 0.35;
+    root.add(grilleIn, skid);
+  } else if (spec.category === 'luxury_sedan') {
     // Upright stately Parthenon-inspired chrome grille & gold hood ornament
     const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.48, lowerH * 0.68, 0.16), chromeMat);
     grille.position.set(0, lowerY + 0.02, L * 0.505);
@@ -389,6 +469,99 @@ export function buildVehicleModel(
     const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(W * 0.88, 0.1, L * 0.4), trimMat);
     bedFloor.position.set(0, lowerY + lowerH * 0.52, bedZ);
     root.add(bedFloor);
+  } else if (spec.category === 'german_sport_sedan') {
+    // BMW-style sport sedan (original, no badges): twin kidney grilles,
+    // angel-eye rings, chrome window kink, quad exhausts.
+    for (const sx of [-W * 0.17, W * 0.17]) {
+      const kidney = new THREE.Mesh(new THREE.BoxGeometry(W * 0.27, lowerH * 0.52, 0.14), chromeMat);
+      kidney.position.set(sx, lowerY + lowerH * 0.08, L * 0.505);
+      const kidneyIn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.21, lowerH * 0.44, 0.16), trimMat);
+      kidneyIn.position.set(sx, lowerY + lowerH * 0.08, L * 0.506);
+      root.add(kidney, kidneyIn);
+    }
+    for (const sx of [-W * 0.37, W * 0.37]) {
+      for (const off of [-0.11, 0.11]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.028, 8, 18), headlightMat);
+        ring.position.set(sx + off, beltY - 0.12, L * 0.51);
+        root.add(ring);
+      }
+      const kink = new THREE.Mesh(new THREE.BoxGeometry(0.04, cabinH * 0.7, 0.3), chromeMat);
+      kink.position.set(Math.sign(sx) * cabinW * 0.47, beltY + cabinH * 0.42, cabinZ - cabinL * 0.42);
+      kink.rotation.x = 0.4;
+      root.add(kink);
+      for (const off of [-0.13, 0.13]) {
+        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 10), chromeMat);
+        tip.rotation.x = Math.PI / 2;
+        tip.position.set(sx + off, groundClearance + 0.15, -L * 0.51);
+        root.add(tip);
+      }
+    }
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(W * 0.88, 0.09, 0.3), trimMat);
+    lip.position.set(0, beltY + 0.08, -L * 0.46);
+    lip.rotation.x = 0.3;
+    root.add(lip);
+  } else if (spec.category === 'german_luxury_sedan') {
+    // Mercedes-style luxury sedan (original, no badges): wide slatted
+    // grille, LED light strip, chrome trim, long elegant hood.
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.58, lowerH * 0.58, 0.15), trimMat);
+    grille.position.set(0, lowerY + lowerH * 0.05, L * 0.505);
+    root.add(grille);
+    for (let i = -4; i <= 4; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.045, lowerH * 0.54, 0.17), chromeMat);
+      slat.position.set(i * W * 0.062, lowerY + lowerH * 0.05, L * 0.506);
+      root.add(slat);
+    }
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, 0.06, 0.1), headlightMat);
+    strip.position.set(0, beltY - 0.04, L * 0.505);
+    root.add(strip);
+    for (const sx of [-W * 0.38, W * 0.38]) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(W * 0.26, 0.13, 0.12), headlightMat);
+      lamp.position.set(sx, beltY - 0.14, L * 0.505);
+      lamp.rotation.z = Math.sign(sx) * -0.12;
+      root.add(lamp);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(W * 0.3, 0.1, 0.1), brakeLightMat);
+      tail.position.set(sx, lowerY + lowerH * 0.38, -L * 0.505);
+      root.add(tail);
+      const winTrim = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.05, cabinL * 0.92), chromeMat);
+      winTrim.position.set(Math.sign(sx) * cabinW * 0.48, beltY + 0.03, cabinZ);
+      root.add(winTrim);
+    }
+  } else if (spec.category === 'truck') {
+    // Box truck (شاحنة): tall cab, ribbed cargo box, side guards,
+    // mudflaps, big mirrors, rear light clusters.
+    const cargoMat = new THREE.MeshStandardMaterial({ color: '#eef1f4', roughness: 0.5, metalness: 0.25 });
+    const cargo = new THREE.Mesh(new THREE.BoxGeometry(W * 0.98, H * 0.62, L * 0.58), cargoMat);
+    cargo.position.set(0, H * 0.62, -L * 0.19);
+    cargo.castShadow = !isSimplified;
+    root.add(cargo);
+    for (let i = 0; i < 6; i++) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(W * 1.0, 0.07, 0.08), secondaryMat);
+      rib.position.set(0, H * (0.38 + i * 0.1), -L * 0.19);
+      root.add(rib);
+    }
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(W * 1.0, H * 0.12, L * 0.58), secondaryMat);
+    stripe.position.set(0, H * 0.42, -L * 0.19);
+    root.add(stripe);
+    const cabFront = new THREE.Mesh(new THREE.BoxGeometry(W * 0.96, H * 0.34, 0.24), paintMat);
+    cabFront.position.set(0, H * 0.34, L * 0.48);
+    root.add(cabFront);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.62, H * 0.16, 0.14), trimMat);
+    grille.position.set(0, H * 0.3, L * 0.51);
+    root.add(grille);
+    for (const sx of [-W * 0.52, W * 0.52]) {
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, L * 0.44), chromeMat);
+      guard.position.set(sx, groundClearance + 0.28, -L * 0.12);
+      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.4), trimMat);
+      flap.position.set(sx * 0.92, 0.32, -L * 0.42);
+      const bigMirror = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.24), trimMat);
+      bigMirror.position.set(sx * 1.04, H * 0.72, L * 0.42);
+      root.add(guard, flap, bigMirror);
+    }
+    for (const sx of [-W * 0.38, W * 0.38]) {
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.1), brakeLightMat);
+      tl.position.set(sx, groundClearance + 0.3, -L * 0.505);
+      root.add(tl);
+    }
   } else if (spec.category === 'taxi') {
     // Glowing Riyadh Taxi roof sign
     const taxiSign = new THREE.Mesh(
@@ -429,6 +602,9 @@ export function buildVehicleModel(
     bMesh.position.set(0.34, roofY + 0.1, cabinZ + 0.15);
     root.add(rMesh, bMesh);
 
+    const pushBar = new THREE.Mesh(new THREE.BoxGeometry(W * 0.66, lowerH * 0.55, 0.14), trimMat);
+    pushBar.position.set(0, groundClearance + lowerH * 0.42, L * 0.54);
+    root.add(pushBar);
     const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(W * 1.015, lowerH * 0.85, L * 0.42), secondaryMat);
     doorPanel.position.set(0, lowerY, 0);
     root.add(doorPanel);
@@ -572,7 +748,7 @@ export function buildVehicleModel(
     [W * 0.52, 0.66, -L * 0.1, 1.0, Math.PI / 2],
     [W * 0.3, 0.64, -L * 0.5, 0.9, 0],
   ];
-  for (const [dx, dy, dz, ds, ry] of dentSpots) {
+  for (const [dx, dy, dz, ds, ry] of isSimplified ? [] : dentSpots) {
     const dent = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), dentMat);
     dent.position.set(dx, dy, dz);
     dent.scale.set(ds, 0.75, 0.32);
@@ -591,7 +767,7 @@ export function buildVehicleModel(
   sctx.fillRect(0, 0, 64, 64);
   const smokeTex = new THREE.CanvasTexture(smokeCanvas);
   const smokePuffs: THREE.Sprite[] = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < (isSimplified ? 0 : 7); i++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false }));
     sp.position.set(0, H * 0.72, L * 0.36);
     sp.scale.setScalar(0.7);
@@ -606,6 +782,47 @@ export function buildVehicleModel(
   // Seated rig local top of hair ≈ (-0.82 + 2.16) * driverScale = 1.34 * driverScale.
   const driverScale = THREE.MathUtils.clamp((cabinH * 0.78) / 0.84, 0.32, 0.48);
   const driverSeatPos = new THREE.Vector3(-cabinW * 0.24, roofY - 0.16 - 1.34 * driverScale, cabinZ + 0.06);
+
+  if (isSimplified) {
+    // Traffic cars: merge static parts by material (~10 draw calls/car
+    // instead of ~45) so detailed models stay smooth on iPhone.
+    root.updateMatrixWorld(true);
+    const wheelSet = new Set<THREE.Object3D>(wheelMeshes);
+    const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const removable: THREE.Object3D[] = [];
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o === shadowPlane) return;
+      let n: THREE.Object3D | null = o;
+      while (n && n !== root) { if (wheelSet.has(n)) return; n = n.parent; }
+      const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      const arr = byMat.get(o.material as THREE.Material) ?? [];
+      arr.push(g);
+      byMat.set(o.material as THREE.Material, arr);
+      removable.push(o);
+    });
+    for (const o of removable) o.parent?.remove(o);
+    for (const [mat, geos] of byMat) {
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (!merged) { for (const g of geos) root.add(new THREE.Mesh(g, mat)); continue; }
+      const m = new THREE.Mesh(merged, mat);
+      m.receiveShadow = true;
+      root.add(m);
+    }
+    for (const wg of wheelMeshes) {
+      const parts = [...wg.children].filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
+      const byM = new Map<THREE.Material, THREE.BufferGeometry[]>();
+      for (const part of parts) {
+        const arr = byM.get(part.material as THREE.Material) ?? [];
+        arr.push(part.geometry.clone());
+        byM.set(part.material as THREE.Material, arr);
+        wg.remove(part);
+      }
+      for (const [mat, geos] of byM) {
+        const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+        if (merged) wg.add(new THREE.Mesh(merged, mat));
+      }
+    }
+  }
 
   return {
     root,

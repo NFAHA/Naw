@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { SignalPhase } from './cityBuilder';
 import { isOnRoadSurface, nearestPedestrianSafePoint } from './worldData';
+import { buildVehicleModel, VehicleVisual } from './vehicles';
+import { getVehicleSpec } from './vehicleSpecs';
+
+export interface TrafficObstacle { x: number; z: number; yaw: number; hl: number; hw: number }
 
 interface TrafficCar {
   mesh: THREE.Group;
@@ -11,8 +15,11 @@ interface TrafficCar {
   speed: number;
   baseSpeed: number;
   length: number;
+  width: number;
   isBus?: boolean;
   wheelMeshes: THREE.Object3D[];
+  visual?: VehicleVisual;
+  spin: number;
 }
 
 interface Pedestrian {
@@ -52,7 +59,8 @@ export interface CityLifeSystem {
     playerZ: number,
     phase: { ns: SignalPhase; ew: SignalPhase },
     nightFactor: number,
-    elapsed?: number
+    elapsed?: number,
+    obstacles?: TrafficObstacle[]
   ) => void;
   getTrafficColliders: () => Array<{ x: number; z: number; r: number; yaw: number; hl: number; hw: number }>;
   hitPedestrian: (playerX: number, playerZ: number, dirX: number, dirZ: number, range: number) => boolean;
@@ -64,7 +72,43 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   const pedestrians: Pedestrian[] = [];
   const headlightMats: THREE.MeshStandardMaterial[] = [];
 
-  const colors = ['#f1efe8', '#1f2937', '#b91c1c', '#1e3a8a', '#0f766e', '#9ca3af', '#c89b3c', '#334155'];
+  // Diverse realistic fleet — company-style shapes, original, no logos:
+  // Rolls-style luxury, Lambo-style wedge, Bugatti-style hyper, Nissan-style
+  // Patrol SUV, Camry-style sedan, BMW/Mercedes-style German sedans, truck,
+  // pickups, SUVs, coupes, taxi. Detailed models, merged for iPhone.
+  const fleet: Array<{ id: string; colors: string[] }> = [
+    { id: 'riyadh_sedan', colors: ['#e8eaed', '#c0c6ce', '#7f1d1d', '#1e3a5f'] },
+    { id: 'sovereign', colors: ['#15181e', '#f4f4f2', '#2b2118'] },
+    { id: 'german_sport', colors: ['#1d4ed8', '#15181e', '#e8eaed'] },
+    { id: 'patrol_titan', colors: ['#f1efe8', '#6c737f', '#1f2937'] },
+    { id: 'german_luxury', colors: ['#15181e', '#c0c6ce', '#0d2b45'] },
+    { id: 'wedge_verde', colors: ['#57c40e', '#f59e0b', '#e8eaed'] },
+    { id: 'riyadh_truck', colors: ['#e8eaed', '#dbe4ee'] },
+    { id: 'hyper_azraq', colors: ['#1447c8', '#7f1d1d'] },
+    { id: 'dune_cruiser', colors: ['#f1efe8', '#cbb697', '#334155'] },
+    { id: 'falcon_gt', colors: ['#9aa1a9', '#e8eaed', '#b31d25'] },
+    { id: 'riyadh_hauler', colors: ['#9e4c2a', '#e8eaed', '#1f2937'] },
+    { id: 'goliath_g', colors: ['#1b2029', '#e8eaed'] },
+    { id: 'regent_rover', colors: ['#0d4f3c', '#15181e', '#c0c6ce'] },
+    { id: 'korsair_gt', colors: ['#17386d', '#b31d25', '#e8eaed'] },
+    { id: 'veloce_r88', colors: ['#c89b3c', '#15181e'] },
+    { id: 'rosso_strada', colors: ['#b31d25', '#e8eaed'] },
+  ];
+  // Shared contact-shadow + plate textures for traffic models
+  const shadowCanvas = document.createElement('canvas'); shadowCanvas.width = 128; shadowCanvas.height = 128;
+  const sg = shadowCanvas.getContext('2d')!;
+  const grad = sg.createRadialGradient(64, 64, 8, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  sg.fillStyle = grad; sg.fillRect(0, 0, 128, 128);
+  const contactShadowTex = new THREE.CanvasTexture(shadowCanvas);
+  const plateCanvas = document.createElement('canvas'); plateCanvas.width = 256; plateCanvas.height = 64;
+  const pg2 = plateCanvas.getContext('2d')!;
+  pg2.fillStyle = '#f8fafc'; pg2.fillRect(0, 0, 256, 64);
+  pg2.fillStyle = '#0a4f38'; pg2.fillRect(0, 0, 256, 18);
+  pg2.fillStyle = '#111827'; pg2.font = 'bold 30px Arial'; pg2.textAlign = 'center';
+  pg2.fillText('الرياض', 128, 52);
+  const plateTex = new THREE.CanvasTexture(plateCanvas);
+  plateTex.colorSpace = THREE.SRGBColorSpace;
 
   // Moving traffic staying strictly inside road lanes (never climbing sidewalks!)
   const routes: Array<{ axis: 'x' | 'z'; roadCoord: number; laneDelta: number; dir: 1 | -1; isBus?: boolean; isTaxi?: boolean }> = [
@@ -104,61 +148,77 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   ];
 
   routes.forEach((rt, idx) => {
-    const group = new THREE.Group();
     const isBus = !!rt.isBus;
     const isTaxi = !!rt.isTaxi;
-    const L = isBus ? 9.6 : 4.6;
-    const W = isBus ? 2.55 : 1.98;
-    const H = isBus ? 2.85 : 1.48;
-    const bodyColor = isBus ? '#0e7450' : isTaxi ? '#0f8258' : colors[idx % colors.length];
-
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.55, roughness: 0.32 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#142235', roughness: 0.15, metalness: 0.4 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.88 });
-
-    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H * (isBus ? 0.88 : 0.52), L), bodyMat);
-    body.position.y = isBus ? H * 0.52 : 0.72;
-    body.castShadow = !isSoftwareGl;
-    group.add(body);
-
-    if (!isBus) {
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, H * 0.42, L * 0.54), bodyMat);
-      cabin.position.set(0, 1.28, -0.15);
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(W * 0.89, H * 0.3, L * 0.48), glassMat);
-      glass.position.set(0, 1.28, -0.15);
-      group.add(cabin, glass);
-      if (isTaxi) {
-        const sign = new THREE.Mesh(
-          new THREE.BoxGeometry(0.7, 0.2, 0.3),
-          new THREE.MeshStandardMaterial({ color: '#ffd86b', emissive: '#f5b041', emissiveIntensity: 0.9 })
-        );
-        sign.position.set(0, 1.66, 0);
-        group.add(sign);
+    let group: THREE.Group;
+    let visual: VehicleVisual | undefined;
+    let wheelMeshes: THREE.Object3D[] = [];
+    let L = 9.6;
+    let W = 2.55;
+    if (isBus) {
+      // Detailed city bus: window band, stripe, destination sign, hubs.
+      group = new THREE.Group();
+      const H = 2.85;
+      const bodyMat = new THREE.MeshStandardMaterial({ color: '#0e7450', metalness: 0.5, roughness: 0.35 });
+      const glassMat = new THREE.MeshStandardMaterial({ color: '#142235', roughness: 0.15, metalness: 0.4 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: '#1b1f27', roughness: 0.65 });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: '#e5e9f0', metalness: 0.9, roughness: 0.2 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(W, H * 0.88, L), bodyMat);
+      body.position.y = H * 0.52;
+      body.castShadow = !isSoftwareGl;
+      const windows = new THREE.Mesh(new THREE.BoxGeometry(W * 1.02, 0.95, L * 0.86), glassMat);
+      windows.position.set(0, 2.0, -0.2);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(W * 0.9, 1.05, 0.1), glassMat);
+      windshield.position.set(0, 1.95, L * 0.5);
+      windshield.rotation.x = -0.12;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(W * 1.02, 0.28, L * 0.98),
+        new THREE.MeshStandardMaterial({ color: '#f5f5f5', roughness: 0.4 }));
+      stripe.position.y = 1.05;
+      const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 80;
+      const sctx2 = signCanvas.getContext('2d')!;
+      sctx2.fillStyle = '#111827'; sctx2.fillRect(0, 0, 512, 80);
+      sctx2.fillStyle = '#fbbf24'; sctx2.font = 'bold 44px Arial'; sctx2.textAlign = 'center';
+      sctx2.fillText('حافلة الرياض', 256, 56);
+      const signTex = new THREE.CanvasTexture(signCanvas); signTex.colorSpace = THREE.SRGBColorSpace;
+      const destSign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.3),
+        new THREE.MeshStandardMaterial({ map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.7 }));
+      destSign.position.set(0, 2.68, L * 0.505);
+      group.add(body, windows, windshield, stripe, destSign);
+      const hlMat = new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#ffefc2', emissiveIntensity: 0.35 });
+      headlightMats.push(hlMat);
+      for (const sx of [-W * 0.34, W * 0.34]) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.12), hlMat);
+        hl.position.set(sx, 0.85, L * 0.5 + 0.04);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.55, 0.12),
+          new THREE.MeshStandardMaterial({ color: '#b91c1c', emissive: '#ef4444', emissiveIntensity: 0.6 }));
+        tl.position.set(sx * 1.15, 1.15, -L * 0.5 - 0.04);
+        const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.22), trimMat);
+        mirror.position.set(Math.sign(sx) * W * 0.56, 2.1, L * 0.44);
+        group.add(hl, tl, mirror);
+      }
+      const tireMat = new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.88 });
+      const wGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.3, 14);
+      wGeo.rotateZ(Math.PI / 2);
+      const hubGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.33, 10);
+      hubGeo.rotateZ(Math.PI / 2);
+      for (const [wx, wz] of [[-W * 0.48, L * 0.32], [W * 0.48, L * 0.32], [-W * 0.48, -L * 0.32], [W * 0.48, -L * 0.32]]) {
+        const wg = new THREE.Group();
+        wg.position.set(wx, 0.48, wz);
+        wg.add(new THREE.Mesh(wGeo, tireMat), new THREE.Mesh(hubGeo, chromeMat));
+        group.add(wg);
+        wheelMeshes.push(wg);
       }
     } else {
-      const windows = new THREE.Mesh(new THREE.BoxGeometry(W * 1.02, 0.9, L * 0.88), glassMat);
-      windows.position.set(0, 1.95, 0);
-      group.add(windows);
-    }
-
-    const hlMat = new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#ffefc2', emissiveIntensity: 0.35 });
-    headlightMats.push(hlMat);
-    for (const sx of [-W * 0.34, W * 0.34]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.12), hlMat);
-      hl.position.set(sx, 0.78, L * 0.5 + 0.04);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.12), new THREE.MeshStandardMaterial({ color: '#b91c1c', emissive: '#ef4444', emissiveIntensity: 0.6 }));
-      tl.position.set(sx, 0.78, -L * 0.5 - 0.04);
-      group.add(hl, tl);
-    }
-
-    const wheelMeshes: THREE.Object3D[] = [];
-    const wGeo = new THREE.CylinderGeometry(isBus ? 0.46 : 0.36, isBus ? 0.46 : 0.36, 0.26, 10);
-    wGeo.rotateZ(Math.PI / 2);
-    for (const [wx, wz] of [[-W * 0.48, L * 0.31], [W * 0.48, L * 0.31], [-W * 0.48, -L * 0.31], [W * 0.48, -L * 0.31]]) {
-      const wm = new THREE.Mesh(wGeo, tireMat);
-      wm.position.set(wx, isBus ? 0.46 : 0.36, wz);
-      group.add(wm);
-      wheelMeshes.push(wm);
+      // Real company-style detailed model (merged geometry for iPhone).
+      const style = isTaxi ? { id: 'city_taxi', colors: ['#0e7450'] } : fleet[(idx * 5 + 3) % fleet.length];
+      const spec = getVehicleSpec(style.id);
+      const color = style.colors[idx % style.colors.length];
+      visual = buildVehicleModel(spec, color, contactShadowTex, true, plateTex);
+      group = visual.root;
+      wheelMeshes = visual.wheelMeshes;
+      L = spec.length;
+      W = spec.width;
+      headlightMats.push(visual.headlightMat);
     }
 
     const startPos = -440 + ((idx * 113) % 880);
@@ -172,17 +232,21 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     }
     scene.add(group);
 
+    const baseSpeed = isBus ? 10.5 : L > 6 ? 11 : 13.5 + (idx % 4) * 2.2;
     traffic.push({
       mesh: group,
       axis: rt.axis,
       laneOffset,
       pos: startPos,
       dir: rt.dir,
-      speed: isBus ? 11 : 15 + (idx % 4) * 2.5,
-      baseSpeed: isBus ? 11 : 15 + (idx % 4) * 2.5,
+      speed: baseSpeed,
+      baseSpeed,
       length: L,
+      width: W,
       isBus,
       wheelMeshes,
+      visual,
+      spin: 0,
     });
   });
 
@@ -212,6 +276,22 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   const outfitMats = [
     '#181d26', '#1e3a5f', '#7c2d12', '#064e3b', '#334155', '#4c1d95', '#92400e', '#1f2937', '#be123c', '#0f766e',
   ].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 }));
+
+  const hairMats = ['#111111', '#2b1a10', '#4a2c14', '#6b7280'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+  const capMats = ['#b91c1c', '#1d4ed8', '#111827', '#0f766e', '#f59e0b'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+  const hairGeo = new THREE.BoxGeometry(0.31, 0.13, 0.31);
+  const spikeGeo = new THREE.ConeGeometry(0.09, 0.22, 5);
+  const capTopGeo = new THREE.BoxGeometry(0.34, 0.12, 0.34);
+  const capBrimGeo = new THREE.BoxGeometry(0.3, 0.04, 0.22);
+  const hoodGeo = new THREE.BoxGeometry(0.4, 0.34, 0.16);
+  const backpackGeo = new THREE.BoxGeometry(0.38, 0.5, 0.2);
+  const tieGeo = new THREE.BoxGeometry(0.09, 0.42, 0.04);
+  const briefGeo = new THREE.BoxGeometry(0.42, 0.32, 0.14);
+  const vestGeo = new THREE.BoxGeometry(0.52, 0.5, 0.32);
+  const helmetGeo = new THREE.SphereGeometry(0.21, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  const whiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.7 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.7, emissive: '#7c2d12', emissiveIntensity: 0.35 });
+  const helmetMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.45 });
 
   const spawnPedestrian = (opts: {
     mode: 'line' | 'circle' | 'idle' | 'cross';
@@ -254,6 +334,39 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       const igal = new THREE.Mesh(igalGeo, igalMat);
       igal.position.set(0, 1.82, -0.02);
       g.add(ghutra, igal);
+    }
+
+    if (!isAbaya && !isThobe) {
+      // Clothing variety: hoodie+cap, business, casual, sport, worker.
+      const style = opts.idx % 5;
+      const hair = hairMats[opts.idx % hairMats.length];
+      if (style === 0) { // hoodie + cap + backpack
+        const hood = new THREE.Mesh(hoodGeo, mat); hood.position.set(0, 1.48, -0.18);
+        const cap = new THREE.Mesh(capTopGeo, capMats[opts.idx % capMats.length]); cap.position.y = 1.8;
+        const brim = new THREE.Mesh(capBrimGeo, capMats[opts.idx % capMats.length]); brim.position.set(0, 1.76, 0.26);
+        const pack = new THREE.Mesh(backpackGeo, capMats[(opts.idx + 2) % capMats.length]); pack.position.set(0, 1.12, -0.26);
+        g.add(hood, cap, brim, pack);
+      } else if (style === 1) { // business suit + tie + briefcase
+        const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.55, 0.04), whiteMat); shirt.position.set(0, 1.14, 0.15);
+        const tie = new THREE.Mesh(tieGeo, capMats[0]); tie.position.set(0, 1.12, 0.18);
+        const hairTop = new THREE.Mesh(hairGeo, hair); hairTop.position.y = 1.79;
+        const brief = new THREE.Mesh(briefGeo, new THREE.MeshStandardMaterial({ color: '#3b2410', roughness: 0.6 }));
+        brief.position.set(0.42, 0.62, 0.05);
+        g.add(shirt, tie, hairTop, brief);
+      } else if (style === 2) { // casual + hairstyle (flat / spiky / bald)
+        const hs = opts.idx % 3;
+        if (hs === 0) { const h = new THREE.Mesh(hairGeo, hair); h.position.y = 1.79; g.add(h); }
+        else if (hs === 1) { for (let i = -1; i <= 1; i++) { const sp = new THREE.Mesh(spikeGeo, hair); sp.position.set(i * 0.11, 1.88, 0); g.add(sp); } }
+      } else if (style === 3) { // sport cap + stripe
+        const cap = new THREE.Mesh(capTopGeo, capMats[(opts.idx + 1) % capMats.length]); cap.position.y = 1.8;
+        const brim = new THREE.Mesh(capBrimGeo, capMats[(opts.idx + 1) % capMats.length]); brim.position.set(0, 1.76, 0.26);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.28), whiteMat); stripe.position.y = 1.22;
+        g.add(cap, brim, stripe);
+      } else { // worker vest + helmet
+        const vest = new THREE.Mesh(vestGeo, vestMat); vest.position.y = 1.14;
+        const helmet = new THREE.Mesh(helmetGeo, helmetMat); helmet.position.y = 1.76;
+        g.add(vest, helmet);
+      }
     }
 
     const leftLeg = new THREE.Mesh(isAbaya || isThobe ? thobeLegGeo : legGeo, legMat);
@@ -465,7 +578,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   }
 
   return {
-    update: (dt, playerX, playerZ, phase, nightFactor, elapsed = 0) => {
+    update: (dt, playerX, playerZ, phase, nightFactor, elapsed = 0, obstacles = []) => {
       for (const m of headlightMats) {
         m.emissiveIntensity = THREE.MathUtils.lerp(0.2, 2.5, nightFactor);
       }
@@ -508,6 +621,30 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           }
         }
 
+        // Solid cars: brake for police / player / parked cars and for
+        // crossing traffic already in the junction — never ghost through.
+        const fx = c.axis === 'x' ? c.dir : 0;
+        const fz = c.axis === 'z' ? c.dir : 0;
+        const checkObstacle = (ox: number, oz: number, ohl: number, ohw: number) => {
+          const relX = ox - cx;
+          const relZ = oz - cz;
+          const ahead = relX * fx + relZ * fz;
+          const lateral = Math.abs(relX * fz - relZ * fx);
+          if (ahead > 0 && ahead < c.length / 2 + ohl + 8 && lateral < c.width / 2 + ohw + 0.25) {
+            shouldStop = true;
+            stopLineDist = Math.min(stopLineDist, Math.max(0, ahead - c.length / 2 - ohl - 0.7));
+          }
+        };
+        for (const o of obstacles) checkObstacle(o.x, o.z, o.hl, o.hw);
+        for (const o of traffic) {
+          if (o === c || o.axis === c.axis) continue;
+          const ox = o.mesh.position.x;
+          const oz = o.mesh.position.z;
+          const inJunction = [-160, 0, 160].some((i) => Math.abs(ox - i) < 26) &&
+            [-160, 0, 160].some((i) => Math.abs(oz - i) < 26);
+          if (inJunction) checkObstacle(ox, oz, o.length / 2, o.width / 2);
+        }
+
         const targetSpeed = shouldStop
           ? Math.max(0, Math.min(c.baseSpeed, stopLineDist * 0.55))
           : c.baseSpeed;
@@ -524,8 +661,13 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         if (c.axis === 'z') c.mesh.position.z = c.pos;
         else c.mesh.position.x = c.pos;
 
-        const spin = c.speed * dt * 2.1;
-        for (const w of c.wheelMeshes) w.rotation.x += spin;
+        c.spin += c.speed * dt * 2.4;
+        if (c.visual) {
+          c.visual.updateWheels(0, c.spin);
+          c.visual.setLights(false, shouldStop && c.speed > 0.5, nightFactor);
+        } else {
+          for (const w of c.wheelMeshes) w.rotation.x = c.spin;
+        }
       }
 
       for (const p of pedestrians) {
@@ -689,7 +831,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         r: c.isBus ? 3.2 : 2.1,
         yaw: c.mesh.rotation.y,
         hl: c.length / 2,
-        hw: c.isBus ? 1.35 : 1.05,
+        hw: c.width / 2,
       })),
     hitPedestrian: (playerX, playerZ, dirX, dirZ, range) => {
       let best: Pedestrian | null = null;

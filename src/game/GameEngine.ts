@@ -169,6 +169,7 @@ export class GameEngine {
   private bankWithdrawn = false;
   private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
   private puzzleOpen = false;
+  private puzzleStage = 0;
   // PlayStation / gamepad state
   private padConnected = false;
   private padName = '';
@@ -1477,10 +1478,11 @@ export class GameEngine {
       }
     } else if (this.interactPrompt.type === 'interior_task') {
       this.puzzleOpen = true;
+      this.puzzleStage = 0;
       this.audio.playButtonClick();
     } else if (this.interactPrompt.type === 'bank_action') {
       this.bankWithdrawn = true;
-      const bonus = 1500;
+      const bonus = 600;
       this.save.coins += bonus;
       this.awardXp(220);
       persistSave(this.save);
@@ -1494,7 +1496,7 @@ export class GameEngine {
         this.storeRobbedCooldown = 90;
         this.crimePoints = Math.max(this.crimePoints, 11);
         this.addCrime(0);
-        const loot = 4500;
+        const loot = 2600;
         this.save.coins += loot;
         this.awardXp(400);
         persistSave(this.save);
@@ -1524,13 +1526,28 @@ export class GameEngine {
   public answerPuzzle(choiceIndex: number): void {
     const mission = this.getActiveMission();
     if (!mission?.interiorTask || !this.puzzleOpen) return;
-    if (choiceIndex !== mission.interiorTask.correctIndex) {
+    const task = mission.interiorTask;
+    const stage = this.puzzleStage === 1 && task.stage2 ? task.stage2 : task;
+    if (choiceIndex !== stage.correctIndex) {
       this.audio.playHorn();
-      this.showToast('غلط ❌', 'حاول مرة ثانية، فكر زين', 'info');
+      // Wrong answers cost: no free guessing / reward farming.
+      const penalty = Math.min(75, this.save.coins);
+      this.save.coins -= penalty;
+      if (mission.requireAction === 'rob_store') this.addCrime(2);
+      persistSave(this.save);
+      this.showToast('غلط ❌', penalty > 0 ? `خسرت ${penalty} عملة، فكر زين وحاول مرة ثانية` : 'حاول مرة ثانية، فكر زين', 'info');
+      this.pushSnapshot();
+      return;
+    }
+    if (this.puzzleStage === 0 && task.stage2) {
+      this.puzzleStage = 1;
+      this.audio.playButtonClick();
+      this.showToast('صح! باقي خطوة أخيرة 🔥', 'حل السؤال الثاني عشان تخلص المهمة', 'success');
       this.pushSnapshot();
       return;
     }
     this.puzzleOpen = false;
+    this.puzzleStage = 0;
     if (mission.requireAction === 'rob_store') {
       this.storeRobbedCooldown = 90;
       this.crimePoints = Math.max(this.crimePoints, 11);
@@ -2026,11 +2043,33 @@ export class GameEngine {
       const maxChase = 21 + stars * 3.4; // 1 star gentle, 5 stars relentless
       const targetSpeed = dist > 8.5 ? Math.min(maxChase, 9 + dist * 0.4) : Math.max(0, (dist - 6.2) * 2.2);
       cop.speed = THREE.MathUtils.lerp(cop.speed, targetSpeed, Math.min(1, dt * 2.4));
-      const nx = cop.x + Math.sin(cop.yaw) * cop.speed * dt;
-      const nz = cop.z + Math.cos(cop.yaw) * cop.speed * dt;
-      const res = this.resolveCollisions(nx, nz, 1.25, true);
-      cop.x = res.x;
-      cop.z = res.z;
+      // Sub-stepped solid movement: police NEVER ghost through traffic,
+      // parked cars or the player, at any speed. Blocked -> steer around
+      // the car ahead if a side gap is free, else brake to a stop.
+      const stepDist = Math.abs(cop.speed) * dt;
+      const steps = Math.max(1, Math.ceil(stepDist / 0.4));
+      for (let i = 0; i < steps; i++) {
+        const tryYaw = (yaw: number) => {
+          const tx2 = cop.x + (Math.sin(yaw) * cop.speed * dt) / steps;
+          const tz2 = cop.z + (Math.cos(yaw) * cop.speed * dt) / steps;
+          const r = this.resolveCollisions(tx2, tz2, 1.25, true);
+          const savedYaw = cop.yaw;
+          cop.yaw = yaw;
+          const blocked = this.vehicleBlockedAt(cop, r.x, r.z);
+          cop.yaw = savedYaw;
+          return blocked ? null : r;
+        };
+        let r = tryYaw(cop.yaw);
+        if (!r) {
+          for (const off of [0.4, -0.4, 0.8, -0.8]) {
+            r = tryYaw(cop.yaw + off);
+            if (r) { cop.yaw += off * Math.min(1, dt * 3); break; }
+          }
+        }
+        if (!r) { cop.speed *= 0.35; break; }
+        cop.x = r.x;
+        cop.z = r.z;
+      }
       cop.wheelSpin += cop.speed * dt * 2.2;
       cop.visual.root.position.set(cop.x, 0, cop.z);
       cop.visual.root.rotation.y = cop.yaw;
@@ -2169,7 +2208,7 @@ export class GameEngine {
       // Live vehicles (player / police / parked) pairwise
       for (let i = 0; i < this.vehicles.length; i++) {
         const a = this.vehicles[i];
-        if (Math.hypot(a.x - this.playerX, a.z - this.playerZ) > 80) continue;
+        if (!isPolice(a) && a !== this.activeVehicle && Math.hypot(a.x - this.playerX, a.z - this.playerZ) > 80) continue;
         for (let j = i + 1; j < this.vehicles.length; j++) {
           const b = this.vehicles[j];
           const aMoves = a === this.activeVehicle || isPolice(a);
@@ -2350,7 +2389,8 @@ export class GameEngine {
       }
 
       // Animate traffic & pedestrians
-      this.cityLife.update(dt, focusX, focusZ, this.city.signalPhase(this.elapsed), this.nightFactor, this.elapsed);
+      this.cityLife.update(dt, focusX, focusZ, this.city.signalPhase(this.elapsed), this.nightFactor, this.elapsed,
+        this.vehicles.map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, hl: v.spec.length / 2, hw: v.spec.width / 2 })));
       if (this.crashCooldown > 0) this.crashCooldown -= dt;
       this.updateSparks(dt);
 
@@ -2718,7 +2758,8 @@ export class GameEngine {
           );
         }
         this.pushSnapshot();
-      }
+      },
+      this.walkCamYaw
     );
 
     this.updateNeighbors(dt);
@@ -3186,7 +3227,15 @@ export class GameEngine {
       playerName: this.mp ? this.mp.name : '',
       roomCode: this.mp ? this.mp.roomCode : null,
       puzzle: this.puzzleOpen && activeMission?.interiorTask
-        ? { title: activeMission.title, question: activeMission.interiorTask.question, choices: activeMission.interiorTask.choices }
+        ? {
+            title: activeMission.title + (this.puzzleStage === 1 ? ' — الخطوة ٢' : activeMission.interiorTask.stage2 ? ' — الخطوة ١' : ''),
+            question: this.puzzleStage === 1 && activeMission.interiorTask.stage2
+              ? activeMission.interiorTask.stage2.question
+              : activeMission.interiorTask.question,
+            choices: this.puzzleStage === 1 && activeMission.interiorTask.stage2
+              ? activeMission.interiorTask.stage2.choices
+              : activeMission.interiorTask.choices,
+          }
         : null,
       gamepad: { connected: this.padConnected, name: this.padName },
       voice: this.voice
