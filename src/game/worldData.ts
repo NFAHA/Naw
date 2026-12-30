@@ -487,11 +487,11 @@ export const DRIVABLE_ZONES: Array<{ minX: number; maxX: number; minZ: number; m
   { minX: -120, maxX: -48, minZ: -633, maxZ: -591 },
   { minX: -90, maxX: -78, minZ: -591, maxZ: -520 },
   // حي البحيرة street + driveway into the attached home garage
-  { minX: 520, maxX: 664, minZ: 396, maxZ: 410 },
-  { minX: 617, maxX: 639, minZ: 404, maxZ: 458 },
+  { minX: 500, maxX: 700, minZ: 394, maxZ: 414 },
+  { minX: 616, maxX: 640, minZ: 404, maxZ: 458 },
 ];
 
-// Parked cars positioned cleanly INSIDE road curb lanes (never on pedestrian sidewalks!)
+// Curated company-style fleet: your FULL garage fleet is parked right at your house in حي البحيرة!
 export const SPAWN_CARS: Array<{
   vehicleId: string;
   x: number;
@@ -499,33 +499,37 @@ export const SPAWN_CARS: Array<{
   yaw: number;
   color?: string;
 }> = [
-  // Hero black Rolls-style luxury sedan on King Fahd Blvd
+  // ===== Inside attached home garage (كراج بيتك) =====
+  { vehicleId: 'azraq_w16', x: 622.6, z: 447.5, yaw: Math.PI, color: '#1447c8' }, // بوجاتي
+  { vehicleId: 'saqr_verde', x: 629.4, z: 447.5, yaw: Math.PI, color: '#57c40e' }, // لامبورغيني
+  // ===== Home garage driveway =====
+  { vehicleId: 'german_luxury', x: 622.6, z: 423.5, yaw: Math.PI, color: '#15181e' }, // مرسيدس S-Class
+  { vehicleId: 'goliath_g', x: 629.4, z: 423.5, yaw: Math.PI, color: '#1b2029' }, // مرسيدس G63
+  // ===== Full home street lineup right outside your front door (leaving driveway x:616..636 wide open!) =====
+  { vehicleId: 'datsun_pickup', x: 610, z: 405.5, yaw: Math.PI / 2, color: '#b31d25' }, // ددسن كلاسيك
+  { vehicleId: 'falcon_gt', x: 600, z: 405.5, yaw: Math.PI / 2, color: '#9aa1a9' }, // بورش 911
+  { vehicleId: 'german_sport', x: 590, z: 405.5, yaw: Math.PI / 2, color: '#1d4ed8' }, // بي إم دبليو
+  { vehicleId: 'sovereign', x: 579, z: 405.5, yaw: Math.PI / 2, color: '#15181e' }, // رولز رويس
+  { vehicleId: 'patrol_titan', x: 568, z: 405.5, yaw: Math.PI / 2, color: '#6c737f' }, // نيسان باترول
+  { vehicleId: 'regent_rover', x: 557, z: 405.5, yaw: Math.PI / 2, color: '#0d4f3c' }, // رينج روفر
+  { vehicleId: 'riyadh_hauler', x: 641, z: 405.5, yaw: -Math.PI / 2, color: '#9e4c2a' }, // وانيت هايلكس
+  { vehicleId: 'dune_cruiser', x: 652, z: 405.5, yaw: -Math.PI / 2, color: '#334155' }, // تويوتا لاندكروزر
+  { vehicleId: 'riyadh_sedan', x: 663, z: 405.5, yaw: -Math.PI / 2, color: '#7f1d1d' }, // تويوتا كامري
+  // ===== Iconic city cars & police patrol around Riyadh =====
   { vehicleId: 'sovereign', x: 11.8, z: 42, yaw: 0.12, color: '#15181e' },
-  // Crimson sports exotic parked across the road on west curb lane
-  { vehicleId: 'rosso_strada', x: -11.4, z: 32, yaw: 0.08 },
+  { vehicleId: 'german_sport', x: -11.4, z: 32, yaw: 0.08 },
   { vehicleId: 'dune_cruiser', x: -34, z: 10, yaw: Math.PI / 2 },
-  { vehicleId: 'veloce_r88', x: -54, z: 22, yaw: Math.PI / 2 }, // Parked on Apex Garage forecourt
-  { vehicleId: 'goliath_g', x: -11.8, z: -78, yaw: 0 }, // King Fahd lane near Kingdom Centre
-  { vehicleId: 'regent_rover', x: 12.2, z: -78, yaw: Math.PI }, // King Fahd lane near Al Faisaliah
-  { vehicleId: 'patrol_titan', x: -182, z: 54, yaw: Math.PI / 2 }, // Boulevard City drop-off lane
-  { vehicleId: 'korsair_gt', x: -192, z: -210, yaw: Math.PI / 2 }, // KAFD drop-off
-  { vehicleId: 'riyadh_hauler', x: -116, z: 112, yaw: Math.PI / 2 }, // FuelPoint gas station forecourt
-  { vehicleId: 'city_taxi', x: 12.2, z: 8, yaw: Math.PI },
+  { vehicleId: 'goliath_g', x: -11.8, z: -78, yaw: 0 },
+  { vehicleId: 'regent_rover', x: 12.2, z: -78, yaw: Math.PI },
+  { vehicleId: 'patrol_titan', x: -182, z: 54, yaw: Math.PI / 2 },
+  { vehicleId: 'riyadh_hauler', x: -116, z: 112, yaw: Math.PI / 2 },
+  { vehicleId: 'datsun_pickup', x: 12.2, z: 8, yaw: Math.PI },
   { vehicleId: 'interceptor', x: -11.4, z: -18, yaw: 0 },
-  // New hero trio: silver coupe & green wedge on Apex Garage forecourt, blue hypercar on King Fahd curb
   { vehicleId: 'falcon_gt', x: -64, z: 22, yaw: Math.PI / 2 },
   { vehicleId: 'saqr_verde', x: -44, z: 22, yaw: Math.PI / 2 },
   { vehicleId: 'azraq_w16', x: 11.8, z: -38, yaw: 0 },
-  // Parked inside the new parking lots (enterable/drivable)
   { vehicleId: 'german_luxury', x: 70, z: -50, yaw: Math.PI / 2 },
   { vehicleId: 'riyadh_sedan', x: 84, z: -50, yaw: Math.PI / 2 },
-  { vehicleId: 'riyadh_truck', x: -240, z: 182, yaw: Math.PI / 2 },
-  { vehicleId: 'german_sport', x: 254, z: -50, yaw: Math.PI / 2 },
-  { vehicleId: 'regent_rover', x: 98, z: -30, yaw: Math.PI / 2 },
-  { vehicleId: 'veloce_r88', x: 240, z: -50, yaw: Math.PI / 2 },
-  { vehicleId: 'dune_cruiser', x: -268, z: 182, yaw: Math.PI / 2 },
-  { vehicleId: 'korsair_gt', x: 612, z: 74, yaw: Math.PI / 2 },
-  { vehicleId: 'patrol_titan', x: -612, z: -94, yaw: Math.PI / 2 },
 ];
 
 // ===== حي البحيرة: purchasable house, attached garage, lake, neighbors =====
@@ -550,9 +554,9 @@ export const JAIL = {
 };
 
 export const PLAYER_SPAWN = {
-  x: 19.6,
-  z: 53.5,
-  yaw: Math.PI, // Facing straight north down King Fahd Blvd toward Kingdom Centre, Al Faisaliah & Saudi flag!
+  x: 600,
+  z: 443.2,
+  yaw: Math.PI, // Spawn right INSIDE بيت حي البحيرة facing north out the front door toward your garage & lake!
 };
 
 // Returns true if a vehicle center (with safety margin from curb) is on a road lane, roundabout, or service apron.

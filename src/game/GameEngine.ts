@@ -2000,14 +2000,12 @@ export class GameEngine {
     );
   }
 
-  /** «ريسباون»: unstick the player (and car) onto the nearest safe road. */
+  /** «ريسباون»: return inside your house (or driveway outside your garage when driving). */
   public respawnPlayer(): void {
     this.audio.unlock();
-    // الريسباون عند البيت نفسه، مو بالشارع: على رجوله عند باب البيت بالحوش،
-    // وبالسيارة داخل كراج بيته (أو قدّام الكراج إذا لسا ما اشترى البيت)
     const spot = this.activeVehicle
-      ? { x: HOME.garageX, z: this.save.ownedHouse ? HOME.garageZ + 2 : HOME.doorZ - 2.5, yaw: Math.PI }
-      : { x: HOME.doorX, z: HOME.doorZ - 1.7, yaw: 0 }; // in the yard, facing the door
+      ? { x: HOME.garageX, z: HOME.garageZ - 5.5, yaw: Math.PI }
+      : { x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z, yaw: PLAYER_SPAWN.yaw };
     const res = { x: spot.x, z: spot.z };
     this.knockVx = 0;
     this.knockVz = 0;
@@ -2041,8 +2039,69 @@ export class GameEngine {
     this.insideBusinessName = null;
     this.setScreen('playing');
     this.audio.playButtonClick();
-    this.showToast('ريسباون عند البيت 🏡', this.save.ownedHouse ? 'رجعت لبيتك في حي البحيرة' : 'هذا بيت حي البحيرة — اشتريه بـ15,000', 'success');
+    this.showToast('ريسباون داخل بيتك 🏡', 'رجعت لداخل بيت حي البحيرة، وكراج سياراتك جنبك', 'success');
     this.pushSnapshot();
+  }
+
+  /** Jump straight next to an online friend in your room/world. */
+  public teleportToPlayer(nameOrId: string): boolean {
+    this.audio.unlock();
+    let target: { id: string; name: string; x: number; y: number; z: number; yaw: number } | null = null;
+    for (const [id, rp] of this.remotePlayers) {
+      if (id === nameOrId || rp.state.name === nameOrId) {
+        target = {
+          id,
+          name: rp.state.name,
+          x: rp.state.x,
+          y: rp.state.y,
+          z: rp.state.z,
+          yaw: rp.state.yaw,
+        };
+        break;
+      }
+    }
+    if (!target) {
+      this.showToast('صديقك مو متصل الحين', 'تأكد إنه داخل نفس الغرفة أو أعد المحاولة', 'info');
+      return false;
+    }
+    const offset = this.activeVehicle ? 4.8 : 2.8;
+    const rawX = target.x + Math.cos(target.yaw) * offset;
+    const rawZ = target.z - Math.sin(target.yaw) * offset;
+    const res = this.resolveCollisions(rawX, rawZ, this.activeVehicle ? 1.8 : 0.7, !!this.activeVehicle);
+    const faceYaw = Math.atan2(target.x - res.x, target.z - res.z);
+    this.knockVx = 0;
+    this.knockVz = 0;
+    this.stuckTimer = 0;
+    if (this.activeVehicle) {
+      const v = this.activeVehicle;
+      v.x = res.x;
+      v.z = res.z;
+      v.yaw = faceYaw;
+      v.speed = 0;
+      v.vx = 0;
+      v.vz = 0;
+      v.visual.root.position.set(v.x, 0, v.z);
+      v.visual.root.rotation.y = v.yaw;
+      this.playerX = v.x;
+      this.playerZ = v.z;
+      this.playerYaw = v.yaw;
+    } else {
+      this.playerX = res.x;
+      this.playerZ = res.z;
+      this.playerY = 0;
+      this.playerVy = 0;
+      this.playerYaw = faceYaw;
+      this.walkCamYaw = faceYaw;
+      this.player.root.position.set(this.playerX, 0, this.playerZ);
+      this.player.root.rotation.y = this.playerYaw;
+    }
+    this.camYawOffset = 0;
+    this.insideBusinessName = null;
+    this.setScreen('playing');
+    this.audio.playButtonClick();
+    this.showToast(`وصلت عند ${target.name} 🟢`, 'انتقلت له مباشرة', 'success');
+    this.pushSnapshot();
+    return true;
   }
 
   private ensurePoliceForStars(): void {
@@ -2843,13 +2902,13 @@ export class GameEngine {
         if (this.playerHp <= 0) {
           this.playerHp = 100;
           this.clearWanted('respawn');
-          this.playerX = HOME.doorX;
-          this.playerZ = HOME.doorZ - 1.7; // yard at his house door, not the street
+          this.playerX = PLAYER_SPAWN.x;
+          this.playerZ = PLAYER_SPAWN.z; // right inside your house in حي البحيرة
           this.playerY = 0;
-          this.playerYaw = 0;
-          this.walkCamYaw = 0;
+          this.playerYaw = PLAYER_SPAWN.yaw;
+          this.walkCamYaw = PLAYER_SPAWN.yaw;
           this.player.root.position.set(this.playerX, 0, this.playerZ);
-          this.showToast('طيّحوك البوتات! 😵', 'صحيت عند بيتك في حي البحيرة 🏡، صحتك كاملة', 'gold');
+          this.showToast('طيّحوك البوتات! 😵', 'صحيت داخل بيتك في حي البحيرة 🏡، صحتك كاملة', 'gold');
         } else {
           this.showToast(
             ev.weapon === 'cane' ? 'البوت ضربك بالخيزرانة! 🎋' : 'البوت ضربك بالشبشب! 🩴',
@@ -2972,6 +3031,18 @@ export class GameEngine {
         label: 'نام 🛏️',
         sublabel: 'اصحى الصباح بصحّة كاملة',
         targetId: 'bed',
+      };
+      return;
+    }
+    if (
+      Math.hypot(this.playerX - HOME.garageX, this.playerZ - HOME.garageZ) < 11 ||
+      Math.hypot(this.playerX - HOME.garageX, this.playerZ - (HOME.garageZ - 14)) < 7
+    ) {
+      this.interactPrompt = {
+        type: 'garage',
+        label: 'افتح كراج سياراتك 🚗',
+        sublabel: 'كل سياراتك وصبغها هنا عند البيت',
+        targetId: 'home_garage',
       };
       return;
     }

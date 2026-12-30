@@ -469,6 +469,33 @@ export function buildVehicleModel(
     const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(W * 0.88, 0.1, L * 0.4), trimMat);
     bedFloor.position.set(0, lowerY + lowerH * 0.52, bedZ);
     root.add(bedFloor);
+    if (spec.id === 'datsun_pickup') {
+      // Classic Datsun (ددسن) styling: chrome bumpers, slatted grille, twin round lamps & retro stripe
+      const fBumper = new THREE.Mesh(new THREE.BoxGeometry(W * 1.03, 0.16, 0.16), chromeMat);
+      fBumper.position.set(0, groundClearance + 0.16, L * 0.515);
+      const rBumper = fBumper.clone();
+      rBumper.position.z = -L * 0.515;
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, lowerH * 0.34, 0.12), trimMat);
+      grille.position.set(0, lowerY + 0.04, L * 0.505);
+      root.add(fBumper, rBumper, grille);
+      for (let i = -3; i <= 3; i++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.035, lowerH * 0.3, 0.14), chromeMat);
+        bar.position.set(i * W * 0.09, lowerY + 0.04, L * 0.508);
+        root.add(bar);
+      }
+      for (const sx of [-W * 0.34, W * 0.34]) {
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12), headlightMat);
+        lamp.rotation.x = Math.PI / 2;
+        lamp.position.set(sx, lowerY + 0.06, L * 0.512);
+        const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.018, 6, 14), chromeMat);
+        bezel.position.set(sx, lowerY + 0.06, L * 0.516);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, L * 0.9), secondaryMat);
+        stripe.position.set(Math.sign(sx) * W * 0.505, lowerY + 0.08, -0.02);
+        const woodRail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, L * 0.38), new THREE.MeshStandardMaterial({ color: '#8a5a33', roughness: 0.78 }));
+        woodRail.position.set(Math.sign(sx) * W * 0.46, lowerY + lowerH * 0.5 + bedH * 0.96, bedZ);
+        root.add(lamp, bezel, stripe, woodRail);
+      }
+    }
   } else if (spec.category === 'german_sport_sedan') {
     // BMW-style sport sedan (original, no badges): twin kidney grilles,
     // angel-eye rings, chrome window kink, quad exhausts.

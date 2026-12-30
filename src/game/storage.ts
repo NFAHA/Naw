@@ -19,7 +19,7 @@ export function getDefaultSave(): SaveData {
     vehicleColors,
     vehicleDamage: {},
     completedMissions: [],
-    ownedHouse: false,
+    ownedHouse: true,
     characterStyle: {
       outfitId: 'crown_black',
       hatId: 'none',
@@ -30,7 +30,7 @@ export function getDefaultSave(): SaveData {
       timeMode: 'night',
       manualHour: 19.15, // Vibrant electric Riyadh blue-hour twilight!
       graphicsQuality: 'high',
-      steeringStyle: 'buttons',
+      steeringStyle: 'wheel',
       showTouchControls: true,
       invertStickY: false,
       padSensitivity: 1,
@@ -72,14 +72,18 @@ export function loadSave(): SaveData {
       level: typeof parsed.level === 'number' ? parsed.level : def.level,
       xp: typeof parsed.xp === 'number' ? parsed.xp : def.xp,
       ownedUpgrades: Array.isArray(parsed.ownedUpgrades) ? parsed.ownedUpgrades : [],
-      unlockedVehicles:
-        Array.isArray(parsed.unlockedVehicles) && parsed.unlockedVehicles.length > 0
-          ? Array.from(new Set([...def.unlockedVehicles, ...parsed.unlockedVehicles]))
-          : def.unlockedVehicles,
+      unlockedVehicles: (() => {
+        const validIds = new Set(VEHICLE_SPECS.map((v) => v.id));
+        const saved = Array.isArray(parsed.unlockedVehicles) ? parsed.unlockedVehicles.filter((id) => validIds.has(id)) : [];
+        return Array.from(new Set([...def.unlockedVehicles, ...saved]));
+      })(),
+      selectedVehicleId: VEHICLE_SPECS.some((v) => v.id === parsed.selectedVehicleId)
+        ? (parsed.selectedVehicleId as string)
+        : def.selectedVehicleId,
       vehicleColors: migrateVehicleColors(def.vehicleColors, parsed.vehicleColors ?? {}),
       vehicleDamage: { ...(parsed.vehicleDamage ?? {}) },
       completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
-      ownedHouse: parsed.ownedHouse === true,
+      ownedHouse: true,
       characterStyle: {
         ...def.characterStyle,
         ...(parsed.characterStyle ?? {}),
@@ -87,6 +91,7 @@ export function loadSave(): SaveData {
       settings: {
         ...def.settings,
         ...(parsed.settings ?? {}),
+        steeringStyle: parsed.settings?.steeringStyle === 'buttons' ? 'buttons' : 'wheel',
         audio: {
           ...def.settings.audio,
           ...(parsed.settings?.audio ?? {}),

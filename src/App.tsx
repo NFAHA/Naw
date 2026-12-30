@@ -916,10 +916,24 @@ export default function App() {
               <div className="text-right text-xs font-bold text-[#facc15] mb-1">
                 داخلين معك الحين ({snap.onlineCount})
               </div>
-              <ul className="text-right text-sm text-white space-y-1 max-h-36 overflow-y-auto">
-                <li>🟢 {snap.playerName} (أنت)</li>
+              <ul className="text-right text-sm text-white space-y-1.5 max-h-40 overflow-y-auto">
+                <li className="px-2 py-1 rounded-lg bg-white/5">🟢 {snap.playerName} (أنت)</li>
                 {snap.onlineNames.map((n, i) => (
-                  <li key={`${n}-${i}`}>🟢 {n}</li>
+                  <li
+                    key={`${n}-${i}`}
+                    className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/5 border border-white/10"
+                  >
+                    <span className="truncate">🟢 {n}</span>
+                    <button
+                      onClick={() => {
+                        engine?.teleportToPlayer(n);
+                        setShowOnline(false);
+                      }}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-[#facc15] hover:bg-[#fde047] text-[#070f1e] font-display font-bold text-[11px] cursor-pointer active:scale-95"
+                    >
+                      اذهب إليه
+                    </button>
+                  </li>
                 ))}
               </ul>
               {snap.onlineNames.length === 0 && (

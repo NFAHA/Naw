@@ -90,16 +90,13 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     { id: 'patrol_titan', colors: ['#6c737f', '#1f2937', '#334155'] },
     { id: 'german_luxury', colors: ['#15181e', '#0d2b45', '#4a1c30'] },
     { id: 'saqr_verde', colors: ['#57c40e', '#f59e0b', '#b31d25'] },
-    { id: 'riyadh_truck', colors: ['#0e7450', '#1e3a5f', '#9e4c2a'] },
+    { id: 'datsun_pickup', colors: ['#b31d25', '#0e7450', '#1e3a5f'] },
     { id: 'azraq_w16', colors: ['#1447c8', '#7f1d1d'] },
     { id: 'dune_cruiser', colors: ['#334155', '#cbb697', '#0d4f3c'] },
     { id: 'falcon_gt', colors: ['#9aa1a9', '#b31d25', '#15181e'] },
     { id: 'riyadh_hauler', colors: ['#9e4c2a', '#1f2937', '#0e7450'] },
     { id: 'goliath_g', colors: ['#1b2029', '#0d4f3c'] },
     { id: 'regent_rover', colors: ['#0d4f3c', '#15181e', '#334155'] },
-    { id: 'korsair_gt', colors: ['#17386d', '#b31d25', '#c89b3c'] },
-    { id: 'veloce_r88', colors: ['#c89b3c', '#15181e'] },
-    { id: 'rosso_strada', colors: ['#b31d25', '#15181e'] },
   ];
   // Shared contact-shadow + plate textures for traffic models
   const shadowCanvas = document.createElement('canvas'); shadowCanvas.width = 128; shadowCanvas.height = 128;
@@ -217,7 +214,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       }
     } else {
       // Real company-style detailed model (merged geometry for iPhone).
-      const style = isTaxi ? { id: 'city_taxi', colors: ['#0e7450'] } : fleet[(idx * 5 + 3) % fleet.length];
+      const style = isTaxi ? { id: 'riyadh_sedan', colors: ['#0e7450', '#15181e'] } : fleet[(idx * 5 + 3) % fleet.length];
       const spec = getVehicleSpec(style.id);
       const color = style.colors[idx % style.colors.length];
       visual = buildVehicleModel(spec, color, contactShadowTex, true, plateTex);
