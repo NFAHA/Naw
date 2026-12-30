@@ -38,7 +38,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫١٣ — شرطة وبيت وواو';
+export const GAME_VERSION = 'الإصدار ٢٩٫١٤ — عدّاد الزوار';
 import {
   CityMapModal,
   GarageModal,
@@ -51,6 +51,7 @@ import { RadioPanel } from './components/RadioPanel';
 import { TouchControls } from './components/TouchControls';
 import { RADIO_STATIONS } from './game/audio';
 import { GameEngine } from './game/GameEngine';
+import { countVisit } from './game/visitors';
 import { HudSnapshot, TimeMode } from './game/types';
 
 function ApexLogo() {
@@ -117,6 +118,9 @@ export default function App() {
       setSnap(nextSnap);
     });
     engineRef.current = engine;
+    // Silent visitor counting for Le only — never shown to players
+    // (free, fails silently — see game/visitors.ts / VISITORS.md)
+    void countVisit().catch(() => {});
     return () => {
       engine.dispose();
       engineRef.current = null;
@@ -223,8 +227,10 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <div className="text-[11px] font-display font-semibold text-white/70 bg-[#091224]/70 border border-white/15 rounded-full px-3 py-1">
-              {GAME_VERSION}
+            <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
+              <div className="text-[11px] font-display font-semibold text-white/70 bg-[#091224]/70 border border-white/15 rounded-full px-3 py-1">
+                {GAME_VERSION}
+              </div>
             </div>
           </div>
         </div>
