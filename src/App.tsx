@@ -138,6 +138,7 @@ export default function App() {
   const [usernameError, setUsernameError] = useState('');
   const [radioToast, setRadioToast] = useState('');
   const prevStationRef = useRef<number | null>(null);
+  const justSubmittedUsernameRef = useRef(false);
 
   const submitUsername = () => {
     const name = cleanUsername(usernameInput);
@@ -151,6 +152,7 @@ export default function App() {
       /* storage unavailable — name still applies this session via engine */
     }
     setUsernameError('');
+    justSubmittedUsernameRef.current = true;
     setNeedsUsername(false);
     // If the engine somehow already exists, apply the name to it too.
     engineRef.current?.setPlayerName(name);
@@ -164,11 +166,26 @@ export default function App() {
       setSnap(nextSnap);
     });
     engineRef.current = engine;
-    // Silent visitor counting for Le only — never shown to players
-    // (free, fails silently — see game/visitors.ts / VISITORS.md)
-    void countVisit().catch(() => {});
-    reportVisitorName();
+    // Disclosed visitor counting/name alert for Le (privacy note on the
+    // username gate + menu). Starts only AFTER player interaction —
+    // submitting the username, or the first tap/key for returning
+    // players — never silently on page load (PlayDrop review rule).
+    let reported = false;
+    const reportOnce = () => {
+      if (reported) return;
+      reported = true;
+      void countVisit().catch(() => {});
+      reportVisitorName();
+    };
+    if (justSubmittedUsernameRef.current) {
+      reportOnce();
+    } else {
+      window.addEventListener('pointerdown', reportOnce, { once: true });
+      window.addEventListener('keydown', reportOnce, { once: true });
+    }
     return () => {
+      window.removeEventListener('pointerdown', reportOnce);
+      window.removeEventListener('keydown', reportOnce);
       engine.dispose();
       engineRef.current = null;
     };
