@@ -293,7 +293,7 @@ export class GameEngine {
 
     const aspect = (this.container.clientWidth || window.innerWidth) / Math.max(1, this.container.clientHeight || window.innerHeight);
     this.baseFov = GameEngine.fovForAspect(aspect);
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.35, 1800);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.6, 1500);
 
     // Zero-404 procedural texture library
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
