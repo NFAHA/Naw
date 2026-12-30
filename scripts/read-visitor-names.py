@@ -66,7 +66,16 @@ def parse_publish(msg, out):
         pass
 
 def main():
-    proxy = os.environ.get('https_proxy') or os.environ.get('HTTPS_PROXY')
+    proxy = (os.environ.get('https_proxy') or os.environ.get('HTTPS_PROXY')
+             or os.environ.get('all_proxy') or os.environ.get('ALL_PROXY'))
+    if not proxy:
+        try:
+            for line in open('/etc/environment'):
+                if line.lower().startswith(('https_proxy=', 'all_proxy=')):
+                    proxy = line.split('=', 1)[1].strip().strip('"').strip("'")
+                    break
+        except OSError:
+            pass
     if proxy:
         u = urllib.parse.urlparse(proxy)
         raw = socket.create_connection((u.hostname, u.port), timeout=8)
@@ -82,7 +91,8 @@ def main():
     else:
         raw = socket.create_connection((HOST, PORT), timeout=8)
     s = ssl.create_default_context().wrap_socket(raw, server_hostname=HOST)
-    s.settimeout(4)
+    secs = float(sys.argv[1]) if len(sys.argv) > 1 else 4
+    s.settimeout(secs + 6)
     key = base64.b64encode(os.urandom(16)).decode()
     s.sendall((f"GET /mqtt HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nUpgrade: websocket\r\n"
                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
@@ -93,7 +103,6 @@ def main():
     ws_send(s, packet(0x10, enc_str('MQTT') + bytes([4, 2, 0, 30]) + enc_str('le-visitor-reader')))
     msg, buf = ws_recv(s, buf)  # CONNACK
     ws_send(s, packet(0x82, (1).to_bytes(2, 'big') + enc_str(TOPIC) + bytes([0])))
-    secs = float(sys.argv[1]) if len(sys.argv) > 1 else 4
     out = []; end = time.time() + secs
     try:
         while time.time() < end:
