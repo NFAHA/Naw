@@ -1381,6 +1381,10 @@ export class GameEngine {
           o.x = res.x; o.z = res.z;
         }
       }
+      if (!this.activeVehicle && pd < 1.1 && pd > 0.01) {
+        o.x = this.playerX + ((o.x - this.playerX) / pd) * 1.1;
+        o.z = this.playerZ + ((o.z - this.playerZ) / pd) * 1.1;
+      }
       o.char.root.position.set(o.x, 0, o.z);
       o.char.root.rotation.y = o.yaw;
       o.char.updateAnimation(dt, speed, speed > 4, true, false);
@@ -1425,6 +1429,16 @@ export class GameEngine {
       if (!this.activeVehicle && Math.hypot(pdx, pdz) < 4.5) {
         n.yaw = Math.atan2(pdx, pdz);
         speed = 0;
+      }
+      // Solid body: step aside, never clip inside the player
+      if (!this.activeVehicle) {
+        const sd = Math.hypot(n.x - this.playerX, n.z - this.playerZ);
+        if (sd < 1.15) {
+          const ux = sd > 0.01 ? (n.x - this.playerX) / sd : 1;
+          const uz = sd > 0.01 ? (n.z - this.playerZ) / sd : 0;
+          const res = this.resolveCollisions(this.playerX + ux * 1.15, this.playerZ + uz * 1.15, 0.5);
+          n.x = res.x; n.z = res.z; speed = 0;
+        }
       }
       n.char.root.position.set(n.x, 0, n.z);
       n.char.root.rotation.y = n.yaw;
@@ -3099,6 +3113,28 @@ export class GameEngine {
         this.isGrounded = true;
       }
 
+      // Solid bodies for ALL characters: player cannot walk through anyone
+      {
+        const npcs = [
+          ...this.neighbors.map((n) => ({ x: n.x, z: n.z })),
+          ...this.officers.map((o) => ({ x: o.x, z: o.z })),
+          ...this.bots.getPositions(),
+          ...this.cityLife.getPedestrianPositions(),
+          ...(this.currentCity !== 'riyadh' ? this.otherCities.getNpcPositions() : []),
+        ];
+        for (const n of npcs) {
+          const dx = this.playerX - n.x;
+          const dz = this.playerZ - n.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.95) {
+            const ux = d > 0.01 ? dx / d : Math.sin(this.playerYaw + Math.PI / 2);
+            const uz = d > 0.01 ? dz / d : Math.cos(this.playerYaw + Math.PI / 2);
+            const res = this.resolveCollisions(n.x + ux * 0.95, n.z + uz * 0.95, 0.55);
+            this.playerX = res.x;
+            this.playerZ = res.z;
+          }
+        }
+      }
       this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
       this.player.root.rotation.y = this.playerYaw;
       this.player.updateAnimation(dt, isMovingOnFoot ? moveSpeed : 0, isSprinting, this.isGrounded, false);

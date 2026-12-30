@@ -37,6 +37,7 @@ export interface BotsSystem {
     range: number
   ) => 'hit' | 'down' | null;
   aliveCount: () => number;
+  getPositions: () => Array<{ x: number; z: number }>;
   setVoiceMuted: (muted: boolean) => void;
   isVoiceMuted: () => boolean;
   dispose: () => void;
@@ -775,6 +776,7 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
     },
 
     aliveCount: () => bots.filter((b) => b.state !== 'down').length,
+    getPositions: () => bots.filter((b) => b.state !== 'down').map((b) => ({ x: b.x, z: b.z })),
 
     setVoiceMuted: (muted: boolean) => {
       voiceMuted = muted;

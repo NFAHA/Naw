@@ -71,6 +71,7 @@ export interface CityLifeSystem {
   ) => void;
   getTrafficColliders: () => Array<{ x: number; z: number; r: number; yaw: number; hl: number; hw: number }>;
   hitPedestrian: (playerX: number, playerZ: number, dirX: number, dirZ: number, range: number) => boolean;
+  getPedestrianPositions: () => Array<{ x: number; z: number }>;
   dispose: () => void;
 }
 
@@ -1030,6 +1031,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       }
       return true;
     },
+    getPedestrianPositions: () => pedestrians.map((p) => ({ x: p.mesh.position.x, z: p.mesh.position.z })),
     dispose: () => {},
   };
 }

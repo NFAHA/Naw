@@ -44,12 +44,13 @@ export function TouchControls({
   const joyOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [wheelAngle, setWheelAngle] = useState(0);
   const [wheelSteer, setWheelSteer] = useState(0);
-  const wheelStartXRef = useRef<number | null>(null);
-  const wheelStartSteerRef = useRef(0);
-  const wheelSteerRef = useRef(0);
+  const wheelCenterRef = useRef<{ x: number; y: number } | null>(null);
+  const wheelGrabAngleRef = useRef(0);
+  const wheelLastAngleRef = useRef(0);
+  const wheelStartAngleRef = useRef(0);
+  const wheelAngleRef = useRef(0);
   const wheelReturnRafRef = useRef<number | null>(null);
-  const WHEEL_MAX_DEG = 105;
-  const WHEEL_SLIDE_PX = 58;
+  const WHEEL_FULL_LOCK_DEG = 170; // steer saturates here; wheel itself turns a full 360°+
 
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -85,41 +86,52 @@ export function TouchControls({
     touchInput.moveY = -dy / maxR;
   };
 
-  const applyWheelSteer = (raw: number) => {
-    const clamped = Math.max(-1, Math.min(1, raw));
-    const abs = Math.abs(clamped);
-    // Tiny center deadzone + gentle response curve for effortless straight-line cruise & smooth corners
-    const curved = abs < 0.04 ? 0 : Math.sign(clamped) * Math.pow((abs - 0.04) / 0.96, 1.15);
-    wheelSteerRef.current = clamped;
+  const applyWheelAngle = (deg: number) => {
+    const clamped = Math.max(-540, Math.min(540, deg)); // 1.5 turns each way, full 360 rotation
+    wheelAngleRef.current = clamped;
+    const raw = Math.max(-1, Math.min(1, clamped / WHEEL_FULL_LOCK_DEG));
+    const abs = Math.abs(raw);
+    const curved = abs < 0.03 ? 0 : Math.sign(raw) * Math.pow((abs - 0.03) / 0.97, 1.12);
     setWheelSteer(curved);
-    setWheelAngle(curved * WHEEL_MAX_DEG);
+    setWheelAngle(clamped);
     touchInput.steer = curved;
+  };
+  const pointerAngle = (e: React.PointerEvent<HTMLDivElement>) => {
+    const c = wheelCenterRef.current!;
+    return Math.atan2(e.clientY - c.y, e.clientX - c.x) * 180 / Math.PI;
   };
   const onWheelDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     if (wheelReturnRafRef.current) cancelAnimationFrame(wheelReturnRafRef.current);
-    // Smooth horizontal sliding: no circular twisting required!
-    wheelStartXRef.current = e.clientX;
-    wheelStartSteerRef.current = wheelSteerRef.current * 0.4;
+    const r = e.currentTarget.getBoundingClientRect();
+    wheelCenterRef.current = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    wheelGrabAngleRef.current = pointerAngle(e);
+    wheelLastAngleRef.current = wheelGrabAngleRef.current;
+    wheelStartAngleRef.current = wheelAngleRef.current;
   };
   const onWheelMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (wheelStartXRef.current === null) return;
+    if (!wheelCenterRef.current) return;
     e.stopPropagation();
-    const dx = e.clientX - wheelStartXRef.current;
-    applyWheelSteer(wheelStartSteerRef.current + dx / WHEEL_SLIDE_PX);
+    const c = wheelCenterRef.current;
+    if (Math.hypot(e.clientX - c.x, e.clientY - c.y) < 16) return; // hub: angle unstable
+    const now = pointerAngle(e);
+    let delta = now - wheelLastAngleRef.current;
+    while (delta > 180) delta -= 360;
+    while (delta < -180) delta += 360;
+    wheelLastAngleRef.current = now;
+    applyWheelAngle(wheelAngleRef.current + delta); // accumulate: full 360° turns
   };
   const onWheelUp = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    wheelStartXRef.current = null;
-    // Smoothly spring back to center on release
+    wheelCenterRef.current = null;
+    let vel = 0;
     const step = () => {
-      const cur = wheelSteerRef.current;
-      if (Math.abs(cur) < 0.015) {
-        applyWheelSteer(0);
-        return;
-      }
-      applyWheelSteer(cur * 0.72);
+      const cur = wheelAngleRef.current;
+      vel = vel * 0.82 - cur * 0.14; // spring to centre
+      const next = cur + vel;
+      if (Math.abs(next) < 0.6 && Math.abs(vel) < 0.6) { applyWheelAngle(0); return; }
+      applyWheelAngle(next);
       wheelReturnRafRef.current = requestAnimationFrame(step);
     };
     wheelReturnRafRef.current = requestAnimationFrame(step);
@@ -158,16 +170,13 @@ export function TouchControls({
               onPointerUp={onWheelUp}
               onPointerCancel={onWheelUp}
               role="slider"
-              aria-label="دركسون ناعم — اسحب يمين أو يسار للتوجيه"
+              aria-label="دركسون — لفّه بإصبعك للتوجيه"
               aria-valuemin={-100}
               aria-valuemax={100}
               aria-valuenow={Math.round(wheelSteer * 100)}
               className="touch-control tc-wheel flex flex-col items-center gap-1.5 px-2 pt-1 pb-0.5 select-none"
             >
-              <div
-                style={{ transform: `translateX(${wheelSteer * 14}px)` }}
-                className="relative w-[118px] h-[118px] sm:w-[132px] sm:h-[132px]"
-              >
+              <div className="relative w-[136px] h-[136px] sm:w-[148px] sm:h-[148px]">
                 <div
                   style={{ transform: `rotate(${wheelAngle}deg)` }}
                   className="absolute inset-0 rounded-full border-[11px] border-[#141d2e] ring-2 ring-[#facc15]/80 bg-[#081020]/60 shadow-[0_12px_30px_rgba(0,0,0,0.72)]"
@@ -186,16 +195,7 @@ export function TouchControls({
                   </div>
                 </div>
               </div>
-              {/* Subtle horizontal slide track so left/right steering feels instant & intuitive */}
-              <div className="relative flex items-center justify-between w-[132px] sm:w-[148px] h-3.5 rounded-full bg-[#091224]/85 border border-white/25 px-1.5 shadow-md">
-                <ChevronLeft className={`w-3 h-3 ${wheelSteer < -0.15 ? 'text-[#facc15]' : 'text-white/45'}`} />
-                <div className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/30" />
-                <div
-                  style={{ left: `${50 + wheelSteer * 38}%` }}
-                  className="absolute top-1/2 h-2.5 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#facc15] shadow-[0_0_8px_rgba(250,204,21,0.65)]"
-                />
-                <ChevronRight className={`w-3 h-3 ${wheelSteer > 0.15 ? 'text-[#facc15]' : 'text-white/45'}`} />
-              </div>
+              <div className="text-[10px] font-display font-bold text-white/70">لف الدركسون 🛞</div>
             </div>
           ) : (
             <div className="flex items-center gap-2.5">

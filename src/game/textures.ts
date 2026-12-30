@@ -327,17 +327,31 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   }
   const najdiWall = track(finalizeTexture(nc, 2, 2, maxAniso));
 
-  // 7. Lush park grass
-  const [gc, gctx] = makeCanvas(256, 256);
-  gctx.fillStyle = '#3b7a42';
-  gctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2400; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    gctx.fillStyle = Math.random() > 0.5 ? '#4c9451' : '#2f6535';
-    gctx.fillRect(x, y, 3, 3);
+  // 7. Real grass: thousands of individual blades over soil patches
+  const [gc, gctx] = makeCanvas(512, 512);
+  gctx.fillStyle = '#2e5d33';
+  gctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 260; i++) { // soil / dry patches
+    gctx.fillStyle = ['#356b3a', '#2a5430', '#417a3d', '#4a7a35'][i % 4];
+    gctx.beginPath();
+    gctx.ellipse(Math.random() * 512, Math.random() * 512, 18 + Math.random() * 46, 12 + Math.random() * 30, Math.random() * 3, 0, 7);
+    gctx.fill();
   }
-  const grass = track(finalizeTexture(gc, 6, 6, maxAniso));
+  const bladeGreens = ['#57a64b', '#3f8f42', '#6fbf57', '#2f7a38', '#86cc68', '#4c9a4a'];
+  gctx.lineCap = 'round';
+  for (let i = 0; i < 15000; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const h = 7 + Math.random() * 13;
+    const lean = (Math.random() - 0.5) * 7;
+    gctx.strokeStyle = bladeGreens[(Math.random() * bladeGreens.length) | 0];
+    gctx.lineWidth = 1.4 + Math.random() * 1.3;
+    gctx.beginPath();
+    gctx.moveTo(x, y);
+    gctx.quadraticCurveTo(x + lean * 0.4, y - h * 0.6, x + lean, y - h);
+    gctx.stroke();
+  }
+  const grass = track(finalizeTexture(gc, 14, 14, maxAniso));
 
   // 8. Soft radial contact shadow
   const [csc, csctx] = makeCanvas(128, 128);

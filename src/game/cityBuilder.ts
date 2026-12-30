@@ -121,6 +121,41 @@ export function buildRiyadhCity(
     roughness: 0.92,
     metalness: 0.0,
   });
+  // Real 3D grass tufts (instanced crossed blades) on lawns/parks/lake shore.
+  // One draw call; skipped on software GL for performance.
+  if (!isSoftwareGl) {
+    const areas: Array<[number, number, number, number]> = [
+      [612, 446, 150, 116], [612, 372, 134, 40], // حي البحيرة
+      [-612, -85, 112, 112], [-85, -85, 110, 110], // وادي حنيفة + حديقة الملك عبدالله
+      [-78, 92, 44, 30], [96, 102, 40, 34], [-250, 245, 86, 82], [245, 245, 86, 82], // PARKS
+    ];
+    const COUNT = 9000;
+    const blade = new THREE.ConeGeometry(0.16, 0.62, 4);
+    blade.translate(0, 0.31, 0);
+    const tuftMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 });
+    const tufts = new THREE.InstancedMesh(blade, tuftMat, COUNT);
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const col = new THREE.Color();
+    const greens = ['#4c9a4a', '#57a64b', '#3f8f42', '#6fbf57', '#2f7a38'];
+    let seed = 1234567;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < COUNT; i++) {
+      const a = areas[i % areas.length];
+      const x = a[0] + (rnd() - 0.5) * a[2];
+      const z = a[1] + (rnd() - 0.5) * a[3];
+      e.set((rnd() - 0.5) * 0.45, rnd() * Math.PI, (rnd() - 0.5) * 0.45);
+      q.setFromEuler(e);
+      const sc = 0.7 + rnd() * 1.1;
+      m4.compose(new THREE.Vector3(x, 0.08, z), q, new THREE.Vector3(sc, sc * (0.8 + rnd() * 0.7), sc));
+      tufts.setMatrixAt(i, m4);
+      tufts.setColorAt(i, col.set(greens[i % greens.length]));
+    }
+    tufts.instanceMatrix.needsUpdate = true;
+    if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+    scene.add(tufts);
+  }
   const glassTowerMat = new THREE.MeshStandardMaterial({
     map: textures.skyscraperDay,
     emissive: '#ffffff',

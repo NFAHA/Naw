@@ -474,6 +474,7 @@ export interface OtherCitiesSystem {
   colliders: Record<'jeddah' | 'dubai' | 'kuwait', CityColliderBox[]>;
   shopTriggers: Record<'jeddah' | 'dubai' | 'kuwait', CityShopTrigger[]>;
   update: (elapsed: number, activeCity: CityId, nightFactor?: number) => void;
+  getNpcPositions: () => Array<{ x: number; z: number }>;
   getDistrict: (city: CityId, x: number, z: number) => string | null;
 }
 
@@ -516,6 +517,7 @@ export function buildOtherCities(
     kuwait: [],
   };
 
+  const npcRoots: THREE.Group[] = [];
   const fallbackShadow = contactShadowTex ?? new THREE.CanvasTexture(document.createElement('canvas'));
 
   const M = (c: string, r = 0.5, m = 0.12, e?: string, ei = 0) =>
@@ -620,6 +622,7 @@ export function buildOtherCities(
     armR.position.x = 0.34;
     npc.add(head, torso, legL, legR, armL, armR);
     parent.add(npc);
+    npcRoots.push(npc);
     const span = Math.max(10, Math.abs(zEnd - zStart));
     const minZ = Math.min(zStart, zEnd);
     anims.push((t) => {
@@ -1362,6 +1365,10 @@ export function buildOtherCities(
       if (activeCity !== 'riyadh') {
         for (const fn of animators[activeCity]) fn(elapsed, nightFactor);
       }
+    },
+    getNpcPositions: () => {
+      const v = new THREE.Vector3();
+      return npcRoots.filter((n) => n.parent?.visible !== false).map((n) => { n.getWorldPosition(v); return { x: v.x, z: v.z }; });
     },
     getDistrict: (city: CityId, x: number, z: number) => {
       if (city === 'jeddah') {
