@@ -21,10 +21,12 @@
  * does not happen and the game is unaffected. Nothing is displayed.
  */
 
-// PlayDrop build (VITE_PLAYDROP=1): ALL visitor counting/name reporting is
-// compiled out — PlayDrop review rejects undisclosed tracking. Counting
-// stays on the GitHub Pages build only.
-const PLAYDROP_BUILD = import.meta.env.VITE_PLAYDROP === '1';
+// DISCLOSED tracking (v29.21): the username gate and main menu tell the
+// player, before entering, that their chosen username and a visit count
+// are sent to the game owner for entry alerts. With that disclosure the
+// same reporting runs on BOTH builds (GitHub Pages + PlayDrop) so Le
+// reliably learns who entered from either link. No other data is sent:
+// no location, no device info, no account — just the typed username.
 const NS = 'apex-drop-riyadh-le-8f42kq';
 const BASE = 'https://abacus.jasoncameron.dev';
 const DAY_FLAG = 'apex-visitor-day';
@@ -48,8 +50,7 @@ async function hit(key: string): Promise<number | null> {
  * Safe to call once on game load; never throws.
  */
 export async function countVisit(): Promise<void> {
-  if (PLAYDROP_BUILD) return;
-  // Total opens: every load counts.
+  // Total opens: every load counts (disclosed on the username gate).
   void hit('loads');
 
   const today = new Date();
@@ -88,7 +89,11 @@ export async function countVisit(): Promise<void> {
 // Read names: python3 scripts/read-visitor-names.py  (see VISITORS.md)
 
 const VISITOR_TOPIC = 'apex-drop-riyadh/le-visitors-8f42kq';
-const BROKER = 'wss://broker.emqx.io:8084/mqtt';
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
 const ID_KEY = 'apex-visitor-id';
 const NAME_KEY = 'apex-drop-player-name';
 const GUEST_KEY = 'apex-visitor-guest-no';
@@ -163,20 +168,37 @@ let nameTimer: number | undefined;
  * every 25s while the game is open, since the broker retains nothing).
  * Silent, never throws. */
 export function reportVisitorName(explicit?: string): void {
-  // PlayDrop review rejected undisclosed name reporting: names only on the
-  // GitHub Pages build, never on playdrop.ai.
-  if (PLAYDROP_BUILD || /playdrop\.ai$/.test(window.location.hostname)) return;
+  // Disclosed on the username gate + menu, so this runs on both links.
+  // Burst retries at entry (a short visit must still land), then keep
+  // re-publishing while open since public brokers may drop retained msgs.
   publishVisitorName(explicit);
+  for (const delay of [2000, 5000, 10000, 20000]) {
+    window.setTimeout(() => publishVisitorName(explicit), delay);
+  }
   if (nameTimer === undefined) {
-    nameTimer = window.setInterval(() => publishVisitorName(), 25000);
+    nameTimer = window.setInterval(() => publishVisitorName(), 15000);
   }
 }
 
 function publishVisitorName(explicit?: string): void {
   try {
     const id = visitorId();
-    const payload = JSON.stringify({ name: visitorName(explicit), at: new Date().toISOString() });
-    const ws = new WebSocket(BROKER, 'mqtt');
+    const payload = JSON.stringify({
+      name: visitorName(explicit),
+      at: new Date().toISOString(),
+      src: window.location.hostname,
+    });
+    // Publish to every public broker: if one is down/blocked for this
+    // player, another still carries the name to Le's alert listener.
+    for (const broker of BROKERS) publishToBroker(broker, id, payload);
+  } catch {
+    /* silent: names are best-effort, game unaffected */
+  }
+}
+
+function publishToBroker(broker: string, id: string, payload: string): void {
+  try {
+    const ws = new WebSocket(broker, 'mqtt');
     ws.binaryType = 'arraybuffer';
     const timer = window.setTimeout(() => { try { ws.close(); } catch { /* noop */ } }, 6000);
     ws.onopen = () => {

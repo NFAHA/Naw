@@ -38,7 +38,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫٢٠ — اسم المستخدم';
+export const GAME_VERSION = 'الإصدار ٢٩٫٢١ — اسمك يوصل';
 import {
   CityMapModal,
   GarageModal,
@@ -248,7 +248,7 @@ export default function App() {
             <div className="text-5xl mb-2" aria-hidden="true">👤</div>
             <h1 className="font-display text-2xl font-black text-white">اكتب اسم المستخدم</h1>
             <p className="text-slate-300 text-sm font-semibold mt-2 leading-relaxed">
-              هذا اسمك اللي بيظهر فوق راسك للاعبين. اكتبه عشان تدخل اللعبة.
+              هذا اسمك اللي بيظهر فوق راسك للاعبين، زي فورتنايت. اكتبه عشان تدخل اللعبة.
             </p>
             <label htmlFor="apex-username" className="block text-right text-sm font-black text-[#facc15] mt-5 mb-1.5">
               اسم المستخدم
@@ -281,6 +281,8 @@ export default function App() {
             </button>
             <div className="text-[11px] text-slate-400 mt-3">
               ينحفظ بجهازك، وما بنسألك عنه مرة ثانية. تقدر تغيّره بعدين من «أونلاين».
+              <br />
+              خصوصية: اسم المستخدم اللي تكتبه وعدد مرات الدخول توصل لصاحب اللعبة عشان يعرف مين دخل. ما نرسل موقعك ولا أي معلومة ثانية.
             </div>
             <div className="text-[11px] font-display font-semibold text-white/50 mt-2">{GAME_VERSION}</div>
           </div>
@@ -329,6 +331,9 @@ export default function App() {
             <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
               <div className="text-[11px] font-display font-semibold text-white/70 bg-[#091224]/70 border border-white/15 rounded-full px-3 py-1">
                 {GAME_VERSION}
+              </div>
+              <div className="text-[11px] font-semibold text-white/60 bg-[#091224]/70 border border-white/15 rounded-full px-3 py-1">
+                خصوصية: اسم المستخدم وعدد مرات الدخول توصل لصاحب اللعبة لتنبيه الدخول
               </div>
             </div>
           </div>

@@ -86,6 +86,8 @@ export class GameEngine {
   private cityLife!: CityLifeSystem;
   private bots!: BotsSystem;
   private player!: PlayerCharacter;
+  private ownNameSprite: THREE.Sprite | null = null;
+  private ownNameTex: THREE.CanvasTexture | null = null;
   private vehicles: LiveVehicle[] = [];
   private beaconGroup!: THREE.Group;
   private beaconRing!: THREE.Mesh;
@@ -328,6 +330,7 @@ export class GameEngine {
     this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
     this.player.root.rotation.y = this.playerYaw;
     this.scene.add(this.player.root);
+    this.refreshOwnNameSprite();
 
     // 3D Glowing Waypoint / Mission Beacon
     this.beaconGroup = new THREE.Group();
@@ -538,6 +541,7 @@ export class GameEngine {
       () => this.pushSnapshot()
     );
     this.mp.connect();
+    this.refreshOwnNameSprite();
   }
 
   /** Party voice: join (asks mic permission) or leave if already in. */
@@ -594,6 +598,7 @@ export class GameEngine {
 
   public setPlayerName(name: string): void {
     this.mp?.setName(name);
+    this.refreshOwnNameSprite();
     reportVisitorName(name);
     this.publishOnlineState();
     this.pushSnapshot();
@@ -614,6 +619,21 @@ export class GameEngine {
       outfitId: this.save.characterStyle.outfitId,
       hatId: this.save.characterStyle.hatId,
     });
+  }
+
+  /** Username above the player's own head, like Fortnite (and remote
+   * players see the same name). Refreshed when the name changes. */
+  private refreshOwnNameSprite(): void {
+    const name = this.mp?.name;
+    if (!name || !this.player) return;
+    if (this.ownNameSprite) {
+      this.player.root.remove(this.ownNameSprite);
+      this.ownNameTex?.dispose();
+    }
+    const { sprite, tex } = this.makeNameSprite(name);
+    this.ownNameSprite = sprite;
+    this.ownNameTex = tex;
+    this.player.root.add(sprite);
   }
 
   private makeNameSprite(name: string): { sprite: THREE.Sprite; tex: THREE.CanvasTexture } {

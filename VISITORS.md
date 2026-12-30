@@ -80,3 +80,17 @@ not identify a real person. Retained messages live on a free public
 broker: anyone who knew the exact secret topic could read/spoof them
 (the random suffix makes that unlikely), and the broker may drop
 retained messages eventually. Best effort without an account/server.
+
+## Update v29.21 (2026-12-30): disclosed, both links, reliable name
+Username gate + main menu now disclose: «اسم المستخدم وعدد مرات الدخول
+توصل لصاحب اللعبة لتنبيه الدخول». With disclosure, counting + name
+reporting run on BOTH GitHub Pages and PlayDrop builds (previously
+PlayDrop had none, so PlayDrop visitors' names never arrived).
+Name is published retained to THREE public brokers (EMQX, HiveMQ,
+Mosquitto) with entry burst retries (0/2/5/10/20s) then every 15s;
+reader listens to all three and dedupes. Username is mandatory
+(Fortnite-style): same name above own head, online list, remote
+players, and Le's alert. Limit: still best-effort free public
+brokers — a player whose network blocks all three, or who kills the
+tab within ~1s, may count without a name; PlayDrop review could
+still object despite disclosure (then PlayDrop names stop again).
