@@ -38,7 +38,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫١٧ — سيارات شركات وقير وريسباون البيت';
+export const GAME_VERSION = 'الإصدار ٢٩٫١٧ — مطار وسجن وسيارات شركات';
 import {
   CityMapModal,
   GarageModal,
@@ -51,7 +51,7 @@ import { RadioPanel } from './components/RadioPanel';
 import { TouchControls } from './components/TouchControls';
 import { RADIO_STATIONS } from './game/audio';
 import { GameEngine } from './game/GameEngine';
-import { countVisit } from './game/visitors';
+import { countVisit, reportVisitorName } from './game/visitors';
 import { HudSnapshot, TimeMode } from './game/types';
 
 function ApexLogo() {
@@ -104,6 +104,7 @@ export default function App() {
   const [snap, setSnap] = useState<HudSnapshot | null>(null);
   const [showOnline, setShowOnline] = useState(false);
   const [nameInput, setNameInput] = useState('');
+  const [jailMsg, setJailMsg] = useState('');
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState('');
@@ -121,6 +122,7 @@ export default function App() {
     // Silent visitor counting for Le only — never shown to players
     // (free, fails silently — see game/visitors.ts / VISITORS.md)
     void countVisit().catch(() => {});
+    reportVisitorName();
     return () => {
       engine.dispose();
       engineRef.current = null;
@@ -979,6 +981,38 @@ export default function App() {
         </div>
       )}
 
+
+      {/* ==================== JAIL: pay bail or escape ==================== */}
+      {snap?.jailed && snap.screen === 'playing' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" dir="rtl">
+          <div className="w-full max-w-[380px] bg-gradient-to-b from-[#1c1c22] to-[#0a101d] border-2 border-red-500 rounded-2xl p-6 text-center shadow-2xl">
+            <div className="text-5xl">🚔</div>
+            <h2 className="font-display text-2xl font-bold text-red-400 mt-2">أنت بسجن الرياض!</h2>
+            <p className="text-white font-semibold mt-2">الشرطة قبضت عليك. ادفع الكفالة أو اهرب بالمفتاح الصحيح.</p>
+            <button onClick={() => engine?.payBail()} className="mt-4 w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display font-bold text-lg shadow cursor-pointer active:scale-95 transition">
+              ادفع الكفالة {snap.bailCost.toLocaleString()} عملة
+            </button>
+            <p className="text-slate-300 text-sm mt-4">🔑 جرّب مفاتيح الحارس: واحد بس يفتح الزنزانة</p>
+            <div className="flex gap-2.5 mt-2">
+              {[0, 1, 2].map((i) => (
+                <button key={i} onClick={() => {
+                  if (i === snap.bailCost % 3) { setJailMsg(''); engine?.escapeJail(); }
+                  else setJailMsg('المفتاح غلط! الحارس سمعك، جرّب غيره');
+                }} className="flex-1 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-display font-bold text-xl shadow cursor-pointer active:scale-95 transition">
+                  🔑 {i + 1}
+                </button>
+              ))}
+            </div>
+            {jailMsg && <p className="text-red-300 font-bold mt-3">{jailMsg}</p>}
+          </div>
+        </div>
+      )}
+      {snap && !snap.jailed && snap.arrestProgress > 0.15 && snap.screen === 'playing' && (
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-40 bg-red-700/95 text-white font-display font-bold px-4 py-2 rounded-full shadow-xl pointer-events-none" dir="rtl">
+          🚔 الشرطة بتعتقلك! تحرك بسرعة
+        </div>
+      )}
+
       {/* ==================== CELEBRATORY خلصت المهمة! 🎉 OVERLAY CARD ==================== */}
       {snap?.missionCompleteCard && snap.screen === 'playing' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
@@ -990,7 +1024,7 @@ export default function App() {
               className="font-display text-2xl sm:text-3xl font-bold text-[#facc15] tracking-wider mt-4"
               style={{ textShadow: '0 2px 12px rgba(250,204,21,0.4)' }}
             >
-              MISSION COMPLETE!
+              خلصت المهمة! 🎉
             </h2>
             <p className="text-sm sm:text-base font-semibold text-white mt-2">
               {snap.missionCompleteCard.title}

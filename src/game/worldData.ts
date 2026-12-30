@@ -46,31 +46,31 @@ export const INTERSECTIONS: Array<{ x: number; z: number; size: number; hasSigna
   { x: 160, z: -160, size: 26, hasSignals: true },
   { x: -160, z: 160, size: 26, hasSignals: true },
   { x: 160, z: 160, size: 26, hasSignals: true },
-  { x: -340, z: -160, size: 26, hasSignals: false },
-  { x: 340, z: -160, size: 26, hasSignals: false },
-  { x: -340, z: 160, size: 26, hasSignals: false },
-  { x: 340, z: 160, size: 26, hasSignals: false },
-  { x: -160, z: -340, size: 26, hasSignals: false },
-  { x: 160, z: -340, size: 26, hasSignals: false },
-  { x: -160, z: 340, size: 26, hasSignals: false },
-  { x: 160, z: 340, size: 26, hasSignals: false },
+  { x: -340, z: -160, size: 26, hasSignals: true },
+  { x: 340, z: -160, size: 26, hasSignals: true },
+  { x: -340, z: 160, size: 26, hasSignals: true },
+  { x: 340, z: 160, size: 26, hasSignals: true },
+  { x: -160, z: -340, size: 26, hasSignals: true },
+  { x: 160, z: -340, size: 26, hasSignals: true },
+  { x: -160, z: 340, size: 26, hasSignals: true },
+  { x: 160, z: 340, size: 26, hasSignals: true },
   // Outer boulevard crossings (enlarged map)
   { x: 0, z: -520, size: 34, hasSignals: true },
   { x: 0, z: 520, size: 34, hasSignals: true },
   { x: -520, z: 0, size: 34, hasSignals: true },
   { x: 520, z: 0, size: 34, hasSignals: true },
-  { x: -520, z: -340, size: 28, hasSignals: false },
-  { x: 520, z: -340, size: 28, hasSignals: false },
-  { x: -520, z: 340, size: 28, hasSignals: false },
-  { x: 520, z: 340, size: 28, hasSignals: false },
-  { x: -340, z: -520, size: 28, hasSignals: false },
-  { x: 340, z: -520, size: 28, hasSignals: false },
-  { x: -340, z: 520, size: 28, hasSignals: false },
-  { x: 340, z: 520, size: 28, hasSignals: false },
-  { x: -520, z: -520, size: 30, hasSignals: false },
-  { x: 520, z: -520, size: 30, hasSignals: false },
-  { x: -520, z: 520, size: 30, hasSignals: false },
-  { x: 520, z: 520, size: 30, hasSignals: false },
+  { x: -520, z: -340, size: 28, hasSignals: true },
+  { x: 520, z: -340, size: 28, hasSignals: true },
+  { x: -520, z: 340, size: 28, hasSignals: true },
+  { x: 520, z: 340, size: 28, hasSignals: true },
+  { x: -340, z: -520, size: 28, hasSignals: true },
+  { x: 340, z: -520, size: 28, hasSignals: true },
+  { x: -340, z: 520, size: 28, hasSignals: true },
+  { x: 340, z: 520, size: 28, hasSignals: true },
+  { x: -520, z: -520, size: 30, hasSignals: true },
+  { x: 520, z: -520, size: 30, hasSignals: true },
+  { x: -520, z: 520, size: 30, hasSignals: true },
+  { x: 520, z: 520, size: 30, hasSignals: true },
 ];
 
 export const LANDMARKS: LandmarkDef[] = [
@@ -177,6 +177,32 @@ export const LANDMARKS: LandmarkDef[] = [
     color: '#f2dfb8',
     description: 'جامع كبير بمئذنتين وقبة وسطية.',
     type: 'grand_mosque',
+  },
+  {
+    id: 'airport',
+    name: 'مطار الرياض ✈️',
+    arabicHint: 'مطار الرياض',
+    x: -560,
+    z: -560,
+    width: 240,
+    depth: 90,
+    visitRadius: 90,
+    color: '#38bdf8',
+    description: 'مطار فيه مدرج وطيارات تقلع وتهبط وبرج مراقبة.',
+    type: 'airport',
+  },
+  {
+    id: 'train_station',
+    name: 'محطة القطار 🚆',
+    arabicHint: 'محطة القطار',
+    x: -420,
+    z: 420,
+    width: 120,
+    depth: 50,
+    visitRadius: 70,
+    color: '#34d399',
+    description: 'محطة قطار الرياض، قطارات رايحة جاية.',
+    type: 'train_station',
   },
 ];
 
@@ -515,6 +541,14 @@ export const LAKE = { x: 612, z: 372, rx: 48, rz: 17, name: 'بحيرة الحي
 // Milk fridge inside سوبرماركت الرياض (world point in front of ثلاجة الحليب)
 export const MILK_POINT = { x: 41.5, z: -75.6 }; // aisle in front of ثلاجة الحليب
 
+// سجن الرياض: police jail cell (arrest -> pay bail or escape)
+export const JAIL = {
+  x: 420, z: -420,
+  cellX: 420, cellZ: -424,
+  outX: 420, outZ: -398,
+  name: 'سجن الرياض',
+};
+
 export const PLAYER_SPAWN = {
   x: 19.6,
   z: 53.5,
@@ -620,6 +654,9 @@ export function getDistrictName(x: number, z: number): string {
   if (Math.hypot(x - -88, z - 250) < 115) return 'حي المربع التراثي';
   if (Math.hypot(x - 252, z - 82) < 110) return 'حي قصر الحكم';
   if (x > 520 && z > 320 && z < 520) return 'حي البحيرة 🏡';
+  if (Math.hypot(x + 560, z + 560) < 170) return 'مطار الرياض ✈️';
+  if (Math.hypot(x + 420, z - 420) < 120) return 'محطة القطار 🚆';
+  if (Math.hypot(x - 420, z + 420) < 80) return 'سجن الرياض 🚔';
   if (x < 0 && z < 0) return 'العليا الغربية';
   if (x >= 0 && z < 0) return 'العليا الشرقية';
   if (Math.abs(x) < 28) return 'طريق الملك فهد';

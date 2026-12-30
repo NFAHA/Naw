@@ -11,6 +11,7 @@ import {
   generateRoomCode,
   normalizeRoomCode,
 } from './multiplayer';
+import { reportVisitorName } from './visitors';
 import { computeNavRoute, entrancePoint, GroundNavLine } from './navigation';
 import { buildPlayerCharacter, PlayerCharacter } from './player';
 import { createSkySystem, SkySystem } from './sky';
@@ -36,7 +37,7 @@ import { buildVehicleModel, VehicleVisual } from './vehicles';
 import { VoiceChat } from './voice';
 import { createWeatherSystem, WeatherSystem, WEATHER_LABELS } from './weather';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
-import { BUSINESSES, getDistrictName, HOME, isOnDrivableSurface, MILK_POINT, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
+import { BUSINESSES, getDistrictName, HOME, isOnDrivableSurface, JAIL, MILK_POINT, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
 
 interface LiveVehicle {
   uid: number;
@@ -146,6 +147,10 @@ export class GameEngine {
   private stuckTimer = 0;
   private ramCrimeCooldown = 0;
   private crashCooldown = 0;
+  private camShake = 0;
+  private jailed = false;
+  private bailCost = 0;
+  private arrestTimer = 0;
   private sparkPoints: THREE.Points | null = null;
   private sparkVel: Float32Array | null = null;
   private sparkLife = 0;
@@ -589,6 +594,7 @@ export class GameEngine {
 
   public setPlayerName(name: string): void {
     this.mp?.setName(name);
+    reportVisitorName(name);
     this.publishOnlineState();
     this.pushSnapshot();
   }
@@ -1152,9 +1158,10 @@ export class GameEngine {
 
   // Crash damage: dents/smoke (visual), weaker performance, repair at workshop.
   private applyCrashDamage(v: LiveVehicle, impactSpeed: number, atX: number, atZ: number): void {
-    if (impactSpeed < 6 || this.crashCooldown > 0) return;
+    if (impactSpeed < 2.5 || this.crashCooldown > 0) return;
     this.crashCooldown = 0.9;
-    const added = Math.min(38, Math.round((impactSpeed - 5) * 1.9));
+    this.camShake = Math.min(1, 0.35 + impactSpeed / 28);
+    const added = Math.min(38, Math.max(2, Math.round((impactSpeed - 2) * 1.9)));
     if (added <= 0) return;
     if (!this.save.vehicleDamage) this.save.vehicleDamage = {};
     const before = this.save.vehicleDamage[v.spec.id] ?? 0;
@@ -1164,6 +1171,9 @@ export class GameEngine {
     persistSave(this.save);
     this.burstSparks(atX, atZ);
     this.audio.playHorn();
+    if (impactSpeed > 4) {
+      this.showToast('صدمت! 💥', `ضرر السيارة ${after}%`, 'gold');
+    }
     // Toast once per threshold (35/70/100), not on every scrape —
     // the 100% warning used to repeat constantly.
     const threshold = after >= 100 ? 100 : after >= 70 ? 70 : after >= 35 ? 35 : 0;
@@ -1831,6 +1841,49 @@ export class GameEngine {
     }
   }
 
+  private arrestPlayer(): void {
+    this.bailCost = 500 + this.wantedLevel * 400;
+    this.jailed = true;
+    this.arrestTimer = 0;
+    if (this.activeVehicle) this.exitVehicle();
+    this.clearWanted('respawn');
+    this.playerX = JAIL.cellX;
+    this.playerZ = JAIL.cellZ;
+    this.playerY = 0;
+    this.playerYaw = 0;
+    this.walkCamYaw = 0;
+    this.player.root.position.set(this.playerX, 0, this.playerZ);
+    this.showToast('انقبض عليك! 🚔', `أنت بسجن الرياض — ادفع كفالة ${this.bailCost.toLocaleString()} أو اهرب`, 'gold');
+    this.pushSnapshot();
+  }
+
+  public payBail(): void {
+    if (!this.jailed) return;
+    if (this.save.coins < this.bailCost) {
+      this.showToast('فلوسك ما تكفي للكفالة', `تحتاج ${this.bailCost.toLocaleString()} عملة — جرّب تهرب`, 'info');
+      return;
+    }
+    this.save.coins -= this.bailCost;
+    persistSave(this.save);
+    this.jailed = false;
+    this.playerX = JAIL.outX;
+    this.playerZ = JAIL.outZ;
+    this.player.root.position.set(this.playerX, 0, this.playerZ);
+    this.showToast('طلعت من السجن ✅', 'دفعت الكفالة، لا تعيدها', 'success');
+    this.pushSnapshot();
+  }
+
+  public escapeJail(): void {
+    if (!this.jailed) return;
+    this.jailed = false;
+    this.playerX = JAIL.outX;
+    this.playerZ = JAIL.outZ;
+    this.player.root.position.set(this.playerX, 0, this.playerZ);
+    this.showToast('هربت من السجن! 🏃', 'الشرطة تلحقك من جديد', 'gold');
+    this.addCrime(4);
+    this.pushSnapshot();
+  }
+
   // One real spotlight for the player's car: a soft warm pool on the road
   // ahead with natural falloff, instead of a giant additive white cone.
   private updateHeadlightSpot(): void {
@@ -1996,7 +2049,22 @@ export class GameEngine {
   }
 
   private updatePoliceChase(dt: number): void {
-    if (this.wantedLevel <= 0) return;
+    if (this.jailed) return;
+    if (this.wantedLevel <= 0) { this.arrestTimer = 0; return; }
+    // Arrest: a patrol car close while you are slow/stopped = caught.
+    const playerSpeed = this.activeVehicle ? Math.abs(this.activeVehicle.speed) : 0;
+    const copClose = this.policeVehicles.some(
+      (c) => c !== this.activeVehicle && Math.hypot(c.x - this.playerX, c.z - this.playerZ) < 8.5
+    );
+    if (copClose && playerSpeed < 3.2) {
+      this.arrestTimer += dt;
+      if (this.arrestTimer > 0.4 && this.arrestTimer - dt <= 0.4) {
+        this.showToast('الشرطة مسكتك! 🚔', 'تحرك بسرعة أو بيعتقلونك ويسجنونك', 'gold');
+      }
+      if (this.arrestTimer >= 2.5) { this.arrestPlayer(); return; }
+    } else {
+      this.arrestTimer = Math.max(0, this.arrestTimer - dt * 2);
+    }
     const stars = this.wantedLevel;
     for (const cop of this.policeVehicles) {
       if (cop === this.activeVehicle) continue;
@@ -2308,7 +2376,7 @@ export class GameEngine {
       this.playerZ = this.activeVehicle.z;
       if (activeImpact > 0) {
         this.applyCrashDamage(this.activeVehicle, activeImpact, activeHitX, activeHitZ);
-        if (activeImpact > 11 && this.ramCrimeCooldown <= 0) {
+        if (activeImpact > 7 && this.ramCrimeCooldown <= 0) {
           this.ramCrimeCooldown = 6;
           this.addCrime(activeHitPolice ? 3 : 2);
         }
@@ -2501,7 +2569,7 @@ export class GameEngine {
       // Damage must never trap the car at ~50 km/h in 2nd gear («ما تعشق
       // غير الثاني»): even at 100% damage it keeps 55% of top speed and
       // keeps shifting up through all gears; repair restores the rest.
-      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.45);
+      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.6); // 100% damage crawls at 40% — repair at workshop
 
       if (throttle) {
         // Acceleration tapers near top speed but never stops before it.
@@ -2522,7 +2590,7 @@ export class GameEngine {
         v.speed *= Math.exp(-2.8 * dt);
       }
 
-      v.speed = THREE.MathUtils.clamp(v.speed, -14, maxSpeedMs);
+      v.speed = THREE.MathUtils.clamp(v.speed, -8.3, maxSpeedMs); // reverse capped ~30 km/h
 
       // Steering visual & yaw rate scaled smoothly by velocity.
       // Wheel eases back to center gently; turning calms down at high
@@ -3038,6 +3106,11 @@ export class GameEngine {
       this.player.root.visible = this.cameraMode !== 'hood';
     }
 
+    if (this.camShake > 0.01) {
+      this.camera.position.x += (Math.random() - 0.5) * this.camShake * 0.9;
+      this.camera.position.y += (Math.random() - 0.5) * this.camShake * 0.6;
+      this.camShake *= Math.exp(-6 * dt);
+    }
     let targetFov = this.baseFov;
     if (this.activeVehicle && this.cameraMode === 'hood') {
       const hx = fx + Math.sin(baseYaw) * (this.activeVehicle.spec.length * 0.28);
@@ -3254,6 +3327,9 @@ export class GameEngine {
       completedMissions: [...this.save.completedMissions],
       waypoint: this.customWaypoint,
       wantedLevel: this.wantedLevel,
+      jailed: this.jailed,
+      bailCost: this.bailCost,
+      arrestProgress: Math.min(1, this.arrestTimer / 2.5),
       playerHp: Math.round(this.playerHp),
       vehicleDamage: this.vehicleDamageOf(this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId),
       weapon: this.weapon,

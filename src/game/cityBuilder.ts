@@ -6,6 +6,7 @@ import {
   HOME,
   LAKE,
   INTERSECTIONS,
+  JAIL,
   LANDMARKS,
   PARKS,
   PARKING_LOTS,
@@ -574,6 +575,61 @@ export function buildRiyadhCity(
     disposables.push(...[]);
   }
 
+
+  // 6b. Bus stations (محطات حافلات) on sidewalks + police jail (سجن الرياض)
+  {
+    const M = (c: string, r = 0.65) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+    const busSpots: Array<[number, number, number]> = [
+      [19, 90, 0], [-19, -90, Math.PI], [90, 19, Math.PI / 2], [-90, -19, -Math.PI / 2],
+      [179, 60, 0], [-179, -60, Math.PI], [60, 179, Math.PI / 2], [-60, -179, -Math.PI / 2],
+      [359, 40, 0], [-359, -40, Math.PI], [40, 359, Math.PI / 2], [-40, -359, -Math.PI / 2],
+    ];
+    for (const [bx, bz, ry] of busSpots) {
+      const g = new THREE.Group(); g.position.set(bx, 0, bz); g.rotation.y = ry;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(7, 0.25, 2.6), M('#0e7450'));
+      roof.position.y = 3.1; g.add(roof);
+      for (const px of [-3.2, 3.2]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.1, 8), M('#334155'));
+        pole.position.set(px, 1.55, -1); g.add(pole);
+      }
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 0.8), M('#8a5a33'));
+      bench.position.set(0, 0.75, -0.5); g.add(bench);
+      const tex = createSignTexture('محطة حافلات 🚌', 'حافلات الرياض', '#052e22', '#34d399');
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.3),
+        new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.55, side: THREE.DoubleSide }));
+      s.position.set(0, 2.45, 0.4); g.add(s);
+      scene.add(g);
+      collidersCircle.push({ x: bx, z: bz, r: 1.1, maxY: 3.2 });
+    }
+    // Jail: cell block with bars, bed, sign — arrest puts the player inside
+    const jx = JAIL.x, jz = JAIL.z;
+    const jbox = (w: number, h: number, d: number, c: string, x: number, y: number, z: number, collide = false) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c, 0.8));
+      mesh.position.set(x, y, z); mesh.castShadow = !isSoftwareGl && h > 2; scene.add(mesh);
+      if (collide) collidersBox.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, maxY: y + h / 2, isBuilding: true });
+      return mesh;
+    };
+    jbox(34, 0.3, 30, '#6b7280', jx, 0.15, jz);
+    jbox(34, 9, 1, '#9aa1a9', jx, 4.5, jz - 14, true);
+    jbox(1, 9, 30, '#9aa1a9', jx - 16.5, 4.5, jz, true);
+    jbox(1, 9, 30, '#9aa1a9', jx + 16.5, 4.5, jz, true);
+    jbox(13, 9, 1, '#9aa1a9', jx - 10.5, 4.5, jz + 14, true);
+    jbox(13, 9, 1, '#9aa1a9', jx + 10.5, 4.5, jz + 14, true);
+    jbox(36, 1, 32, '#374151', jx, 9.5, jz);
+    // Cell bars across the middle (player cell behind them)
+    for (let bx = -15; bx <= 15; bx += 1.5) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 7, 6), M('#1f2937', 0.4));
+      bar.position.set(jx + bx, 3.5, jz - 2); scene.add(bar);
+    }
+    collidersBox.push({ minX: jx - 16, maxX: jx + 16, minZ: jz - 2.4, maxZ: jz - 1.6, maxY: 7, isBuilding: true });
+    jbox(4, 0.7, 7, '#4b5563', jx - 12, 0.6, jz - 9, true); // cell bed
+    jbox(3.6, 0.3, 2, '#dbe4ee', jx - 12, 1.1, jz - 11.5);
+    const jtex = createSignTexture('سجن الرياض 🚔', 'ادفع الكفالة أو اهرب', '#111827', '#facc15');
+    const js = new THREE.Mesh(new THREE.PlaneGeometry(18, 4.2),
+      new THREE.MeshStandardMaterial({ map: jtex, emissive: '#ffffff', emissiveMap: jtex, emissiveIntensity: 0.6, side: THREE.DoubleSide }));
+    js.position.set(jx, 11.5, jz + 14.6); scene.add(js);
+  }
+
   // 7. Ambient City Skyline Blocks (Najdi villas + mid-rise & high-rise towers)
   populateDistrictBuildings(scene, glassTowerMat, najdiMat, collidersBox, isSoftwareGl);
 
@@ -1115,6 +1171,92 @@ function buildLandmark(
     nightMats.push({ mat, day, night });
     return mat;
   };
+
+
+  if (lm.type === 'airport' || lm.type === 'train_station') {
+    const M = (c: string, r = 0.6, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+    const box = (w: number, h: number, d: number, c: string, x: number, y: number, z: number, collide = false) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c));
+      mesh.position.set(x, y, z); mesh.castShadow = !isSoftwareGl && h > 2; mesh.receiveShadow = true;
+      g.add(mesh);
+      if (collide) collidersBox.push({ minX: lm.x + x - w / 2, maxX: lm.x + x + w / 2, minZ: lm.z + z - d / 2, maxZ: lm.z + z + d / 2, maxY: y + h / 2, isBuilding: true });
+      return mesh;
+    };
+    const sign = (title: string, sub: string, w: number, x: number, y: number, z: number) => {
+      const tex = createSignTexture(title, sub, '#082f49', '#38bdf8');
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.24),
+        new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.6, side: THREE.DoubleSide }));
+      mesh.position.set(x, y, z); g.add(mesh);
+    };
+    const plane = (color: string) => {
+      const pg = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 22, 12), M('#e8edf2', 0.35, 0.4));
+      body.rotation.z = Math.PI / 2; pg.add(body);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10), M('#e8edf2', 0.35, 0.4));
+      nose.position.x = 11; pg.add(nose);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.25, 20), M(color, 0.4, 0.3));
+      wing.position.set(-1, -0.4, 0); pg.add(wing);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(3, 4.5, 0.3), M(color, 0.4, 0.3));
+      tail.position.set(-10.5, 2.2, 0); pg.add(tail);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(18, 0.7, 3.25), M(color, 0.4, 0.3));
+      stripe.position.y = 0.5; pg.add(stripe);
+      return pg;
+    };
+    if (lm.type === 'airport') {
+      // Runway with markings + terminal + control tower + planes
+      const runway = new THREE.Mesh(new THREE.PlaneGeometry(240, 26), M('#23272e', 0.9));
+      runway.rotation.x = -Math.PI / 2; runway.position.y = 0.07; runway.receiveShadow = true; g.add(runway);
+      for (let x = -110; x <= 110; x += 16) box(8, 0.06, 0.7, '#f8fafc', x, 0.11, 0);
+      for (const zz of [-11.5, 11.5]) box(240, 0.06, 0.6, '#facc15', 0, 0.11, zz);
+      box(90, 14, 26, '#dbe4ee', 0, 7, 34, true); // terminal
+      box(96, 2, 30, '#0e7490', 0, 15, 34);
+      sign('مطار الرياض ✈️', 'صالة المغادرة · رحلات داخلية ودولية', 44, 0, 11, 20.6);
+      box(6, 30, 6, '#cbd5e1', 58, 15, 30, true); // tower
+      box(11, 5, 11, '#164e63', 58, 32, 30);
+      sign('برج المراقبة', 'مطار الرياض', 16, 58, 24, 26.8);
+      const parked1 = plane('#0e7490'); parked1.position.set(-38, 2.2, 24); g.add(parked1);
+      const parked2 = plane('#b31d25'); parked2.position.set(30, 2.2, 24); parked2.rotation.y = 0.15; g.add(parked2);
+      const flying = plane('#1447c8'); g.add(flying);
+      const landing = plane('#0d4f3c'); g.add(landing);
+      animatedObjects.push((elapsed) => {
+        // Takeoff loop: roll down runway, climb away, come back around
+        const t1 = (elapsed % 36) / 36;
+        const x1 = -115 + t1 * 330;
+        const climb = Math.max(0, t1 - 0.45) / 0.55;
+        flying.position.set(x1, 2.2 + climb * climb * 65, 0);
+        flying.rotation.z = climb * 0.32;
+        // Landing loop opposite phase
+        const t2 = ((elapsed + 18) % 36) / 36;
+        const x2 = 150 - t2 * 300;
+        const desc = Math.max(0, 1 - t2 / 0.55);
+        landing.position.set(x2, 2.2 + desc * desc * 55, -6);
+        landing.rotation.y = Math.PI;
+        landing.rotation.z = -desc * 0.18;
+      });
+    } else {
+      // Train station: building, platform, tracks, moving train
+      box(70, 13, 24, '#e7ddc9', 0, 6.5, -22, true);
+      box(76, 2, 28, '#0d4f3c', 0, 14, -22);
+      sign('محطة القطار 🚆', 'قطار الرياض · إلى المطار والدرعية', 40, 0, 10, -9.6);
+      box(150, 1.1, 7, '#9aa1a9', 0, 0.55, 2); // platform
+      for (const zz of [9, 11.4]) box(260, 0.18, 0.35, '#6b7280', 0, 0.2, zz);
+      for (let x = -126; x <= 126; x += 6) box(1.2, 0.12, 3.6, '#5b4632', x, 0.1, 10.2);
+      const train = new THREE.Group();
+      for (let i = 0; i < 4; i++) {
+        const car = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 3.4), M(i === 0 ? '#0d4f3c' : '#e8edf2', 0.35, 0.4));
+        car.position.set(i * 21 - 31.5, 2.6, 0); train.add(car);
+        const win = new THREE.Mesh(new THREE.BoxGeometry(18, 1.2, 3.5), M('#164e63', 0.2, 0.4));
+        win.position.set(i * 21 - 31.5, 3.4, 0); train.add(win);
+      }
+      train.position.set(0, 0, 10.2); g.add(train);
+      animatedObjects.push((elapsed) => {
+        const t = (elapsed % 44) / 44;
+        train.position.x = -190 + t * 380;
+      });
+    }
+    scene.add(g);
+    return;
+  }
 
   if (lm.type === 'kingdom_centre') {
     // ICONIC PARABOLIC ARCH SKYSCRAPER (Kingdom Centre Tower!)

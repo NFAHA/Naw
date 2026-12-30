@@ -591,6 +591,35 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     });
   }
 
+
+  // 6) PEOPLE EVERYWHERE: sidewalk crowds in every district (no deserted
+  // areas) + crosswalk pedestrians at the other signal intersections.
+  for (const gx of [-340, -160, 160, 340]) {
+    for (let z = -300; z <= 300; z += 75) {
+      if (Math.abs(z) < 30 || Math.abs(Math.abs(z) - 160) < 30) continue;
+      spawnPedestrian({ mode: 'line', axis: 'z', fixed: gx + 18.5, start: z, minPos: z - 34, maxPos: z + 34, dir: idx % 2 ? 1 : -1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 0, abaya: idx % 3 === 1, shemagh: idx % 5 === 0, idx: idx++ });
+      spawnPedestrian({ mode: 'line', axis: 'z', fixed: gx - 18.5, start: z + 20, minPos: z - 14, maxPos: z + 54, dir: idx % 2 ? -1 : 1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 1, abaya: idx % 3 === 2, shemagh: idx % 4 === 0, idx: idx++ });
+    }
+  }
+  for (const gz of [-340, -160, 160, 340]) {
+    for (let x = -300; x <= 300; x += 75) {
+      if (Math.abs(x) < 30 || Math.abs(Math.abs(x) - 160) < 30) continue;
+      spawnPedestrian({ mode: 'line', axis: 'x', fixed: gz + 18.5, start: x, minPos: x - 34, maxPos: x + 34, dir: idx % 2 ? 1 : -1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 0, abaya: idx % 3 === 1, shemagh: idx % 5 === 0, idx: idx++ });
+    }
+  }
+  // Airport / train station / lake crowds
+  for (let i = 0; i < 10; i++) {
+    spawnPedestrian({ mode: 'line', axis: 'x', fixed: -512, start: -600 + i * 9, minPos: -640, maxPos: -480, dir: i % 2 ? 1 : -1, speed: 1.5, thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++ });
+    spawnPedestrian({ mode: 'line', axis: 'x', fixed: 410, start: -470 + i * 11, minPos: -490, maxPos: -350, dir: i % 2 ? -1 : 1, speed: 1.5, thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++ });
+  }
+  // Crosswalks at ±160 intersections (signal-timed like the main one)
+  for (const inter of [[160, 0], [-160, 0], [0, 160], [0, -160], [160, 160], [-160, -160]] as const) {
+    for (let i = 0; i < 3; i++) {
+      spawnPedestrian({ mode: 'cross', axis: 'x', fixed: inter[1] + (i % 2 ? 20.2 : -20.2), start: inter[0] + (i % 2 ? -19.6 : 19.6), minPos: inter[0] - 19.6, maxPos: inter[0] + 19.6, dir: i % 2 ? 1 : -1, speed: 4.3, thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++ });
+      spawnPedestrian({ mode: 'cross', axis: 'z', fixed: inter[0] + (i % 2 ? -20.2 : 20.2), start: inter[1] + (i % 2 ? 19.6 : -19.6), minPos: inter[1] - 19.6, maxPos: inter[1] + 19.6, dir: i % 2 ? -1 : 1, speed: 4.3, thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++ });
+    }
+  }
+
   // ---- Natural pedestrian wander -------------------------------------
   // People pick a random destination in their area (sidewalk stretch,
   // plaza, shop front), stroll there at their own speed, pause, look

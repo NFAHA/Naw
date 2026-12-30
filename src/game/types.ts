@@ -111,7 +111,9 @@ export interface LandmarkDef {
     | 'kingdom_arena'
     | 'masmak'
     | 'national_museum'
-    | 'grand_mosque';
+    | 'grand_mosque'
+    | 'airport'
+    | 'train_station';
 }
 
 export interface BusinessDef {
@@ -297,6 +299,9 @@ export interface HudSnapshot {
   completedMissions: string[];
   waypoint: WaypointTarget | null;
   wantedLevel: number;
+  jailed: boolean;
+  bailCost: number;
+  arrestProgress: number; // 0..1 police catching you
   playerHp: number;
   vehicleDamage: number; // 0..100 for current/selected car
   weapon: WeaponId;

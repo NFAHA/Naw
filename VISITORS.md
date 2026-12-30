@@ -47,3 +47,36 @@ were not recorded).
   the namespace has a random suffix to make that unlikely.
 - Abacus keys expire after ~5.5 months without a hit; normal play keeps
   refreshing them.
+
+## Visitor names (private to Le, added 2026-12-30)
+
+Le asked to see WHO entered («خلها تطلع لك»). On game load, and when a
+player sets their online name, the game publishes one **retained** MQTT
+message per browser (re-published every 25s while the game is open,
+because the public broker does **not** retain messages — verified
+2026-12-30) to the secret-suffixed topic
+`apex-drop-riyadh/le-visitors-8f42kq/<browser-id>` on the same public
+broker as multiplayer (broker.emqx.io), payload
+`{"name": "...", "at": "<ISO time>"}`. Name = the player's chosen online
+name, or «زائر NNN» if they never set one. Nothing is shown in the game
+and other players never see this topic.
+
+Read the names any time:
+
+```bash
+python3 scripts/read-visitor-names.py 50
+# listens 50s, prints JSON list newest first:
+# [{"id": "...", "name": "...", "at": "..."}]
+```
+
+The `apex-drop-visitor-alert` hook polls every minute: it reads the
+counters and listens ~50s for visitor names, then alerts Le with the
+new name(s) plus total visitors/opens since counting started
+(2026-12-30). A visit shorter than the listen gap could be counted
+without its name being caught.
+
+Limits: a name is only what the player typed (or «زائر NNN») — it does
+not identify a real person. Retained messages live on a free public
+broker: anyone who knew the exact secret topic could read/spoof them
+(the random suffix makes that unlikely), and the broker may drop
+retained messages eventually. Best effort without an account/server.

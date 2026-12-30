@@ -416,7 +416,7 @@ export class GroundNavLine {
     this.chevronMat = new THREE.MeshBasicMaterial({
       map: chevronTexture(),
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.55,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
@@ -424,7 +424,7 @@ export class GroundNavLine {
     this.glowMat = new THREE.MeshBasicMaterial({
       color: '#0ea5e9',
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.07,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
@@ -518,8 +518,8 @@ export class GroundNavLine {
       this.group.visible = false;
       return;
     }
-    this.setGeometry(pts, 3.4, true);
-    this.setGeometry(pts, 2.2, false);
+    this.setGeometry(pts, 1.7, true);
+    this.setGeometry(pts, 1.15, false);
     this.group.visible = true;
   }
 
