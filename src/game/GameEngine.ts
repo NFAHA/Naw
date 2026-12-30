@@ -1930,9 +1930,12 @@ export class GameEngine {
   /** «ريسباون»: unstick the player (and car) onto the nearest safe road. */
   public respawnPlayer(): void {
     this.audio.unlock();
-    // الريسباون عند البيت دايمًا: بيت حي البحيرة (اشتريته أو لسا)
-    const spot = { x: HOME.doorX, z: 430, yaw: 0 }; // right at the house door, facing it
-    const res = this.resolveCollisions(spot.x, spot.z, 1.2, !!this.activeVehicle);
+    // الريسباون عند البيت نفسه، مو بالشارع: على رجوله عند باب البيت بالحوش،
+    // وبالسيارة داخل كراج بيته (أو قدّام الكراج إذا لسا ما اشترى البيت)
+    const spot = this.activeVehicle
+      ? { x: HOME.garageX, z: this.save.ownedHouse ? HOME.garageZ + 2 : HOME.doorZ - 2.5, yaw: Math.PI }
+      : { x: HOME.doorX, z: HOME.doorZ - 1.7, yaw: 0 }; // in the yard, facing the door
+    const res = { x: spot.x, z: spot.z };
     this.knockVx = 0;
     this.knockVz = 0;
     this.stuckTimer = 0;
@@ -1957,6 +1960,7 @@ export class GameEngine {
       this.playerVy = 0;
       this.playerYaw = spot.yaw;
       this.walkCamYaw = spot.yaw;
+      this.camYawOffset = 0;
       this.player.root.position.set(this.playerX, 0, this.playerZ);
       this.player.root.rotation.y = this.playerYaw;
     }
@@ -2747,7 +2751,7 @@ export class GameEngine {
           this.playerHp = 100;
           this.clearWanted('respawn');
           this.playerX = HOME.doorX;
-          this.playerZ = 430;
+          this.playerZ = HOME.doorZ - 1.7; // yard at his house door, not the street
           this.playerY = 0;
           this.playerYaw = 0;
           this.walkCamYaw = 0;

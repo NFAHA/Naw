@@ -473,8 +473,8 @@ export const SPAWN_CARS: Array<{
   yaw: number;
   color?: string;
 }> = [
-  // Hero white luxury sedan parked cleanly along east curb lane of King Fahd Blvd!
-  { vehicleId: 'sovereign', x: 11.8, z: 42, yaw: 0.12, color: '#f4f4f2' },
+  // Hero black Rolls-style luxury sedan on King Fahd Blvd
+  { vehicleId: 'sovereign', x: 11.8, z: 42, yaw: 0.12, color: '#15181e' },
   // Crimson sports exotic parked across the road on west curb lane
   { vehicleId: 'rosso_strada', x: -11.4, z: 32, yaw: 0.08 },
   { vehicleId: 'dune_cruiser', x: -34, z: 10, yaw: Math.PI / 2 },
@@ -491,7 +491,10 @@ export const SPAWN_CARS: Array<{
   { vehicleId: 'saqr_verde', x: -44, z: 22, yaw: Math.PI / 2 },
   { vehicleId: 'azraq_w16', x: 11.8, z: -38, yaw: 0 },
   // Parked inside the new parking lots (enterable/drivable)
-  { vehicleId: 'sovereign', x: 70, z: -50, yaw: Math.PI / 2, color: '#f4f4f2' },
+  { vehicleId: 'german_luxury', x: 70, z: -50, yaw: Math.PI / 2 },
+  { vehicleId: 'riyadh_sedan', x: 84, z: -50, yaw: Math.PI / 2 },
+  { vehicleId: 'riyadh_truck', x: -240, z: 182, yaw: Math.PI / 2 },
+  { vehicleId: 'german_sport', x: 254, z: -50, yaw: Math.PI / 2 },
   { vehicleId: 'regent_rover', x: 98, z: -30, yaw: Math.PI / 2 },
   { vehicleId: 'veloce_r88', x: 240, z: -50, yaw: Math.PI / 2 },
   { vehicleId: 'dune_cruiser', x: -268, z: 182, yaw: Math.PI / 2 },

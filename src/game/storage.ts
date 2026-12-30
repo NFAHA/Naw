@@ -15,7 +15,7 @@ export function getDefaultSave(): SaveData {
     xp: 480,
     ownedUpgrades: [],
     unlockedVehicles: VEHICLE_SPECS.filter((v) => v.unlockedByDefault).map((v) => v.id),
-    selectedVehicleId: 'sovereign',
+    selectedVehicleId: 'azraq_w16',
     vehicleColors,
     vehicleDamage: {},
     completedMissions: [],
@@ -46,6 +46,20 @@ export function getDefaultSave(): SaveData {
   };
 }
 
+// Old saves may carry the plain-white paint Le rejected — swap near-white
+// paints (except the police livery) for each car's new company-style colour.
+function migrateVehicleColors(
+  defaults: Record<string, string>,
+  saved: Record<string, string>
+): Record<string, string> {
+  const out = { ...defaults, ...saved };
+  const nearWhite = new Set(['#f4f4f2', '#f1efe8', '#e8eaed', '#eef0f3', '#f5f5f5', '#ffffff']);
+  for (const [id, hex] of Object.entries(out)) {
+    if (id !== 'interceptor' && nearWhite.has(hex.toLowerCase())) out[id] = defaults[id] ?? hex;
+  }
+  return out;
+}
+
 export function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -62,7 +76,7 @@ export function loadSave(): SaveData {
         Array.isArray(parsed.unlockedVehicles) && parsed.unlockedVehicles.length > 0
           ? Array.from(new Set([...def.unlockedVehicles, ...parsed.unlockedVehicles]))
           : def.unlockedVehicles,
-      vehicleColors: { ...def.vehicleColors, ...(parsed.vehicleColors ?? {}) },
+      vehicleColors: migrateVehicleColors(def.vehicleColors, parsed.vehicleColors ?? {}),
       vehicleDamage: { ...(parsed.vehicleDamage ?? {}) },
       completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
       ownedHouse: parsed.ownedHouse === true,
