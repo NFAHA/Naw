@@ -2498,10 +2498,15 @@ export class GameEngine {
       steerInput = THREE.MathUtils.clamp(steerInput, -1, 1);
 
       const damage01 = this.vehicleDamageOf(spec.id) / 100;
-      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.78); // 100% damage = barely limps to the workshop
+      // Damage must never trap the car at ~50 km/h in 2nd gear («ما تعشق
+      // غير الثاني»): even at 100% damage it keeps 55% of top speed and
+      // keeps shifting up through all gears; repair restores the rest.
+      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.45);
 
       if (throttle) {
-        v.speed += spec.physicsAccel * (1 - damage01 * 0.7) * dt * (this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] ? 0.35 + this.padThrottle * 0.65 : 1);
+        // Acceleration tapers near top speed but never stops before it.
+        const taper = 1 - Math.pow(Math.min(1, Math.max(0, v.speed) / Math.max(1, maxSpeedMs)), 2) * 0.55;
+        v.speed += spec.physicsAccel * (1 - damage01 * 0.4) * taper * dt * (this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] ? 0.35 + this.padThrottle * 0.65 : 1);
       } else if (brakeOrRev) {
         if (v.speed > 1.2) {
           v.speed -= spec.physicsBrake * dt;
@@ -3210,9 +3215,16 @@ export class GameEngine {
         gear = '1';
         rpmRatio = 0.15;
       } else {
-        const g = Math.min(7, 1 + Math.floor(speedKmh / 42));
-        gear = String(g);
-        rpmRatio = Math.min(1, 0.28 + ((speedKmh % 42) / 42) * 0.72);
+        // 7-speed gearbox: shift points as fractions of this car's top
+        // speed, so every car shifts 1→7 and reaches its spec top speed.
+        const top = this.activeVehicle.spec.topSpeed;
+        const bands = [0.12, 0.22, 0.34, 0.48, 0.64, 0.82, 1.01];
+        const frac = speedKmh / Math.max(1, top);
+        let g = bands.findIndex((b) => frac < b);
+        if (g < 0) g = 6;
+        gear = String(g + 1);
+        const lo = g === 0 ? 0 : bands[g - 1];
+        rpmRatio = Math.min(1, 0.25 + ((frac - lo) / Math.max(0.01, bands[g] - lo)) * 0.75);
       }
     }
 
