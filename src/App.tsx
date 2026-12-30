@@ -18,6 +18,7 @@ import {
   Eye,
   Moon,
   Pause,
+  Plane,
   Play,
   Plus,
   Radio,
@@ -51,6 +52,7 @@ import { RadioPanel } from './components/RadioPanel';
 import { TouchControls } from './components/TouchControls';
 import { RADIO_STATIONS } from './game/audio';
 import { GameEngine } from './game/GameEngine';
+import { CITIES, CITY_ORDER } from './game/otherCities';
 import { countVisit, reportVisitorName } from './game/visitors';
 import { HudSnapshot, TimeMode } from './game/types';
 
@@ -426,6 +428,7 @@ export default function App() {
                   { label: 'الإعدادات', icon: Settings, onClick: () => { setShowMenu(false); engine?.setScreen('settings'); } },
                   { label: 'استدعي سيارتي', icon: CarFront, onClick: () => { setShowMenu(false); engine?.summonCar(); } },
                   { label: 'بيتي 🏡', icon: MapPin, onClick: () => { setShowMenu(false); engine?.setCustomWaypoint({ id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت حي البحيرة 🏠', x: 600, z: 436.5, kind: 'custom' }); } },
+                  { label: 'المطار ✈️', icon: Plane, onClick: () => { setShowMenu(false); engine?.setWaypointToAirport(); } },
                   { label: 'ريسباون', icon: RotateCcw, onClick: () => { setShowMenu(false); engine?.respawnPlayer(); } },
                   { label: snap.timeMode === 'night' ? 'الليل' : snap.timeMode === 'sunset' ? 'الغروب' : snap.timeMode === 'day' ? 'النهار' : 'تلقائي', icon: snap.timeMode === 'night' ? Moon : snap.timeMode === 'sunset' ? Sunset : Sun, onClick: cycleTimeQuick },
                   { label: 'الكاميرا', icon: Camera, onClick: () => engine?.cycleCameraMode() },
@@ -1187,6 +1190,91 @@ export default function App() {
               كمّل اللعب
             </button>
           </div>
+        </div>
+      )}
+
+      {/* ==================== AIRPORT FLIGHT DESTINATION PICKER ==================== */}
+      {snap?.flightMenuOpen && !snap.flightState?.active && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4" dir="rtl">
+          <div className="w-full max-w-[440px] bg-gradient-to-b from-[#0b1930] to-[#060e1d] border-2 border-[#38bdf8]/75 rounded-2xl p-5 shadow-[0_24px_70px_rgba(0,0,0,0.85)]">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-[#38bdf8]/20 border border-[#38bdf8]/50 flex items-center justify-center">
+                  <Plane className="w-5 h-5 text-[#38bdf8]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-xl font-bold text-white leading-tight">بوابة المغادرة</h2>
+                  <p className="text-[11px] text-sky-300 font-semibold">أنت الحين في {CITIES[snap.currentCity].name} — اختر وجهتك</p>
+                </div>
+              </div>
+              <button
+                onClick={() => engine?.closeFlightMenu()}
+                aria-label="إغلاق"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              {CITY_ORDER.filter((id) => id !== snap.currentCity).map((id) => {
+                const c = CITIES[id];
+                return (
+                  <button
+                    key={id}
+                    onClick={() => engine?.flyToCity(id)}
+                    className="w-full text-right p-4 rounded-xl bg-[#0f223f] hover:bg-[#153159] border border-white/15 hover:border-[#38bdf8] transition cursor-pointer active:scale-[0.98] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-display text-lg font-bold text-white flex items-center gap-2">
+                        <span>{c.emoji}</span>
+                        <span>{c.name}</span>
+                        <span className="text-[11px] font-semibold text-sky-300">({c.airportName})</span>
+                      </div>
+                      <div className="text-xs text-slate-300 mt-1">{c.tagline}</div>
+                    </div>
+                    <span className="shrink-0 px-3 py-1.5 rounded-lg bg-[#38bdf8] text-[#061224] font-display font-bold text-xs">
+                      اركب الطيارة
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LIVE 3D FLIGHT CINEMATIC OVERLAY ==================== */}
+      {snap?.flightState?.active && (
+        <div
+          className={`fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-6 transition-opacity duration-500 ${
+            snap.flightState.progress > 0.44 && snap.flightState.progress < 0.54
+              ? 'bg-sky-100/85'
+              : 'bg-transparent'
+          }`}
+          dir="rtl"
+        >
+          <div className="mx-auto mt-4 bg-[#070f1e]/85 border border-[#38bdf8]/60 rounded-2xl px-5 py-3 text-center shadow-2xl">
+            <div className="font-display text-lg sm:text-xl font-bold text-white flex items-center justify-center gap-2">
+              <span>{CITIES[snap.flightState.from].emoji} {CITIES[snap.flightState.from].name}</span>
+              <Plane className="w-5 h-5 text-[#38bdf8]" />
+              <span>{CITIES[snap.flightState.to].emoji} {CITIES[snap.flightState.to].name}</span>
+            </div>
+            <div className="text-xs text-sky-300 font-semibold mt-0.5">
+              {snap.flightState.phase === 'takeoff'
+                ? 'جاري الإقلاع من المدرج…'
+                : snap.flightState.phase === 'cruise'
+                  ? 'في الأجواء باتجاه المدينة الجديدة…'
+                  : `جاري الهبوط في ${CITIES[snap.flightState.to].airportName}…`}
+            </div>
+            <div className="mt-2.5 h-2 w-60 sm:w-72 rounded-full bg-white/15 overflow-hidden relative">
+              <div
+                style={{ width: `${Math.round(snap.flightState.progress * 100)}%` }}
+                className="h-full bg-gradient-to-l from-[#38bdf8] to-[#facc15] rounded-full transition-all duration-100"
+              />
+            </div>
+          </div>
+          <div />
         </div>
       )}
     </div>

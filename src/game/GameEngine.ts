@@ -22,6 +22,7 @@ import {
   CameraMode,
   CharacterStyle,
   GameScreen,
+  CityId,
   GameSettings,
   HudSnapshot,
   InteractPrompt,
@@ -38,11 +39,13 @@ import { VoiceChat } from './voice';
 import { createWeatherSystem, WeatherSystem, WEATHER_LABELS } from './weather';
 import { getVehicleSpec, VEHICLE_SPECS } from './vehicleSpecs';
 import { BUSINESSES, getDistrictName, HOME, isOnDrivableSurface, JAIL, MILK_POINT, PLAYER_SPAWN, ROADS, SPAWN_CARS, WORLD_HALF_SIZE } from './worldData';
+import { buildFlightJet, buildOtherCities, CITIES, OtherCitiesSystem } from './otherCities';
 
 interface LiveVehicle {
   uid: number;
   spec: VehicleSpec;
   visual: VehicleVisual;
+  city: CityId;
   x: number;
   z: number;
   yaw: number;
@@ -180,6 +183,20 @@ export class GameEngine {
   private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
   private puzzleOpen = false;
   private puzzleStage = 0;
+  // Multi-city airport flight system (الرياض ↔ جدة ↔ دبي)
+  private otherCities!: OtherCitiesSystem;
+  private currentCity: CityId = 'riyadh';
+  private flightMenuOpen = false;
+  private flightJet!: THREE.Group;
+  private riyadhGateRing!: THREE.Mesh;
+  private flightState: {
+    active: boolean;
+    from: CityId;
+    to: CityId;
+    elapsed: number;
+    duration: number;
+    swapped: boolean;
+  } | null = null;
   // PlayStation / gamepad state
   private padConnected = false;
   private padName = '';
@@ -295,7 +312,7 @@ export class GameEngine {
 
     const aspect = (this.container.clientWidth || window.innerWidth) / Math.max(1, this.container.clientHeight || window.innerHeight);
     this.baseFov = GameEngine.fovForAspect(aspect);
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.6, 1500);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.6, 2600);
 
     // Zero-404 procedural texture library
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -308,6 +325,25 @@ export class GameEngine {
     this.city = buildRiyadhCity(this.scene, this.textures, this.isSoftwareGl);
     this.weather = createWeatherSystem(this.scene, this.city.roadMats);
 
+    // Build destination cities (جدة & دبي) + passenger jet for live flights
+    this.otherCities = buildOtherCities(this.scene, this.isSoftwareGl);
+    this.flightJet = buildFlightJet('#0e7490');
+    this.flightJet.visible = false;
+    this.scene.add(this.flightJet);
+    this.riyadhGateRing = new THREE.Mesh(
+      new THREE.TorusGeometry(6.2, 0.42, 10, 32),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.9 })
+    );
+    this.riyadhGateRing.rotation.x = Math.PI / 2;
+    this.riyadhGateRing.position.set(CITIES.riyadh.gateX, 0.35, CITIES.riyadh.gateZ);
+    this.scene.add(this.riyadhGateRing);
+    const gatePillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 2.5, 42, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+    );
+    gatePillar.position.set(CITIES.riyadh.gateX, 21, CITIES.riyadh.gateZ);
+    this.scene.add(gatePillar);
+
     // Traffic & pedestrians
     this.cityLife = createCityLife(this.scene, this.isSoftwareGl);
 
@@ -318,7 +354,16 @@ export class GameEngine {
     for (const sc of SPAWN_CARS) {
       const spec = getVehicleSpec(sc.vehicleId);
       const color = sc.color ?? this.save.vehicleColors[spec.id] ?? spec.defaultColor;
-      this.spawnVehicle(spec, sc.x, sc.z, sc.yaw, color);
+      this.spawnVehicle(spec, sc.x, sc.z, sc.yaw, color, 'riyadh');
+    }
+    // Spawn waiting arrival cars in Jeddah & Dubai
+    for (const cityId of ['jeddah', 'dubai'] as const) {
+      for (const sc of CITIES[cityId].parkedCars) {
+        const spec = getVehicleSpec(sc.vehicleId);
+        const color = sc.color ?? this.save.vehicleColors[spec.id] ?? spec.defaultColor;
+        const v = this.spawnVehicle(spec, sc.x, sc.z, sc.yaw, color, cityId);
+        v.visual.root.visible = false;
+      }
     }
 
     // Player character with customizable outfits, hats & hair!
@@ -381,16 +426,18 @@ export class GameEngine {
     }
   }
 
-  private spawnVehicle(spec: VehicleSpec, x: number, z: number, yaw: number, paintHex: string): LiveVehicle {
+  private spawnVehicle(spec: VehicleSpec, x: number, z: number, yaw: number, paintHex: string, city: CityId = this.currentCity): LiveVehicle {
     const visual = buildVehicleModel(spec, paintHex, this.textures.contactShadow, this.isSoftwareGl, this.textures.riyadhPlate);
     visual.setDamage((this.save.vehicleDamage?.[spec.id] ?? 0) / 100);
     visual.root.position.set(x, 0, z);
     visual.root.rotation.y = yaw;
+    visual.root.visible = city === this.currentCity;
     this.scene.add(visual.root);
     const v: LiveVehicle = {
       uid: ++this.vehicleUidSeq,
       spec,
       visual,
+      city,
       x,
       z,
       yaw,
@@ -1451,6 +1498,10 @@ export class GameEngine {
       this.repairCurrentVehicle();
       return;
     }
+    if (this.interactPrompt?.type === 'airport_gate') {
+      this.openFlightMenu();
+      return;
+    }
     if (this.activeVehicle) {
       this.exitVehicle();
       return;
@@ -1540,6 +1591,63 @@ export class GameEngine {
       }
     }
     this.pushSnapshot();
+  }
+
+  public openFlightMenu(): void {
+    this.audio.unlock();
+    this.audio.playButtonClick();
+    this.flightMenuOpen = true;
+    this.pushSnapshot();
+  }
+
+  public closeFlightMenu(): void {
+    this.flightMenuOpen = false;
+    this.pushSnapshot();
+  }
+
+  public setWaypointToAirport(): void {
+    const meta = CITIES[this.currentCity];
+    this.setCustomWaypoint({
+      id: `airport_${this.currentCity}`,
+      name: `${meta.airportName} ✈️`,
+      x: meta.gateX,
+      z: meta.gateZ,
+      kind: 'custom',
+    });
+    this.showToast(`اتجه إلى ${meta.airportName} ✈️`, 'الخط الأرضي يوديك لبوابة الصعود للطيارة', 'info');
+  }
+
+  /** Board the passenger jet and fly cinematically to another city! */
+  public flyToCity(dest: CityId): void {
+    if (dest === this.currentCity || this.flightState?.active) return;
+    this.audio.unlock();
+    this.flightMenuOpen = false;
+    if (this.activeVehicle) this.exitVehicle();
+    this.clearWanted('respawn');
+    this.flightState = {
+      active: true,
+      from: this.currentCity,
+      to: dest,
+      elapsed: 0,
+      duration: 5.4,
+      swapped: false,
+    };
+    this.flightJet.visible = true;
+    this.player.root.visible = false;
+    this.insideBusinessName = null;
+    this.customWaypoint = null;
+    this.audio.playMissionComplete();
+    this.showToast(`أقلعت الرحلة إلى ${CITIES[dest].name} ✈️`, 'استعد للهبوط على مدرج المدينة الجديدة!', 'gold');
+    this.pushSnapshot();
+  }
+
+  private applyCityVisibility(city: CityId): void {
+    this.currentCity = city;
+    this.otherCities.update(this.elapsed, city);
+    for (const v of this.vehicles) {
+      v.visual.root.visible = v.city === city;
+    }
+    this.riyadhGateRing.visible = city === 'riyadh';
   }
 
   private completeMissionByAction(action: 'bank_visit' | 'rob_store' | 'escape_heat'): void {
@@ -2000,12 +2108,15 @@ export class GameEngine {
     );
   }
 
-  /** «ريسباون»: return inside your house (or driveway outside your garage when driving). */
+  /** «ريسباون»: return inside your house in Riyadh (or current city's airport when abroad). */
   public respawnPlayer(): void {
     this.audio.unlock();
-    const spot = this.activeVehicle
-      ? { x: HOME.garageX, z: HOME.garageZ - 5.5, yaw: Math.PI }
-      : { x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z, yaw: PLAYER_SPAWN.yaw };
+    const meta = CITIES[this.currentCity];
+    const spot = this.currentCity === 'riyadh'
+      ? (this.activeVehicle
+          ? { x: HOME.garageX, z: HOME.garageZ - 5.5, yaw: Math.PI }
+          : { x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z, yaw: PLAYER_SPAWN.yaw })
+      : { x: meta.arrivalX, z: meta.arrivalZ, yaw: meta.arrivalYaw };
     const res = { x: spot.x, z: spot.z };
     this.knockVx = 0;
     this.knockVz = 0;
@@ -2237,13 +2348,19 @@ export class GameEngine {
     this.toastTimer = 3.8;
   }
 
-  // --- Collision Resolution (smooth wall sliding) ---
+  // --- Collision Resolution (smooth wall sliding, city-scoped!) ---
   private resolveCollisions(x: number, z: number, radius: number, forVehicle = false): { x: number; z: number; hit: boolean } {
-    let rx = THREE.MathUtils.clamp(x, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
-    let rz = THREE.MathUtils.clamp(z, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
+    const meta = CITIES[this.currentCity];
+    const margin = 20;
+    let rx = THREE.MathUtils.clamp(x, meta.centerX - meta.halfSize + margin, meta.centerX + meta.halfSize - margin);
+    let rz = THREE.MathUtils.clamp(z, meta.centerZ - meta.halfSize + margin, meta.centerZ + meta.halfSize - margin);
     let hit = rx !== x || rz !== z;
 
-    for (const b of this.city.collidersBox) {
+    const activeBoxes = this.currentCity === 'riyadh'
+      ? this.city.collidersBox
+      : this.otherCities.colliders[this.currentCity];
+
+    for (const b of activeBoxes) {
       if (b.vehicleOnly && !forVehicle) continue;
       const cx = THREE.MathUtils.clamp(rx, b.minX, b.maxX);
       const cz = THREE.MathUtils.clamp(rz, b.minZ, b.maxZ);
@@ -2538,13 +2655,62 @@ export class GameEngine {
       }
       this.pollGamepad(dt);
 
-      if (this.screen === 'playing') {
+      if (this.flightState?.active) {
+        this.flightState.elapsed += dt;
+        const p = Math.min(1, this.flightState.elapsed / this.flightState.duration);
+        if (p >= 0.48 && !this.flightState.swapped) {
+          this.flightState.swapped = true;
+          this.applyCityVisibility(this.flightState.to);
+        }
+        const stageMeta = CITIES[p < 0.48 ? this.flightState.from : this.flightState.to];
+        if (p < 0.48) {
+          const t = p / 0.48;
+          const climb = Math.max(0, t - 0.35) / 0.65;
+          const jx = THREE.MathUtils.lerp(stageMeta.runwayStartX, stageMeta.runwayEndX + 180, t);
+          const jy = stageMeta.runwayY + climb * climb * 115;
+          this.flightJet.position.set(jx, jy, stageMeta.runwayZ);
+          this.flightJet.rotation.set(0, 0, climb * 0.34);
+        } else {
+          const t = (p - 0.48) / 0.52;
+          const desc = Math.max(0, 1 - t / 0.85);
+          const jx = THREE.MathUtils.lerp(stageMeta.runwayStartX - 180, stageMeta.runwayEndX - 15, t);
+          const jy = stageMeta.runwayY + desc * desc * 110;
+          this.flightJet.position.set(jx, jy, stageMeta.runwayZ);
+          this.flightJet.rotation.set(0, 0, -desc * 0.22);
+        }
+        if (p >= 1) {
+          const dest = this.flightState.to;
+          const dm = CITIES[dest];
+          this.flightState = null;
+          this.flightJet.visible = false;
+          this.player.root.visible = true;
+          this.playerX = dm.arrivalX;
+          this.playerZ = dm.arrivalZ;
+          this.playerY = 0;
+          this.playerYaw = dm.arrivalYaw;
+          this.walkCamYaw = dm.arrivalYaw;
+          this.camYawOffset = 0;
+          this.player.root.position.set(this.playerX, 0, this.playerZ);
+          this.player.root.rotation.y = this.playerYaw;
+          this.audio.playMissionComplete();
+          this.showToast(`أهلاً بك في ${dm.name} ${dm.emoji}`, `${dm.airportName} — سياراتك تنتظرك برا!`, 'gold');
+          this.pushSnapshot();
+        }
+      } else if (this.screen === 'playing') {
         this.updateGameplay(dt);
       }
 
-      // Animate traffic & pedestrians
-      this.cityLife.update(dt, focusX, focusZ, this.city.signalPhase(this.elapsed), this.nightFactor, this.elapsed,
-        this.vehicles.map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, hl: v.spec.length / 2, hw: v.spec.width / 2 })));
+      this.otherCities.update(this.elapsed, this.currentCity);
+      if (this.riyadhGateRing) {
+        const gs = 0.92 + Math.sin(this.elapsed * 3.8) * 0.1;
+        this.riyadhGateRing.scale.set(gs, gs, 1);
+      }
+
+      // Animate traffic & pedestrians when in Riyadh
+      if (this.currentCity === 'riyadh' && !this.flightState?.active) {
+        this.cityLife.update(dt, focusX, focusZ, this.city.signalPhase(this.elapsed), this.nightFactor, this.elapsed,
+          this.vehicles.filter((v) => v.city === 'riyadh').map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, hl: v.spec.length / 2, hw: v.spec.width / 2 })));
+      }
       if (this.crashCooldown > 0) this.crashCooldown -= dt;
       this.updateSparks(dt);
 
@@ -2713,40 +2879,36 @@ export class GameEngine {
         if (r.hit) break;
       }
 
-      // SIDEWALK CURB: mounting the curb is allowed but slow and bumpy, so
-      // the car can always climb off again — it must NEVER get trapped on
-      // the sidewalk (الرصيف) with steering dead. Fast approaches slide
-      // along the curb instead of ploughing through crowds.
-      const curbMargin = Math.max(1.0, spec.width * 0.5);
-      const onRoadNow = isOnDrivableSurface(v.x, v.z, curbMargin);
-      const onRoadNext = isOnDrivableSurface(res.x, res.z, curbMargin);
-      if (!onRoadNext && onRoadNow && Math.abs(v.speed) > 9) {
-        // Fast: slide along the curb edge
-        if (isOnDrivableSurface(res.x, v.z, curbMargin)) {
-          res = { x: res.x, z: v.z, hit: true };
-          v.vz *= -0.1;
-          v.speed *= 0.92;
-        } else if (isOnDrivableSurface(v.x, res.z, curbMargin)) {
-          res = { x: v.x, z: res.z, hit: true };
-          v.vx *= -0.1;
-          v.speed *= 0.92;
-        } else {
-          // Head-on into the curb at speed: scrub speed but keep creeping
-          v.speed = Math.sign(v.speed) * Math.min(Math.abs(v.speed), 4.5);
-          v.vx *= 0.45;
-          v.vz *= 0.45;
+      // SIDEWALK CURB check applies in Riyadh street grid; Jeddah & Dubai are open boulevards.
+      if (this.currentCity === 'riyadh') {
+        const curbMargin = Math.max(1.0, spec.width * 0.5);
+        const onRoadNow = isOnDrivableSurface(v.x, v.z, curbMargin);
+        const onRoadNext = isOnDrivableSurface(res.x, res.z, curbMargin);
+        if (!onRoadNext && onRoadNow && Math.abs(v.speed) > 9) {
+          if (isOnDrivableSurface(res.x, v.z, curbMargin)) {
+            res = { x: res.x, z: v.z, hit: true };
+            v.vz *= -0.1;
+            v.speed *= 0.92;
+          } else if (isOnDrivableSurface(v.x, res.z, curbMargin)) {
+            res = { x: v.x, z: res.z, hit: true };
+            v.vx *= -0.1;
+            v.speed *= 0.92;
+          } else {
+            v.speed = Math.sign(v.speed) * Math.min(Math.abs(v.speed), 4.5);
+            v.vx *= 0.45;
+            v.vz *= 0.45;
+          }
+        } else if (!onRoadNext) {
+          const crawl = 5.5;
+          if (Math.abs(v.speed) > crawl) v.speed = Math.sign(v.speed) * crawl;
         }
-      } else if (!onRoadNext) {
-        // Slow / already on the sidewalk: curb climb — crawl, don't freeze.
-        const crawl = 5.5;
-        if (Math.abs(v.speed) > crawl) v.speed = Math.sign(v.speed) * crawl;
       }
 
       // UNSTUCK ASSIST: throttle/reverse held but barely moving (wedged on a
       // curb, pole or wall) -> gentle nudge toward the nearest road point,
       // and steering works at crawl speed so you can always turn out.
       const tryingToMove = throttle || brakeOrRev;
-      if (tryingToMove && Math.abs(v.speed) < 1.1) {
+      if (this.currentCity === 'riyadh' && tryingToMove && Math.abs(v.speed) < 1.1) {
         this.stuckTimer += dt;
         if (this.stuckTimer > 0.7) {
           const spot = this.nearestRoadPoint(v.x, v.z);
@@ -2964,6 +3126,18 @@ export class GameEngine {
         return;
       }
     }
+    // Airport boarding gate (accessible both on foot AND driving!)
+    const curAirport = CITIES[this.currentCity];
+    const distGate = Math.hypot(this.playerX - curAirport.gateX, this.playerZ - curAirport.gateZ);
+    if (distGate < (this.activeVehicle ? 16 : 12)) {
+      this.interactPrompt = {
+        type: 'airport_gate',
+        label: 'اركب الطيارة وسافر ✈️',
+        sublabel: this.currentCity === 'riyadh' ? 'سافر إلى جدة أو دبي' : 'ارجع للرياض أو سافر لمدينة ثانية',
+        targetId: curAirport.id,
+      };
+      return;
+    }
     if (this.activeVehicle) {
       this.interactPrompt = null;
       return;
@@ -3058,10 +3232,11 @@ export class GameEngine {
       }
     }
 
-    // Check nearest vehicle
+    // Check nearest vehicle in the current city
     let bestCar: LiveVehicle | null = null;
     let bestCarDist = 5.4;
     for (const v of this.vehicles) {
+      if (v.city !== this.currentCity) continue;
       const d = Math.hypot(this.playerX - v.x, this.playerZ - v.z);
       if (d < bestCarDist) {
         bestCarDist = d;
@@ -3144,6 +3319,16 @@ export class GameEngine {
   }
 
   private updateCamera(dt: number): void {
+    if (this.flightState?.active) {
+      // Sweeping cinematic wing-follow camera behind our departing/arriving passenger jet!
+      const jp = this.flightJet.position;
+      const p = this.flightState.elapsed / this.flightState.duration;
+      _camDesired.set(jp.x - 36, jp.y + 12, jp.z + 24 + Math.sin(p * Math.PI) * 14);
+      this.camera.position.lerp(_camDesired, Math.min(1, dt * 4.5));
+      _camTarget.set(jp.x + 14, jp.y + 2, jp.z);
+      this.camera.lookAt(_camTarget);
+      return;
+    }
     if (this.screen === 'menu') {
       // Hero twilight boulevard shot matching the iconic Riyadh showcase!
       const t = this.elapsed * 0.25;
@@ -3431,7 +3616,7 @@ export class GameEngine {
       storeRobbedCooldown: Math.ceil(this.storeRobbedCooldown),
       radio: { ...this.audio.radioState },
       fpsEstimate: this.fpsEstimate,
-      districtName: getDistrictName(this.playerX, this.playerZ),
+      districtName: this.otherCities.getDistrict(this.currentCity, this.playerX, this.playerZ) ?? getDistrictName(this.playerX, this.playerZ),
       toast: this.currentToast ? { ...this.currentToast } : null,
       missionCompleteCard: this.missionCompleteCard ? { ...this.missionCompleteCard } : null,
       onlineStatus: this.onlineStatus,
@@ -3454,6 +3639,21 @@ export class GameEngine {
       voice: this.voice
         ? this.voice.snapshot(this.mp ? this.mp.name : '')
         : { status: 'off', muted: false, talkingNames: [], peerCount: 0, error: '' },
+      currentCity: this.currentCity,
+      flightMenuOpen: this.flightMenuOpen,
+      flightState: this.flightState
+        ? {
+            active: true,
+            from: this.flightState.from,
+            to: this.flightState.to,
+            progress: Math.min(1, this.flightState.elapsed / this.flightState.duration),
+            phase: this.flightState.elapsed / this.flightState.duration < 0.44
+              ? 'takeoff'
+              : this.flightState.elapsed / this.flightState.duration < 0.56
+                ? 'cruise'
+                : 'landing',
+          }
+        : null,
     });
   }
 

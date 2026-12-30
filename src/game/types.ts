@@ -237,8 +237,10 @@ export interface GameSettings {
   audio: AudioSettings;
 }
 
+export type CityId = 'riyadh' | 'jeddah' | 'dubai';
+
 export interface InteractPrompt {
-  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task' | 'take_milk' | 'buy_house' | 'sleep_bed' | 'neighbor';
+  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task' | 'take_milk' | 'buy_house' | 'sleep_bed' | 'neighbor' | 'airport_gate';
   label: string;
   sublabel?: string;
   targetId: string;
@@ -335,6 +337,15 @@ export interface HudSnapshot {
     peerCount: number;
     error: string;
   };
+  currentCity: CityId;
+  flightMenuOpen: boolean;
+  flightState: {
+    active: boolean;
+    from: CityId;
+    to: CityId;
+    progress: number;
+    phase: 'takeoff' | 'cruise' | 'landing';
+  } | null;
 }
 
 export interface TouchInputState {
