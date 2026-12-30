@@ -506,8 +506,7 @@ function buildFloatingRoadArrow(): { group: THREE.Group; mat: THREE.MeshBasicMat
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.28, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05 });
-  geo.rotateX(Math.PI / 2); // Lie flat pointing toward -Z; we rotate Y to align with (dirX, dirZ)
-  geo.rotateY(Math.PI); // Now tip points along +Z!
+  geo.rotateX(Math.PI / 2); // Lie flat, tip along +Z; rotation.y=atan2(dirX,dirZ) aligns +Z with travel direction
   const mat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.94 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = false;

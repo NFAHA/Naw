@@ -693,8 +693,8 @@ export class GameEngine {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })
     );
-    sprite.scale.set(3.4, 0.85, 1);
-    sprite.position.y = 2.55;
+    sprite.scale.set(1.35, 0.34, 1);
+    sprite.position.y = 2.32;
     return { sprite, tex };
   }
 
@@ -795,7 +795,7 @@ export class GameEngine {
           rp.car.setLights(this.nightFactor > 0.35, false, this.nightFactor);
         }
         rp.char.root.visible = true;
-        rp.nameSprite.position.y = 3.1;
+        rp.nameSprite.position.y = 2.75;
         // hide the standing body while driving, keep the name tag visible
         rp.char.updateAnimation(dt, 0, false, true, true);
       } else {
@@ -804,7 +804,7 @@ export class GameEngine {
           rp.car = null;
           rp.carKey = '';
         }
-        rp.nameSprite.position.y = 2.55;
+        rp.nameSprite.position.y = 2.32;
         rp.char.updateAnimation(dt, rp.speedEst, rp.speedEst > 6, true, false);
       }
     }
@@ -2418,6 +2418,59 @@ export class GameEngine {
         const push = minDist - d;
         rx += (dx / d) * push;
         rz += (dz / d) * push;
+      }
+    }
+
+    // On foot, cars are solid too: never walk/stand inside a car body
+    // («السيارة تدخل فيني»). Push the player circle out of every vehicle
+    // OBB (parked, police, traffic) along the shallowest exit.
+    if (!forVehicle) {
+      const pushOutOfCar = (cx: number, cz: number, yaw: number, hl: number, hw: number) => {
+        const dx = rx - cx;
+        const dz = rz - cz;
+        if (dx * dx + dz * dz > (hl + radius + 1) * (hl + radius + 1)) return;
+        const fx = Math.sin(yaw);
+        const fz = Math.cos(yaw);
+        const sx = Math.cos(yaw);
+        const sz = -Math.sin(yaw);
+        const lx = dx * sx + dz * sz; // lateral
+        const lz = dx * fx + dz * fz; // longitudinal
+        const qx = THREE.MathUtils.clamp(lx, -hw, hw);
+        const qz = THREE.MathUtils.clamp(lz, -hl, hl);
+        const ex = lx - qx;
+        const ez = lz - qz;
+        const dSq = ex * ex + ez * ez;
+        if (dSq > radius * radius) return;
+        hit = true;
+        if (dSq > 0.0001) {
+          const d = Math.sqrt(dSq);
+          const push = radius - d;
+          rx += ((ex / d) * sx + (ez / d) * fx) * push;
+          rz += ((ex / d) * sz + (ez / d) * fz) * push;
+        } else {
+          // Centre inside the car: exit through the nearest side
+          const dl = lx + hw;
+          const dr = hw - lx;
+          const db = lz + hl;
+          const df = hl - lz;
+          const m = Math.min(dl, dr, db, df);
+          let nlx = lx;
+          let nlz = lz;
+          if (m === dl) nlx = -hw - radius;
+          else if (m === dr) nlx = hw + radius;
+          else if (m === db) nlz = -hl - radius;
+          else nlz = hl + radius;
+          rx = cx + nlx * sx + nlz * fx;
+          rz = cz + nlx * sz + nlz * fz;
+        }
+      };
+      for (const v of this.vehicles) {
+        if (v === this.activeVehicle) continue;
+        const h = this.vehicleHalf(v);
+        pushOutOfCar(v.x, v.z, v.yaw, h.hl, h.hw);
+      }
+      for (const tc of this.cityLife?.getTrafficColliders() ?? []) {
+        pushOutOfCar(tc.x, tc.z, tc.yaw, tc.hl, tc.hw);
       }
     }
 

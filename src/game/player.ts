@@ -129,17 +129,17 @@ export function buildPlayerCharacter(
   // --- HAIR STYLE GROUPS ---
   const hairSpikyGroup = new THREE.Group();
   const hairBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.46), hairMat);
-  hairBase.position.set(0, 0.16, -0.02);
+  hairBase.position.set(0, 0.12, -0.02);
   const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.14), hairMat);
   hairBack.position.set(0, 0.02, -0.18);
   hairSpikyGroup.add(hairBase, hairBack);
   const spikeOffsets = [
-    { x: -0.15, y: 0.29, z: -0.06, rz: 0.35, rx: -0.25 },
-    { x: 0.0, y: 0.32, z: -0.02, rz: 0.05, rx: -0.35 },
-    { x: 0.15, y: 0.29, z: -0.08, rz: -0.32, rx: -0.22 },
-    { x: -0.12, y: 0.28, z: 0.1, rz: 0.25, rx: 0.3 },
-    { x: 0.12, y: 0.27, z: 0.12, rz: -0.28, rx: 0.32 },
-    { x: 0.0, y: 0.25, z: 0.19, rz: 0.0, rx: 0.45 },
+    { x: -0.15, y: 0.24, z: -0.06, rz: 0.35, rx: -0.25 },
+    { x: 0.0, y: 0.27, z: -0.02, rz: 0.05, rx: -0.35 },
+    { x: 0.15, y: 0.24, z: -0.08, rz: -0.32, rx: -0.22 },
+    { x: -0.12, y: 0.23, z: 0.1, rz: 0.25, rx: 0.3 },
+    { x: 0.12, y: 0.22, z: 0.12, rz: -0.28, rx: 0.32 },
+    { x: 0.0, y: 0.2, z: 0.19, rz: 0.0, rx: 0.45 },
   ];
   for (const sp of spikeOffsets) {
     const spike = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 5), hairMat);
@@ -151,7 +151,7 @@ export function buildPlayerCharacter(
 
   const hairShortGroup = new THREE.Group();
   const shortTop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.45), hairMat);
-  shortTop.position.set(0, 0.18, -0.01);
+  shortTop.position.set(0, 0.14, -0.01);
   const shortBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.1), hairMat);
   shortBack.position.set(0, 0.05, -0.19);
   hairShortGroup.add(shortTop, shortBack);
@@ -160,7 +160,7 @@ export function buildPlayerCharacter(
 
   const hairWavyGroup = new THREE.Group();
   const wavyCrown = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.2, 0.48), hairMat);
-  wavyCrown.position.set(0, 0.18, 0);
+  wavyCrown.position.set(0, 0.14, 0);
   const wavyFront = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.44, 10), hairMat);
   wavyFront.rotation.z = Math.PI / 2;
   wavyFront.position.set(0, 0.24, 0.14);
@@ -172,7 +172,7 @@ export function buildPlayerCharacter(
 
   const hairBuzzGroup = new THREE.Group();
   const buzzCap = new THREE.Mesh(new THREE.BoxGeometry(0.435, 0.1, 0.435), hairMat);
-  buzzCap.position.set(0, 0.19, -0.01);
+  buzzCap.position.set(0, 0.16, -0.01);
   hairBuzzGroup.add(buzzCap);
   hairBuzzGroup.visible = false;
   headGroup.add(hairBuzzGroup);
