@@ -5,7 +5,6 @@ import {
   BUSINESSES,
   HOME,
   LAKE,
-  INTERSECTIONS,
   JAIL,
   LANDMARKS,
   PARKS,
@@ -196,94 +195,120 @@ export function buildRiyadhCity(
     scene.add(dune);
   }
 
-  // 2. Road Network (offset above base to prevent Z-fighting)
-  for (const r of ROADS) {
-    const geo =
-      r.axis === 'z'
-        ? new THREE.PlaneGeometry(r.width, r.length)
-        : new THREE.PlaneGeometry(r.width, r.length);
-    const mat = r.isHighway ? highwayMat.clone() : roadMat.clone();
-    if (mat.map) {
-      mat.map = mat.map.clone();
-      mat.map.repeat.set(1, Math.max(4, Math.round(r.length / 42)));
-      mat.map.needsUpdate = true;
+  // 2. Road Network — intersections derived from the actual road grid so
+  // EVERY crossing is treated: lane markings stop before the junction,
+  // crosswalks sit across the real road width, and nothing overlaps.
+  interface Crossing { x: number; z: number; nsWidth: number; ewWidth: number }
+  const crossings: Crossing[] = [];
+  for (const ns of ROADS.filter((r) => r.axis === 'z')) {
+    for (const ew of ROADS.filter((r) => r.axis === 'x')) {
+      if (Math.abs(ns.x - ew.x) > ew.length / 2 || Math.abs(ew.z - ns.z) > ns.length / 2) continue;
+      if (ROUNDABOUTS.some((rb) => Math.abs(rb.x - ns.x) < 1 && Math.abs(rb.z - ew.z) < 1)) continue;
+      crossings.push({ x: ns.x, z: ew.z, nsWidth: ns.width, ewWidth: ew.width });
     }
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    if (r.axis === 'x') mesh.rotation.z = Math.PI / 2;
-    mesh.position.set(r.x, r.isHighway ? 0.045 : 0.04, r.z);
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+  }
+  const CROSSWALK_DEPTH = 4.6; // zebra band depth along the road
+  const junctionHalfAlong = (r: (typeof ROADS)[number], c: Crossing) =>
+    (r.axis === 'z' ? c.ewWidth : c.nsWidth) / 2 + CROSSWALK_DEPTH + 1.2;
 
-    // Raised sidewalks + Saudi black/yellow curbs on BOTH sides of every road,
-    // segmented so they stop at intersections and roundabouts (no overlap/z-fight).
-    {
-      const halfLen = r.length / 2;
-      const blocked: Array<[number, number]> = [];
-      for (const inter of INTERSECTIONS) {
-        const along = r.axis === 'z' ? inter.z - r.z : inter.x - r.x;
-        const across = r.axis === 'z' ? inter.x - r.x : inter.z - r.z;
-        if (Math.abs(across) < r.width / 2 + 14 && Math.abs(along) < halfLen) {
-          blocked.push([along - inter.size / 2 - 6, along + inter.size / 2 + 6]);
-        }
-      }
-      for (const rb of ROUNDABOUTS) {
-        const along = r.axis === 'z' ? rb.z - r.z : rb.x - r.x;
-        const across = r.axis === 'z' ? rb.x - r.x : rb.z - r.z;
-        if (Math.abs(across) < rb.outerRadius + 8 && Math.abs(along) < halfLen) {
-          blocked.push([along - rb.outerRadius - 4, along + rb.outerRadius + 4]);
-        }
-      }
-      blocked.sort((a, b) => a[0] - b[0]);
-      const segments: Array<[number, number]> = [];
-      let cursor = -halfLen;
-      for (const [b0, b1] of blocked) {
-        if (b0 > cursor + 4) segments.push([cursor, Math.min(b0, halfLen)]);
-        cursor = Math.max(cursor, b1);
-      }
-      if (cursor < halfLen - 4) segments.push([cursor, halfLen]);
+  for (const r of ROADS) {
+    const halfLen = r.length / 2;
+    // Plain asphalt base for the full length (clean joins under junctions)
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(r.width, r.length), asphaltPlainMat);
+    base.rotation.x = -Math.PI / 2;
+    if (r.axis === 'x') base.rotation.z = Math.PI / 2;
+    base.position.set(r.x, 0.04, r.z);
+    base.receiveShadow = true;
+    scene.add(base);
 
-      const walkW = r.isHighway ? 4.2 : 3.4;
-      for (const [a0, a1] of segments) {
-        const segLen = a1 - a0;
-        const mid = (a0 + a1) / 2;
-        for (const side of [-1, 1]) {
-          const walkMat = sidewalkMat.clone();
-          if (walkMat.map) {
-            walkMat.map = walkMat.map.clone();
-            walkMat.map.repeat.set(1, Math.max(2, Math.round(segLen / 7)));
-            walkMat.map.needsUpdate = true;
-          }
-          const walkGeo = r.axis === 'z'
-            ? new THREE.BoxGeometry(walkW, 0.18, segLen)
-            : new THREE.BoxGeometry(segLen, 0.18, walkW);
-          const walk = new THREE.Mesh(walkGeo, walkMat);
-          const off = r.width / 2 + walkW / 2 + 0.28;
-          if (r.axis === 'z') walk.position.set(r.x + side * off, 0.09, r.z + mid);
-          else walk.position.set(r.x + mid, 0.09, r.z + side * off);
-          walk.receiveShadow = true;
-          scene.add(walk);
+    // Blocked spans along this road: junctions + roundabouts
+    const blocked: Array<[number, number]> = [];
+    for (const c of crossings) {
+      const along = r.axis === 'z' ? c.z - r.z : c.x - r.x;
+      const across = r.axis === 'z' ? c.x - r.x : c.z - r.z;
+      if (Math.abs(across) < 1 && Math.abs(along) < halfLen) {
+        const h = junctionHalfAlong(r, c);
+        blocked.push([along - h, along + h]);
+      }
+    }
+    for (const rb of ROUNDABOUTS) {
+      const along = r.axis === 'z' ? rb.z - r.z : rb.x - r.x;
+      const across = r.axis === 'z' ? rb.x - r.x : rb.z - r.z;
+      if (Math.abs(across) < rb.outerRadius + 8 && Math.abs(along) < halfLen) {
+        blocked.push([along - rb.outerRadius - 4, along + rb.outerRadius + 4]);
+      }
+    }
+    blocked.sort((a, b) => a[0] - b[0]);
+    const segments: Array<[number, number]> = [];
+    let cursor = -halfLen;
+    for (const [b0, b1] of blocked) {
+      if (b0 > cursor + 3) segments.push([cursor, Math.min(b0, halfLen)]);
+      cursor = Math.max(cursor, b1);
+    }
+    if (cursor < halfLen - 3) segments.push([cursor, halfLen]);
 
-          const curbMat = new THREE.MeshStandardMaterial({ map: textures.curbStripe.clone(), roughness: 0.65 });
-          if (curbMat.map) {
-            curbMat.map.repeat.set(Math.max(2, Math.round(segLen / 3.2)), 1);
-            curbMat.map.needsUpdate = true;
-          }
-          const curbGeo = r.axis === 'z'
-            ? new THREE.BoxGeometry(0.55, 0.3, segLen)
-            : new THREE.BoxGeometry(segLen, 0.3, 0.55);
-          const curb = new THREE.Mesh(curbGeo, curbMat);
-          const coff = r.width / 2 + 0.28;
-          if (r.axis === 'z') curb.position.set(r.x + side * coff, 0.15, r.z + mid);
-          else curb.position.set(r.x + mid, 0.15, r.z + side * coff);
-          curb.receiveShadow = true;
-          scene.add(curb);
+    // Lane-marked asphalt only between junctions (lines stop at crossings)
+    for (const [a0, a1] of segments) {
+      const segLen = a1 - a0;
+      const mid = (a0 + a1) / 2;
+      const mat = r.isHighway ? highwayMat.clone() : roadMat.clone();
+      if (mat.map) {
+        mat.map = mat.map.clone();
+        mat.map.repeat.set(1, Math.max(1, Math.round(segLen / 42)));
+        mat.map.needsUpdate = true;
+      }
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(r.width, segLen), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      if (r.axis === 'x') mesh.rotation.z = Math.PI / 2;
+      if (r.axis === 'z') mesh.position.set(r.x, 0.045, r.z + mid);
+      else mesh.position.set(r.x + mid, 0.045, r.z);
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
+
+    // Raised sidewalks + Saudi black/yellow curbs, segmented at junctions
+    const walkW = r.isHighway ? 4.2 : 3.4;
+    for (const [a0, a1] of segments) {
+      const segLen = a1 - a0;
+      const mid = (a0 + a1) / 2;
+      for (const side of [-1, 1]) {
+        const walkMat = sidewalkMat.clone();
+        if (walkMat.map) {
+          walkMat.map = walkMat.map.clone();
+          walkMat.map.repeat.set(1, Math.max(2, Math.round(segLen / 7)));
+          walkMat.map.needsUpdate = true;
         }
+        const walk = new THREE.Mesh(
+          r.axis === 'z' ? new THREE.BoxGeometry(walkW, 0.18, segLen) : new THREE.BoxGeometry(segLen, 0.18, walkW),
+          walkMat
+        );
+        const off = r.width / 2 + walkW / 2 + 0.28;
+        if (r.axis === 'z') walk.position.set(r.x + side * off, 0.09, r.z + mid);
+        else walk.position.set(r.x + mid, 0.09, r.z + side * off);
+        walk.receiveShadow = true;
+        scene.add(walk);
+
+        const curbMat = new THREE.MeshStandardMaterial({ map: textures.curbStripe.clone(), roughness: 0.65 });
+        if (curbMat.map) {
+          curbMat.map.repeat.set(Math.max(2, Math.round(segLen / 3.2)), 1);
+          curbMat.map.needsUpdate = true;
+        }
+        const curb = new THREE.Mesh(
+          r.axis === 'z' ? new THREE.BoxGeometry(0.55, 0.3, segLen) : new THREE.BoxGeometry(segLen, 0.3, 0.55),
+          curbMat
+        );
+        const coff = r.width / 2 + 0.28;
+        if (r.axis === 'z') curb.position.set(r.x + side * coff, 0.15, r.z + mid);
+        else curb.position.set(r.x + mid, 0.15, r.z + side * coff);
+        curb.receiveShadow = true;
+        scene.add(curb);
       }
     }
   }
 
-  // Clean Intersection Asphalt Patches + Zebra Crossings
+  // Junctions: plain asphalt box exactly the crossing roads' footprint,
+  // zebra crossings across each approach's real width, approach-only stop
+  // lines, corner sidewalk pads, and traffic lights at every junction.
   const stripeMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     emissive: '#dbeafe',
@@ -293,63 +318,73 @@ export function buildRiyadhCity(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  for (const inter of INTERSECTIONS) {
-    const patch = new THREE.Mesh(
-      new THREE.PlaneGeometry(inter.size, inter.size),
-      asphaltPlainMat
-    );
+  const arrowMat = new THREE.MeshBasicMaterial({ map: textures.laneArrow, transparent: true, depthWrite: false });
+  for (const c of crossings) {
+    const patch = new THREE.Mesh(new THREE.PlaneGeometry(c.nsWidth, c.ewWidth), asphaltPlainMat);
     patch.rotation.x = -Math.PI / 2;
-    patch.position.set(inter.x, 0.055, inter.z);
+    patch.position.set(c.x, 0.05, c.z);
     patch.receiveShadow = true;
     scene.add(patch);
 
-    // Pedestrian zebra crossings
-    const hs = inter.size * 0.5;
-    for (let s = -hs + 4; s <= hs - 4; s += 3.2) {
-      const z1 = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 4.2), stripeMat);
-      z1.rotation.x = -Math.PI / 2;
-      z1.position.set(inter.x + s, 0.065, inter.z + hs + 2.2);
-      const z2 = z1.clone();
-      z2.position.set(inter.x + s, 0.065, inter.z - hs - 2.2);
-      const z3 = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.4), stripeMat);
-      z3.rotation.x = -Math.PI / 2;
-      z3.position.set(inter.x + hs + 2.2, 0.065, inter.z + s);
-      const z4 = z3.clone();
-      z4.position.set(inter.x - hs - 2.2, 0.065, inter.z + s);
-      scene.add(z1, z2, z3, z4);
+    const hx = c.nsWidth / 2; // half width of N-S road (x extent)
+    const hz = c.ewWidth / 2; // half width of E-W road (z extent)
+    // Zebra across N-S road (north & south approaches): stripes span road width
+    for (const dir of [-1, 1]) {
+      for (let s = -hx + 2.2; s <= hx - 2.2; s += 3.2) {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(1.4, CROSSWALK_DEPTH - 0.6), stripeMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(c.x + s, 0.06, c.z + dir * (hz + CROSSWALK_DEPTH / 2 + 0.4));
+        scene.add(stripe);
+      }
+      for (let s = -hz + 2.2; s <= hz - 2.2; s += 3.2) {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(CROSSWALK_DEPTH - 0.6, 1.4), stripeMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(c.x + dir * (hx + CROSSWALK_DEPTH / 2 + 0.4), 0.06, c.z + s);
+        scene.add(stripe);
+      }
     }
-    // Stop lines before each crossing
-    const stopNS = new THREE.Mesh(new THREE.PlaneGeometry(inter.size - 6, 0.9), stripeMat);
-    stopNS.rotation.x = -Math.PI / 2;
-    stopNS.position.set(inter.x, 0.066, inter.z + hs + 5.4);
-    const stopNS2 = stopNS.clone();
-    stopNS2.position.z = inter.z - hs - 5.4;
-    const stopEW = new THREE.Mesh(new THREE.PlaneGeometry(0.9, inter.size - 6), stripeMat);
-    stopEW.rotation.x = -Math.PI / 2;
-    stopEW.position.set(inter.x + hs + 5.4, 0.066, inter.z);
-    const stopEW2 = stopEW.clone();
-    stopEW2.position.x = inter.x - hs - 5.4;
-    scene.add(stopNS, stopNS2, stopEW, stopEW2);
-    // White lane-direction arrows on approach lanes
-    const arrowMat = new THREE.MeshBasicMaterial({ map: textures.laneArrow, transparent: true, depthWrite: false });
-    const arrowGeo = new THREE.PlaneGeometry(2.6, 5.2);
-    const laneOff = Math.min(6.5, inter.size * 0.22);
+    // Stop lines on the approach half only (right-hand traffic)
+    const stopDefs: Array<[number, number, number, number]> = [
+      // [x, z, w, d] — south approach (traffic heading north, right half = +x side... kept simple: approach half)
+      [c.x + hx / 2, c.z + hz + CROSSWALK_DEPTH + 1.6, hx - 1, 0.9],
+      [c.x - hx / 2, c.z - hz - CROSSWALK_DEPTH - 1.6, hx - 1, 0.9],
+      [c.x + hx + CROSSWALK_DEPTH + 1.6, c.z - hz / 2, 0.9, hz - 1],
+      [c.x - hx - CROSSWALK_DEPTH - 1.6, c.z + hz / 2, 0.9, hz - 1],
+    ];
+    for (const [sx, sz, sw, sd] of stopDefs) {
+      const stop = new THREE.Mesh(new THREE.PlaneGeometry(sw, sd), stripeMat);
+      stop.rotation.x = -Math.PI / 2;
+      stop.position.set(sx, 0.061, sz);
+      scene.add(stop);
+    }
+    // Lane-direction arrows on approaches
+    const laneOffNS = Math.min(6.5, hx * 0.45);
+    const laneOffEW = Math.min(6.5, hz * 0.45);
     const arrows: Array<[number, number, number]> = [
-      [inter.x + laneOff, inter.z + hs + 13, Math.PI],
-      [inter.x - laneOff, inter.z - hs - 13, 0],
-      [inter.x + hs + 13, inter.z - laneOff, Math.PI / 2],
-      [inter.x - hs - 13, inter.z + laneOff, -Math.PI / 2],
+      [c.x + laneOffNS, c.z + hz + CROSSWALK_DEPTH + 8, Math.PI],
+      [c.x - laneOffNS, c.z - hz - CROSSWALK_DEPTH - 8, 0],
+      [c.x + hx + CROSSWALK_DEPTH + 8, c.z - laneOffEW, Math.PI / 2],
+      [c.x - hx - CROSSWALK_DEPTH - 8, c.z + laneOffEW, -Math.PI / 2],
     ];
     for (const [ax, az, rot] of arrows) {
-      const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+      const arrow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 5.2), arrowMat);
       arrow.rotation.x = -Math.PI / 2;
       arrow.rotation.z = rot;
-      arrow.position.set(ax, 0.067, az);
+      arrow.position.set(ax, 0.062, az);
       scene.add(arrow);
     }
+    // Corner sidewalk pads (fill the corner, never on asphalt)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.18, 4.6), sidewalkMat);
+        pad.position.set(c.x + sx * (hx + 2.6), 0.09, c.z + sz * (hz + 2.6));
+        pad.receiveShadow = true;
+        scene.add(pad);
+      }
+    }
 
-    // Traffic Lights
-    if (inter.hasSignals) {
+    // Traffic lights at every junction
+    {
       const nsGreen = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#22c55e', emissiveIntensity: 2.2 });
       const nsYellow = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#facc15', emissiveIntensity: 0.1 });
       const nsRed = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ef4444', emissiveIntensity: 0.1 });
@@ -357,53 +392,34 @@ export function buildRiyadhCity(
       const ewYellow = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#facc15', emissiveIntensity: 0.1 });
       const ewRed = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ef4444', emissiveIntensity: 2.2 });
       const poleMat = new THREE.MeshStandardMaterial({ color: '#2b313c', metalness: 0.7, roughness: 0.4 });
-
       const corners = [
-        { cx: inter.x - hs - 1.5, cz: inter.z - hs - 1.5, isNS: true },
-        { cx: inter.x + hs + 1.5, cz: inter.z + hs + 1.5, isNS: true },
-        { cx: inter.x + hs + 1.5, cz: inter.z - hs - 1.5, isNS: false },
-        { cx: inter.x - hs - 1.5, cz: inter.z + hs + 1.5, isNS: false },
+        { cx: c.x - hx - 1.6, cz: c.z - hz - 1.6, isNS: true },
+        { cx: c.x + hx + 1.6, cz: c.z + hz + 1.6, isNS: true },
+        { cx: c.x + hx + 1.6, cz: c.z - hz - 1.6, isNS: false },
+        { cx: c.x - hx - 1.6, cz: c.z + hz + 1.6, isNS: false },
       ];
-      for (const c of corners) {
+      for (const corner of corners) {
         const g = new THREE.Group();
-        g.position.set(c.cx, 0, c.cz);
+        g.position.set(corner.cx, 0, corner.cz);
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 6.8, 8), poleMat);
         pole.position.y = 3.4;
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(c.isNS ? 0.18 : 3.4, 0.18, c.isNS ? 3.4 : 0.18), poleMat);
-        arm.position.set(c.isNS ? 0 : c.cx > inter.x ? -1.5 : 1.5, 6.4, c.isNS ? (c.cz > inter.z ? -1.5 : 1.5) : 0);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(corner.isNS ? 0.18 : 3.4, 0.18, corner.isNS ? 3.4 : 0.18), poleMat);
+        arm.position.set(corner.isNS ? 0 : corner.cx > c.x ? -1.5 : 1.5, 6.4, corner.isNS ? (corner.cz > c.z ? -1.5 : 1.5) : 0);
         const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.35, 0.55), poleMat);
         housing.position.set(arm.position.x * 1.4, 6.1, arm.position.z * 1.4);
-        const topLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsRed : ewRed);
+        const topLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), corner.isNS ? nsRed : ewRed);
         topLight.position.set(housing.position.x, 6.55, housing.position.z);
-        const midLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsYellow : ewYellow);
+        const midLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), corner.isNS ? nsYellow : ewYellow);
         midLight.position.set(housing.position.x, 6.1, housing.position.z);
-        const botLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), c.isNS ? nsGreen : ewGreen);
+        const botLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), corner.isNS ? nsGreen : ewGreen);
         botLight.position.set(housing.position.x, 5.65, housing.position.z);
         g.add(pole, arm, housing, topLight, midLight, botLight);
         scene.add(g);
+        collidersCircle.push({ x: corner.cx, z: corner.cz, r: 0.45, maxY: 7 });
       }
-      signals.push({ x: inter.x, z: inter.z, nsGreen, nsYellow, nsRed, ewGreen, ewYellow, ewRed });
-      // Green Saudi direction sign on one corner
-      const signNames: Array<[string, string]> = [
-        ['طريق الملك فهد', 'شمال · كافد'],
-        ['شارع التحلية', 'شرق · البوليفارد'],
-        ['طريق العليا', 'جنوب · المصمك'],
-        ['الدائري الشمالي', 'غرب · الدرعية'],
-      ];
-      const [signTitle, signSub] = signNames[Math.abs(Math.round(inter.x + inter.z)) % signNames.length];
-      const signTex = createSignTexture(signTitle, signSub, '#14532d', '#f8fafc');
-      const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.4, 8), poleMat);
-      signPole.position.set(inter.x - hs - 3.4, 2.7, inter.z + hs + 3.4);
-      const signBoard = new THREE.Mesh(
-        new THREE.BoxGeometry(6.4, 2.0, 0.16),
-        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
-      );
-      signBoard.position.set(inter.x - hs - 3.4, 5.2, inter.z + hs + 3.4);
-      signBoard.rotation.y = Math.PI / 4;
-      scene.add(signPole, signBoard);
+      signals.push({ x: c.x, z: c.z, nsGreen, nsYellow, nsRed, ewGreen, ewYellow, ewRed });
     }
   }
-
   // 3. Grand Roundabouts with Sculptural Gold Monuments
   for (const rb of ROUNDABOUTS) {
     const asphaltRing = new THREE.Mesh(
@@ -1204,10 +1220,10 @@ function buildLandmark(
     };
     if (lm.type === 'airport') {
       // Runway with markings + terminal + control tower + planes
-      const runway = new THREE.Mesh(new THREE.PlaneGeometry(240, 26), M('#23272e', 0.9));
+      const runway = new THREE.Mesh(new THREE.PlaneGeometry(170, 26), M('#23272e', 0.9));
       runway.rotation.x = -Math.PI / 2; runway.position.y = 0.07; runway.receiveShadow = true; g.add(runway);
-      for (let x = -110; x <= 110; x += 16) box(8, 0.06, 0.7, '#f8fafc', x, 0.11, 0);
-      for (const zz of [-11.5, 11.5]) box(240, 0.06, 0.6, '#facc15', 0, 0.11, zz);
+      for (let x = -78; x <= 78; x += 16) box(8, 0.06, 0.7, '#f8fafc', x, 0.11, 0);
+      for (const zz of [-11.5, 11.5]) box(170, 0.06, 0.6, '#facc15', 0, 0.11, zz);
       box(90, 14, 26, '#dbe4ee', 0, 7, 34, true); // terminal
       box(96, 2, 30, '#0e7490', 0, 15, 34);
       sign('مطار الرياض ✈️', 'صالة المغادرة · رحلات داخلية ودولية', 44, 0, 11, 20.6);
@@ -1221,13 +1237,13 @@ function buildLandmark(
       animatedObjects.push((elapsed) => {
         // Takeoff loop: roll down runway, climb away, come back around
         const t1 = (elapsed % 36) / 36;
-        const x1 = -115 + t1 * 330;
+        const x1 = -80 + t1 * 260;
         const climb = Math.max(0, t1 - 0.45) / 0.55;
         flying.position.set(x1, 2.2 + climb * climb * 65, 0);
         flying.rotation.z = climb * 0.32;
         // Landing loop opposite phase
         const t2 = ((elapsed + 18) % 36) / 36;
-        const x2 = 150 - t2 * 300;
+        const x2 = 110 - t2 * 230;
         const desc = Math.max(0, 1 - t2 / 0.55);
         landing.position.set(x2, 2.2 + desc * desc * 55, -6);
         landing.rotation.y = Math.PI;
