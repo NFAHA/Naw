@@ -21,6 +21,10 @@
  * does not happen and the game is unaffected. Nothing is displayed.
  */
 
+// PlayDrop build (VITE_PLAYDROP=1): ALL visitor counting/name reporting is
+// compiled out — PlayDrop review rejects undisclosed tracking. Counting
+// stays on the GitHub Pages build only.
+const PLAYDROP_BUILD = import.meta.env.VITE_PLAYDROP === '1';
 const NS = 'apex-drop-riyadh-le-8f42kq';
 const BASE = 'https://abacus.jasoncameron.dev';
 const DAY_FLAG = 'apex-visitor-day';
@@ -44,6 +48,7 @@ async function hit(key: string): Promise<number | null> {
  * Safe to call once on game load; never throws.
  */
 export async function countVisit(): Promise<void> {
+  if (PLAYDROP_BUILD) return;
   // Total opens: every load counts.
   void hit('loads');
 
@@ -160,7 +165,7 @@ let nameTimer: number | undefined;
 export function reportVisitorName(explicit?: string): void {
   // PlayDrop review rejected undisclosed name reporting: names only on the
   // GitHub Pages build, never on playdrop.ai.
-  if (/playdrop\.ai$/.test(window.location.hostname)) return;
+  if (PLAYDROP_BUILD || /playdrop\.ai$/.test(window.location.hostname)) return;
   publishVisitorName(explicit);
   if (nameTimer === undefined) {
     nameTimer = window.setInterval(() => publishVisitorName(), 25000);
