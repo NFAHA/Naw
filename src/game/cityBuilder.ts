@@ -211,6 +211,219 @@ export function buildRiyadhCity(
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
     scene.add(tufts);
   }
+
+  // Flowers 🌹: colorful rose beds with soil + stone edging around the lake,
+  // in the parks, at the boulevard, along وادي حنيفة and on roundabout
+  // islands. Instanced (bushes + stems + petal heads + centers = 4 draw
+  // calls), never on roads/water/paths.
+  {
+    type Bed = { x: number; z: number; w: number; d: number; y: number };
+    type Ring = { x: number; z: number; rIn: number; rOut: number; y: number };
+    const beds: Bed[] = [];
+    const rings: Ring[] = [];
+    const bed = (x: number, z: number, w: number, d: number, y = 0.12) => beds.push({ x, z, w, d, y });
+    // حي البحيرة: beds hugging the south shore + both ends of the lake
+    bed(572, 356, 26, 5); bed(652, 356, 26, 5);
+    bed(556, 372, 6, 20); bed(668, 372, 6, 20);
+    // Lake-neighborhood lawns (clear of house + driveway)
+    bed(558, 438, 22, 6); bed(558, 472, 22, 6);
+    bed(666, 438, 22, 6); bed(666, 472, 22, 6);
+    // Parks: one bed per quadrant, clear of cross paths + fountain
+    for (const pk of PARKS) {
+      if (pk.x === 245 && pk.z === 245) continue; // souq plaza
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        bed(pk.x + sx * pk.w * 0.26, pk.z + sz * pk.d * 0.26, Math.min(30, pk.w * 0.36), 5.5, 0.22);
+      }
+    }
+    // حديقة الملك عبدالله: ring around the fountain + quadrant beds
+    rings.push({ x: -85, z: -85, rIn: 15.5, rOut: 19, y: 0.12 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) bed(-85 + sx * 30, -85 + sz * 30, 22, 6);
+    // بوليفارد سيتي plaza: ring around the fountain pool + corner planters
+    rings.push({ x: -250, z: 82, rIn: 20.5, rOut: 25, y: 0.52 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) bed(-250 + sx * 44, 82 + sz * 40, 20, 6, 0.52);
+    // بوليفارد وورلد plaza rows
+    bed(-462, -46, 26, 6); bed(-398, -46, 26, 6);
+    bed(-462, -124, 26, 6); bed(-398, -124, 26, 6);
+    // وادي حنيفة: long beds along both river banks (split at the bridge)
+    for (const sx of [-21, 21]) for (const cz of [-110, -60]) bed(-612 + sx, cz, 6, 34);
+    // Roundabout islands: flower ring around each monument
+    for (const rb of ROUNDABOUTS) {
+      rings.push({ x: rb.x, z: rb.z, rIn: 4.2, rOut: rb.innerRadius - 2.2, y: 0.74 });
+    }
+
+    let fseed = 987654321;
+    const frnd = () => { fseed = (fseed * 16807) % 2147483647; return fseed / 2147483647; };
+    const flowerOk = (x: number, z: number): boolean => {
+      if (isOnRoadSurface(x, z, 1.2)) return false;
+      const le = ((x - LAKE.x) / (LAKE.rx + 4)) ** 2 + ((z - LAKE.z) / (LAKE.rz + 3)) ** 2;
+      return le >= 1;
+    };
+
+    // Soil + stone edging (instanced unit boxes)
+    const soilMat = new THREE.MeshStandardMaterial({ color: '#4a3220', roughness: 1 });
+    const edgeMat = new THREE.MeshStandardMaterial({ color: '#d8c3a5', roughness: 0.85 });
+    const soil = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), soilMat, beds.length);
+    const edges = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), edgeMat, beds.length * 4);
+    const fm4 = new THREE.Matrix4();
+    const fq = new THREE.Quaternion();
+    const fone = new THREE.Vector3(1, 1, 1);
+    beds.forEach((b, i) => {
+      fm4.compose(new THREE.Vector3(b.x, b.y, b.z), fq, new THREE.Vector3(b.w, 0.22, b.d));
+      soil.setMatrixAt(i, fm4);
+      const t = 0.35, h = 0.34;
+      const parts: Array<[number, number, number, number]> = [
+        [b.x, b.z - b.d / 2, b.w + t, t], [b.x, b.z + b.d / 2, b.w + t, t],
+        [b.x - b.w / 2, b.z, t, b.d + t], [b.x + b.w / 2, b.z, t, b.d + t],
+      ];
+      parts.forEach(([ex, ez, ew, ed], j) => {
+        fm4.compose(new THREE.Vector3(ex, b.y + 0.04, ez), fq, new THREE.Vector3(ew, h, ed));
+        edges.setMatrixAt(i * 4 + j, fm4);
+      });
+    });
+    soil.receiveShadow = true;
+    scene.add(soil, edges);
+    for (const r of rings) {
+      const ringSoil = new THREE.Mesh(
+        new THREE.RingGeometry(r.rIn, r.rOut, 40),
+        soilMat
+      );
+      ringSoil.rotation.x = -Math.PI / 2;
+      ringSoil.position.set(r.x, r.y + 0.1, r.z);
+      ringSoil.receiveShadow = true;
+      scene.add(ringSoil);
+      for (const rr of [r.rIn, r.rOut]) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.16, 6, 44), edgeMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(r.x, r.y + 0.12, r.z);
+        scene.add(rim);
+      }
+    }
+
+    // Sample flower positions, weighted by bed area
+    const palette = ['#e11d48', '#ec4899', '#f8fafc', '#facc15', '#a855f7', '#fb923c']
+      .map((c) => new THREE.Color(c));
+    type Spot = { x: number; y: number; z: number; c: number };
+    const spots: Spot[] = [];
+    const DENSITY = isSoftwareGl ? 1.1 : 2.6; // flowers per m²
+    beds.forEach((b, bi) => {
+      const n = Math.round(b.w * b.d * DENSITY);
+      for (let i = 0; i < n; i++) {
+        const x = b.x + (frnd() - 0.5) * (b.w - 0.8);
+        const z = b.z + (frnd() - 0.5) * (b.d - 0.8);
+        if (!flowerOk(x, z)) continue;
+        // Color bands along the bed so each bed reads as planted rows
+        const band = Math.floor(((b.w >= b.d ? x - b.x : z - b.z) + 60) / 4);
+        spots.push({ x, y: b.y + 0.11, z, c: (bi + band) % palette.length });
+      }
+    });
+    rings.forEach((r, ri) => {
+      const area = Math.PI * (r.rOut ** 2 - r.rIn ** 2);
+      const n = Math.round(area * DENSITY);
+      for (let i = 0; i < n; i++) {
+        const a = frnd() * Math.PI * 2;
+        const rad = Math.sqrt(r.rIn ** 2 + frnd() * (r.rOut ** 2 - r.rIn ** 2));
+        const x = r.x + Math.cos(a) * rad;
+        const z = r.z + Math.sin(a) * rad;
+        if (!flowerOk(x, z)) continue;
+        const band = Math.floor(a / (Math.PI / 5));
+        spots.push({ x, y: r.y + 0.11, z, c: (ri + band) % palette.length });
+      }
+    });
+
+    // Green rose bushes under the flowers (one instanced sphere per ~6 spots)
+    const bushGeo = new THREE.SphereGeometry(0.55, 8, 6);
+    const bushMat = new THREE.MeshStandardMaterial({ color: '#1e7a3c', roughness: 0.95 });
+    const bushCount = Math.ceil(spots.length / 6);
+    const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
+    const fe = new THREE.Euler();
+    const fcol = new THREE.Color();
+    for (let i = 0; i < bushCount; i++) {
+      const s = spots[Math.min(spots.length - 1, i * 6 + ((frnd() * 6) | 0))];
+      fe.set(0, frnd() * Math.PI * 2, 0);
+      fq.setFromEuler(fe);
+      const sc = 0.9 + frnd() * 0.9;
+      fm4.compose(
+        new THREE.Vector3(s.x, s.y + 0.22, s.z), fq,
+        new THREE.Vector3(sc * 1.5, sc * 0.62, sc * 1.5)
+      );
+      bushes.setMatrixAt(i, fm4);
+      const v = 0.8 + frnd() * 0.45;
+      bushes.setColorAt(i, fcol.setRGB(v, v, v));
+    }
+    bushes.castShadow = !isSoftwareGl;
+    scene.add(bushes);
+
+    // Stems: two crossed thin quads + two leaves, green
+    const stemPos: number[] = [];
+    const quad = (ax: number, az: number) => {
+      const w = 0.022;
+      stemPos.push(-az * w, 0, ax * w, az * w, 0, -ax * w, 0, 0.58, 0);
+      stemPos.push(-az * w, 0, ax * w, 0, 0.58, 0, -az * w * 2, 0.3, ax * w * 2);
+    };
+    quad(1, 0); quad(0, 1);
+    stemPos.push(0, 0.26, 0, 0.2, 0.36, 0.06, 0.05, 0.2, -0.05); // leaf
+    stemPos.push(0, 0.34, 0, -0.18, 0.44, -0.05, -0.04, 0.28, 0.05); // leaf
+    const stemGeo = new THREE.BufferGeometry();
+    stemGeo.setAttribute('position', new THREE.Float32BufferAttribute(stemPos, 3));
+    stemGeo.computeVertexNormals();
+    const stems = new THREE.InstancedMesh(
+      stemGeo,
+      new THREE.MeshStandardMaterial({ color: '#2c7a3a', roughness: 0.95, side: THREE.DoubleSide }),
+      spots.length
+    );
+
+    // Heads: 6 cupped petals (white, tinted per instance) + yellow center
+    const petalPos: number[] = [];
+    for (let p = 0; p < 6; p++) {
+      const a = (p / 6) * Math.PI * 2;
+      const tipA = a, side = 0.55;
+      petalPos.push(
+        0, 0.62, 0,
+        Math.cos(a - side) * 0.1, 0.6, Math.sin(a - side) * 0.1,
+        Math.cos(tipA) * 0.19, 0.56, Math.sin(tipA) * 0.19,
+        0, 0.62, 0,
+        Math.cos(tipA) * 0.19, 0.56, Math.sin(tipA) * 0.19,
+        Math.cos(a + side) * 0.1, 0.6, Math.sin(a + side) * 0.1,
+      );
+    }
+    const headGeo = new THREE.BufferGeometry();
+    headGeo.setAttribute('position', new THREE.Float32BufferAttribute(petalPos, 3));
+    headGeo.computeVertexNormals();
+    const heads = new THREE.InstancedMesh(
+      headGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff', roughness: 0.6, side: THREE.DoubleSide,
+        emissive: '#ffffff', emissiveIntensity: 0.12,
+      }),
+      spots.length
+    );
+    const centers = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.06, 7, 5),
+      new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.7 }),
+      spots.length
+    );
+
+    spots.forEach((s, i) => {
+      fe.set((frnd() - 0.5) * 0.22, frnd() * Math.PI * 2, (frnd() - 0.5) * 0.22);
+      fq.setFromEuler(fe);
+      const sc = 0.85 + frnd() * 0.85;
+      fm4.compose(new THREE.Vector3(s.x, s.y, s.z), fq, new THREE.Vector3(sc, sc, sc));
+      stems.setMatrixAt(i, fm4);
+      heads.setMatrixAt(i, fm4);
+      heads.setColorAt(i, palette[s.c]);
+      fm4.compose(
+        new THREE.Vector3(s.x, s.y + 0.62 * sc, s.z), fq,
+        new THREE.Vector3(sc, sc * 0.7, sc)
+      );
+      centers.setMatrixAt(i, fm4);
+    });
+    for (const m of [stems, heads, centers]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      scene.add(m);
+    }
+    void fone;
+  }
   const glassTowerMat = new THREE.MeshStandardMaterial({
     map: textures.skyscraperDay,
     emissive: '#ffffff',
