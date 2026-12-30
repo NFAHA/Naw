@@ -463,7 +463,27 @@ export const PARKING_LOTS: Array<{ x: number; z: number; w: number; d: number; n
   { x: -84, z: -612, w: 72, d: 42, name: 'مواقف الحي الشمالي الجديد' },
 ];
 
+
+// Drive-in places (workshops, gas station, garage): paved driveway apron from
+// the road to a drive-in bay in front of the building, crossing the sidewalk
+// on a flush ramp so cars enter by car without mounting the curb.
+export const DRIVEWAYS: Array<{
+  id: string; businessId: string;
+  minX: number; maxX: number; minZ: number; maxZ: number;
+  roadX: number; roadZ: number; mouthX: number; mouthZ: number; bayX: number; bayZ: number;
+}> = [
+  // ورشة التصليح: east-side driveway from King Fahd Road
+  { id: 'dw_workshop_west', businessId: 'workshop_west', minX: -41, maxX: -15, minZ: 59.5, maxZ: 72.5, roadX: 0, roadZ: 66, mouthX: -16, mouthZ: 66, bayX: -34, bayZ: 66 },
+  // ورشة الشرق: front driveway from South Avenue
+  { id: 'dw_workshop_east', businessId: 'workshop_east', minX: 109.5, maxX: 122.5, minZ: 120, maxZ: 151, roadX: 116, roadZ: 160, mouthX: 116, mouthZ: 150, bayX: 116, bayZ: 128 },
+  // محطة البنزين: front forecourt from South Avenue
+  { id: 'dw_fuelpoint', businessId: 'fuelpoint', minX: -124, maxX: -108, minZ: 121, maxZ: 151, roadX: -116, roadZ: 160, mouthX: -116, mouthZ: 150, bayX: -116, bayZ: 129 },
+  // أبيكس قراج: apron from Tahlia Street
+  { id: 'dw_apex_garage', businessId: 'apex_garage', minX: -61, maxX: -47, minZ: 14, maxZ: 29, roadX: -54, roadZ: 0, mouthX: -54, mouthZ: 15, bayX: -54, bayZ: 23 },
+];
+
 export const DRIVABLE_ZONES: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
+  ...DRIVEWAYS.map((d) => ({ minX: d.minX, maxX: d.maxX, minZ: d.minZ, maxZ: d.maxZ })),
   { minX: -72, maxX: -17, minZ: 15, maxZ: 30 }, // Apex Garage street apron
   { minX: -134, maxX: -98, minZ: 96, maxZ: 130 }, // FuelPoint gas station apron
   { minX: -130, maxX: -102, minZ: 15, maxZ: 100 }, // FuelPoint entry lane

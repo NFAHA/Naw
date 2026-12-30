@@ -3,6 +3,7 @@ import { TextureBundle, createSignTexture } from './textures';
 import { BusinessDef, ColliderBox, ColliderCircle, LandmarkDef } from './types';
 import {
   BUSINESSES,
+  DRIVEWAYS,
   HOME,
   LAKE,
   JAIL,
@@ -121,37 +122,91 @@ export function buildRiyadhCity(
     roughness: 0.92,
     metalness: 0.0,
   });
-  // Real 3D grass tufts (instanced crossed blades) on lawns/parks/lake shore.
-  // One draw call; skipped on software GL for performance.
+  // Real grass: instanced tufts of thin tapered blades (never cones),
+  // scattered ONLY on actual lawns — rejected on roads, sidewalks, paths,
+  // water, driveways and buildings. One draw call.
   if (!isSoftwareGl) {
+    // Actual grass rectangles: [cx, cz, w, d]
     const areas: Array<[number, number, number, number]> = [
-      [612, 446, 150, 116], [612, 372, 134, 40], // حي البحيرة
-      [-612, -85, 112, 112], [-85, -85, 110, 110], // وادي حنيفة + حديقة الملك عبدالله
-      [-78, 92, 44, 30], [96, 102, 40, 34], [-250, 245, 86, 82], [245, 245, 86, 82], // PARKS
+      ...PARKS.filter((pk) => !(pk.x === 245 && pk.z === 245)) // that lawn is the souq plaza now
+        .map((pk) => [pk.x, pk.z, pk.w - 2, pk.d - 2] as [number, number, number, number]),
+      [612, 446, 152, 118], [612, 372, 136, 42], // حي البحيرة lawns
+      [-612, -85, 116, 116], // وادي حنيفة
+      [-85, -85, 114, 114], // حديقة الملك عبدالله
     ];
-    const COUNT = 9000;
-    const blade = new THREE.ConeGeometry(0.16, 0.62, 4);
-    blade.translate(0, 0.31, 0);
-    const tuftMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 });
-    const tufts = new THREE.InstancedMesh(blade, tuftMat, COUNT);
+    const onGrass = (x: number, z: number): boolean => {
+      if (isOnRoadSurface(x, z, 5.2)) return false; // road + sidewalk + curb
+      // Lake water + sand rim
+      const le = ((x - LAKE.x) / (LAKE.rx + 6)) ** 2 + ((z - LAKE.z) / (LAKE.rz + 5)) ** 2;
+      if (le < 1) return false;
+      if (x > 514 && x < 668 && z > 392 && z < 414) return false; // lake street + sidewalks
+      if (x > 614 && x < 642 && z > 402 && z < 460) return false; // home driveway/garage
+      if (x > 584 && x < 616 && z > 436 && z < 460) return false; // house
+      if (Math.abs(x - 612) < 3.2 && z > 386 && z < 414) return false; // lake path
+      if (Math.abs(z - 392.5) < 2.6 && x > 550 && x < 674) return false; // lakeside path
+      if (Math.abs(x + 612) < 15 && Math.abs(z + 85) < 62) return false; // wadi river + banks
+      if (Math.abs(z + 85) < 3.4 && x > -676 && x < -548) return false; // wadi bridge path
+      if (Math.hypot(x + 85, z + 85) < 15.5) return false; // king park fountain
+      if (Math.abs(x + 85) < 3.4 && Math.abs(z + 85) < 60) return false; // king park paths
+      if (Math.abs(z + 85) < 3.4 && Math.abs(x + 85) < 60) return false;
+      for (const pk of PARKS) {
+        if (Math.abs(x - pk.x) < pk.w / 2 && Math.abs(z - pk.z) < pk.d / 2) {
+          if (Math.abs(x - pk.x) < 2.8 || Math.abs(z - pk.z) < 2.8) return false; // cross paths
+          if (Math.hypot(x - pk.x, z - pk.z) < 6.2) return false; // fountain
+        }
+      }
+      for (const d of DRIVEWAYS) {
+        if (x > d.minX - 1 && x < d.maxX + 1 && z > d.minZ - 1 && z < d.maxZ + 1) return false;
+      }
+      return true;
+    };
+    // One tuft = 7 thin tapered blades fanning out, dark base -> light tip.
+    const bladePos: number[] = [];
+    const bladeCol: number[] = [];
+    const base = new THREE.Color('#2c6e35');
+    const tip = new THREE.Color('#7cc95e');
+    for (let b = 0; b < 7; b++) {
+      const ang = (b / 7) * Math.PI * 2;
+      const lean = 0.10 + (b % 3) * 0.07;
+      const h = 0.34 + (b % 4) * 0.07;
+      const wdt = 0.035;
+      const px = Math.cos(ang), pz = Math.sin(ang);
+      const tx = -pz * wdt, tz = px * wdt;
+      const ox = px * 0.05, oz = pz * 0.05;
+      bladePos.push(ox - tx, 0, oz - tz, ox + tx, 0, oz + tz, ox + px * lean, h, oz + pz * lean);
+      bladeCol.push(base.r, base.g, base.b, base.r, base.g, base.b, tip.r, tip.g, tip.b);
+    }
+    const tuftGeo = new THREE.BufferGeometry();
+    tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(bladePos, 3));
+    tuftGeo.setAttribute('color', new THREE.Float32BufferAttribute(bladeCol, 3));
+    tuftGeo.computeVertexNormals();
+    const tuftMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.95, side: THREE.DoubleSide,
+    });
+    const COUNT = 14000;
+    const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, COUNT);
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const col = new THREE.Color();
-    const greens = ['#4c9a4a', '#57a64b', '#3f8f42', '#6fbf57', '#2f7a38'];
     let seed = 1234567;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    for (let i = 0; i < COUNT; i++) {
-      const a = areas[i % areas.length];
+    let placed = 0;
+    for (let tries = 0; tries < COUNT * 6 && placed < COUNT; tries++) {
+      const a = areas[(rnd() * areas.length) | 0];
       const x = a[0] + (rnd() - 0.5) * a[2];
       const z = a[1] + (rnd() - 0.5) * a[3];
-      e.set((rnd() - 0.5) * 0.45, rnd() * Math.PI, (rnd() - 0.5) * 0.45);
+      if (!onGrass(x, z)) continue;
+      e.set(0, rnd() * Math.PI * 2, 0);
       q.setFromEuler(e);
-      const sc = 0.7 + rnd() * 1.1;
-      m4.compose(new THREE.Vector3(x, 0.08, z), q, new THREE.Vector3(sc, sc * (0.8 + rnd() * 0.7), sc));
-      tufts.setMatrixAt(i, m4);
-      tufts.setColorAt(i, col.set(greens[i % greens.length]));
+      const sc = 0.85 + rnd() * 0.9;
+      m4.compose(new THREE.Vector3(x, 0.10, z), q, new THREE.Vector3(sc, sc * (0.85 + rnd() * 0.5), sc));
+      tufts.setMatrixAt(placed, m4);
+      const v = 0.82 + rnd() * 0.36;
+      tufts.setColorAt(placed, col.setRGB(v, v, v));
+      placed++;
     }
+    tufts.count = placed;
     tufts.instanceMatrix.needsUpdate = true;
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
     scene.add(tufts);
@@ -635,6 +690,61 @@ export function buildRiyadhCity(
     disposables.push(...[]);
   }
 
+
+  // 6a. Drive-in driveway aprons (workshops / gas / garage): paved slab from
+  // the road across the sidewalk on a flush ramp, yellow edge lines, so a car
+  // drives straight in without mounting the curb.
+  for (const d of DRIVEWAYS) {
+    const w = d.maxX - d.minX;
+    const dep = d.maxZ - d.minZ;
+    const cx = (d.minX + d.maxX) / 2;
+    const cz = (d.minZ + d.maxZ) / 2;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, dep), asphaltPlainMat);
+    slab.position.set(cx, 0.13, cz);
+    slab.receiveShadow = true;
+    scene.add(slab);
+    // Flush ramp wedge where the driveway meets the road (over the curb)
+    const rampMat = new THREE.MeshStandardMaterial({ color: '#3f454e', roughness: 0.85 });
+    const horiz = w > dep; // driveway runs east-west
+    const ramp = new THREE.Mesh(
+      horiz ? new THREE.BoxGeometry(3.4, 0.14, dep - 1) : new THREE.BoxGeometry(w - 1, 0.14, 3.4),
+      rampMat
+    );
+    if (horiz) {
+      const edgeX = d.roadX > cx ? d.maxX - 1.2 : d.minX + 1.2;
+      ramp.position.set(edgeX, 0.16, cz);
+      ramp.rotation.z = d.roadX > cx ? 0.09 : -0.09;
+    } else {
+      const edgeZ = d.roadZ > cz ? d.maxZ - 1.2 : d.minZ + 1.2;
+      ramp.position.set(cx, 0.16, edgeZ);
+      ramp.rotation.x = d.roadZ > cz ? -0.09 : 0.09;
+    }
+    scene.add(ramp);
+    // Yellow edge lines + white direction dashes down the middle
+    const lineMat = new THREE.MeshStandardMaterial({
+      color: '#facc15', emissive: '#a16207', emissiveIntensity: 0.35, roughness: 0.6,
+    });
+    for (const side of [-1, 1]) {
+      const line = new THREE.Mesh(
+        horiz ? new THREE.BoxGeometry(w, 0.05, 0.32) : new THREE.BoxGeometry(0.32, 0.05, dep),
+        lineMat
+      );
+      if (horiz) line.position.set(cx, 0.23, cz + side * (dep / 2 - 0.5));
+      else line.position.set(cx + side * (w / 2 - 0.5), 0.23, cz);
+      scene.add(line);
+    }
+    const dashMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.6 });
+    const len = horiz ? w : dep;
+    for (let t = -len / 2 + 2.5; t < len / 2 - 1; t += 4) {
+      const dash = new THREE.Mesh(
+        horiz ? new THREE.BoxGeometry(2.2, 0.05, 0.3) : new THREE.BoxGeometry(0.3, 0.05, 2.2),
+        dashMat
+      );
+      if (horiz) dash.position.set(cx + t, 0.23, cz);
+      else dash.position.set(cx, 0.23, cz + t);
+      scene.add(dash);
+    }
+  }
 
   // 6b. Bus stations (محطات حافلات) on sidewalks + police jail (سجن الرياض)
   {

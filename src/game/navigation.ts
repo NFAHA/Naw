@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CityId } from './types';
 import { CITIES } from './otherCities';
-import { BUSINESSES, LANDMARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from './worldData';
+import { BUSINESSES, DRIVEWAYS, HOME, LANDMARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from './worldData';
 
 // حي البحيرة street is drawn by cityBuilder (not in ROADS), but navigation
 // must route down it to the house door, so add it as a virtual road here.
@@ -86,6 +86,12 @@ export const OTHER_CITY_MAP_POIS: Record<'jeddah' | 'dubai' | 'kuwait', CityMapP
  */
 export function entrancePoint(target: Pt, city: CityId = 'riyadh'): Pt {
   if (city !== 'riyadh') return target;
+  for (const d of DRIVEWAYS) {
+    const b = BUSINESSES.find((x) => x.id === d.businessId);
+    if (b && Math.abs(target.x - b.x) <= b.width / 2 + 6 && Math.abs(target.z - b.z) <= b.depth / 2 + 6) {
+      return { x: d.bayX, z: d.bayZ };
+    }
+  }
   for (const b of BUSINESSES) {
     const rot90 = Math.abs(Math.sin(b.rotation)) > 0.5;
     const hw = (rot90 ? b.depth : b.width) / 2;
@@ -255,7 +261,7 @@ function arcRoundabouts(pts: Pt[]): Pt[] {
   return out;
 }
 
-function offsetToRightLane(pts: Pt[], offset = 5.2): Pt[] {
+function offsetToRightLane(pts: Pt[], offset = 3.4): Pt[] {
   if (pts.length < 2) return pts;
   return pts.map((p, i) => {
     const a = pts[Math.max(0, i - 1)];
@@ -269,7 +275,7 @@ function offsetToRightLane(pts: Pt[], offset = 5.2): Pt[] {
   });
 }
 
-function roundCorners(pts: Pt[], radius = 12): Pt[] {
+function roundCorners(pts: Pt[], radius = 6): Pt[] {
   if (pts.length < 3) return pts;
   const out: Pt[] = [pts[0]];
   for (let i = 1; i < pts.length - 1; i++) {
@@ -313,29 +319,32 @@ export function computeNavRoute(
   if (city !== 'riyadh') {
     const meta = CITIES[city];
     const blvdX = meta.centerX;
-    const rawPts: Pt[] = [player];
-    // Route along the main boulevard spine so it follows the asphalt road!
-    const distXPlayer = Math.abs(player.x - blvdX);
-    const distXTarget = Math.abs(rawTarget.x - blvdX);
-    if (Math.abs(rawTarget.z - player.z) > 28 && (distXPlayer > 14 || distXTarget > 14)) {
-      const dir = rawTarget.z >= player.z ? 1 : -1;
-      const laneX = blvdX + (dir > 0 ? -5 : 5);
-      rawPts.push({ x: laneX, z: player.z });
-      rawPts.push({ x: laneX, z: rawTarget.z });
-    }
-    rawPts.push(rawTarget);
+    // Stay on the boulevard asphalt: start/end in the correct lane, then one
+    // short perpendicular entrance segment at the destination frontage.
+    // Never a diagonal across sidewalk/plaza.
+    const dir = rawTarget.z >= player.z ? 1 : -1;
+    const laneX = blvdX + (dir > 0 ? -4.5 : 4.5);
+    const rawPts: Pt[] = [
+      { x: laneX, z: player.z },
+      { x: laneX, z: rawTarget.z },
+      { x: rawTarget.x, z: rawTarget.z },
+    ];
     const cleaned = rawPts.filter(
       (p, i) => i === 0 || Math.hypot(p.x - rawPts[i - 1].x, p.z - rawPts[i - 1].z) > 2
     );
-    return roundCorners(cleaned, 14);
+    return roundCorners(cleaned, 6);
   }
 
   const target = entrancePoint(rawTarget, 'riyadh');
-  let best: { pts: Pt[]; cost: number } | null = null;
+  // Drive-in places: route on roads to the driveway mouth, then straight
+  // down the driveway apron to the bay — never over the sidewalk elsewhere.
+  const driveway = DRIVEWAYS.find((d) => Math.hypot(target.x - d.bayX, target.z - d.bayZ) < 1);
+  let best: { pts: Pt[]; cost: number; startSnap: Pt; endSnap: Pt; tail: number } | null = null;
+  const endCandidates = driveway ? [{ x: driveway.roadX, z: driveway.roadZ }] : snapCandidates(target);
   for (const startSnap of snapCandidates(player)) {
     const connector = Math.hypot(player.x - startSnap.x, player.z - startSnap.z);
     if (connector > 90) continue;
-    for (const endSnap of snapCandidates(target)) {
+    for (const endSnap of endCandidates) {
       const tail = Math.hypot(target.x - endSnap.x, target.z - endSnap.z);
       if (tail > 90) continue;
       const route = roadRoute(startSnap, endSnap, heading);
@@ -350,16 +359,27 @@ export function computeNavRoute(
         if (dot < -0.25) cost += 220;
         else if (dot < 0.25) cost += 40;
       }
-      if (!best || cost < best.cost) best = { pts: route.pts, cost };
+      if (!best || cost < best.cost) best = { pts: route.pts, cost, startSnap, endSnap, tail };
     }
   }
   if (!best) return [player, target];
   let pts = offsetToRightLane(arcRoundabouts(best.pts));
-  if (Math.hypot(player.x - pts[0].x, player.z - pts[0].z) > 3) {
+  // Start on the road: only prepend the player when already on asphalt near
+  // the route — otherwise the line begins at the road snap point instead of
+  // cutting diagonally across sidewalk/plaza/grass.
+  const playerToSnap = Math.hypot(player.x - best.startSnap.x, player.z - best.startSnap.z);
+  if (playerToSnap <= 14 && Math.hypot(player.x - pts[0].x, player.z - pts[0].z) > 3) {
     pts = [{ x: player.x, z: player.z }, ...pts];
   }
+  // End at the entrance: driveway bay via its apron, or a short final
+  // segment (<=20m) from the road edge to the door. Longer tails end at the
+  // road snap so the line never crosses a plaza diagonally.
   const last = pts[pts.length - 1];
-  if (Math.hypot(target.x - last.x, target.z - last.z) > 3) {
+  if (driveway) {
+    pts = [...pts, { x: driveway.mouthX, z: driveway.mouthZ }, { x: target.x, z: target.z }];
+  } else if (Math.hypot(rawTarget.x - HOME.x, rawTarget.z - HOME.z) < 30) {
+    pts = [...pts, { x: 628, z: 403 }, { x: 628, z: 436 }, { x: HOME.doorX + 3, z: HOME.doorZ }];
+  } else if (best.tail <= 20 && Math.hypot(target.x - last.x, target.z - last.z) > 3) {
     pts = [...pts, { x: target.x, z: target.z }];
   }
   pts = pts.filter(
@@ -695,9 +715,9 @@ export class GroundNavLine {
       this.floatingArrow.visible = false;
       return;
     }
-    this.setLayerGeometry(pts, 4.3, 'casing');
-    this.setLayerGeometry(pts, 3.1, 'fill');
-    this.setLayerGeometry(pts, 2.75, 'chevron');
+    this.setLayerGeometry(pts, 3.4, 'casing');
+    this.setLayerGeometry(pts, 2.6, 'fill');
+    this.setLayerGeometry(pts, 2.3, 'chevron');
     this.group.visible = true;
   }
 
