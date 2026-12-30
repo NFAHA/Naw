@@ -158,6 +158,9 @@ let nameTimer: number | undefined;
  * every 25s while the game is open, since the broker retains nothing).
  * Silent, never throws. */
 export function reportVisitorName(explicit?: string): void {
+  // PlayDrop review rejected undisclosed name reporting: names only on the
+  // GitHub Pages build, never on playdrop.ai.
+  if (/playdrop\.ai$/.test(window.location.hostname)) return;
   publishVisitorName(explicit);
   if (nameTimer === undefined) {
     nameTimer = window.setInterval(() => publishVisitorName(), 25000);
