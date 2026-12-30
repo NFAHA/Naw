@@ -38,7 +38,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫١٩ — شوارع ثابتة وأبراج كافد';
+export const GAME_VERSION = 'الإصدار ٢٩٫٢٠ — اسم المستخدم';
 import {
   CityMapModal,
   GarageModal,
@@ -98,6 +98,27 @@ function ApexLogo() {
   );
 }
 
+// Same key the multiplayer client and visitor-name reporter already use,
+// so the name typed here is the online name above the player's head and
+// (on the GitHub Pages build) the private visitor name Le is told about.
+const USERNAME_KEY = 'apex-drop-player-name';
+
+function cleanUsername(raw: string): string {
+  return raw
+    .replace(/[<>&"'`\\]/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 16);
+}
+
+function savedUsername(): string {
+  try {
+    return cleanUsername(window.localStorage.getItem(USERNAME_KEY) ?? '');
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
@@ -110,11 +131,35 @@ export default function App() {
   const [copied, setCopied] = useState('');
   const [botVoiceMuted, setBotVoiceMuted] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  // Username gate: nobody enters the game (or online) without a name.
+  // A name already saved on this device skips the prompt next time.
+  const [needsUsername, setNeedsUsername] = useState(() => savedUsername().length < 2);
+  const [usernameInput, setUsernameInput] = useState('');
+  const [usernameError, setUsernameError] = useState('');
   const [radioToast, setRadioToast] = useState('');
   const prevStationRef = useRef<number | null>(null);
 
+  const submitUsername = () => {
+    const name = cleanUsername(usernameInput);
+    if (name.length < 2) {
+      setUsernameError('اكتب اسم مستخدم من حرفين على الأقل');
+      return;
+    }
+    try {
+      window.localStorage.setItem(USERNAME_KEY, name);
+    } catch {
+      /* storage unavailable — name still applies this session via engine */
+    }
+    setUsernameError('');
+    setNeedsUsername(false);
+    // If the engine somehow already exists, apply the name to it too.
+    engineRef.current?.setPlayerName(name);
+  };
+
   useEffect(() => {
-    if (!mountRef.current) return;
+    // Do not start the engine / online / visitor counting until a
+    // username exists, so the typed name is used from the first moment.
+    if (needsUsername || !mountRef.current) return;
     const engine = new GameEngine(mountRef.current, (nextSnap) => {
       setSnap(nextSnap);
     });
@@ -127,7 +172,7 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [needsUsername]);
 
   const engine = engineRef.current;
   const save = engine?.getSaveData();
@@ -189,6 +234,58 @@ export default function App() {
         className="fixed inset-0 z-10 touch-none"
         aria-hidden="true"
       />
+
+      {/* ==================== USERNAME GATE (before entering the game) ==================== */}
+      {needsUsername && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-gradient-to-b from-[#050a18] via-[#0a1428] to-[#050a18] p-4"
+        >
+          <div className="w-full max-w-[380px] bg-[#070f1e]/96 border-2 border-[#facc15]/60 rounded-3xl p-6 shadow-2xl text-center">
+            <div className="flex justify-center mb-3">
+              <ApexLogo />
+            </div>
+            <div className="text-5xl mb-2" aria-hidden="true">👤</div>
+            <h1 className="font-display text-2xl font-black text-white">اكتب اسم المستخدم</h1>
+            <p className="text-slate-300 text-sm font-semibold mt-2 leading-relaxed">
+              هذا اسمك اللي بيظهر فوق راسك للاعبين. اكتبه عشان تدخل اللعبة.
+            </p>
+            <label htmlFor="apex-username" className="block text-right text-sm font-black text-[#facc15] mt-5 mb-1.5">
+              اسم المستخدم
+            </label>
+            <input
+              id="apex-username"
+              value={usernameInput}
+              onChange={(e) => {
+                setUsernameInput(e.target.value.slice(0, 16));
+                setUsernameError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitUsername();
+              }}
+              maxLength={16}
+              autoFocus
+              autoComplete="username"
+              placeholder="مثال: لي"
+              className="w-full bg-[#0e1b33] border-2 border-white/25 rounded-2xl px-4 py-3.5 text-white text-center font-display font-black text-xl outline-none focus:border-[#facc15] placeholder:text-slate-500 placeholder:text-base"
+            />
+            {usernameError && (
+              <div className="text-red-400 text-sm font-bold mt-2">{usernameError}</div>
+            )}
+            <button
+              onClick={submitUsername}
+              disabled={cleanUsername(usernameInput).length < 2}
+              className="mt-4 w-full py-4 rounded-2xl bg-[#facc15] hover:bg-[#fde047] disabled:opacity-40 disabled:cursor-not-allowed text-[#070f1e] font-display font-black text-xl shadow-[0_12px_32px_rgba(250,204,21,0.35)] cursor-pointer active:scale-[0.98] transition"
+            >
+              دخول اللعبة ▶
+            </button>
+            <div className="text-[11px] text-slate-400 mt-3">
+              ينحفظ بجهازك، وما بنسألك عنه مرة ثانية. تقدر تغيّره بعدين من «أونلاين».
+            </div>
+            <div className="text-[11px] font-display font-semibold text-white/50 mt-2">{GAME_VERSION}</div>
+          </div>
+        </div>
+      )}
 
       {/* ==================== MAIN MENU (Floating Cleanly Over Live Boulevard Shot!) ==================== */}
       {snap?.screen === 'menu' && (
@@ -771,7 +868,7 @@ export default function App() {
               <div className="text-[11px] text-slate-400 mb-3">
                 الصوت بين اللي بنفس الغرفة بس. المتصفح بيطلب إذن المايك أول مرة.
               </div>
-              <div className="text-right text-xs font-bold text-[#facc15] mb-1">اسمك باللعبة</div>
+              <div className="text-right text-xs font-bold text-[#facc15] mb-1">اسم المستخدم</div>
               <div className="flex gap-2 mb-3">
                 <input
                   value={nameInput}
@@ -781,8 +878,15 @@ export default function App() {
                   className="flex-1 min-w-0 bg-[#0e1b33] border border-white/20 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-[#facc15]"
                 />
                 <button
-                  onClick={() => engine?.setPlayerName(nameInput)}
-                  className="px-3 py-2 rounded-xl bg-[#facc15] text-[#070f1e] font-display font-bold text-sm cursor-pointer active:scale-95"
+                  onClick={() => {
+                    const name = cleanUsername(nameInput);
+                    if (name.length >= 2) {
+                      setNameInput(name);
+                      engine?.setPlayerName(name);
+                    }
+                  }}
+                  disabled={cleanUsername(nameInput).length < 2}
+                  className="px-3 py-2 rounded-xl bg-[#facc15] disabled:opacity-40 text-[#070f1e] font-display font-bold text-sm cursor-pointer active:scale-95"
                 >
                   حفظ
                 </button>
