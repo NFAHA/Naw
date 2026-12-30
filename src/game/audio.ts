@@ -908,6 +908,30 @@ export class AudioEngine {
     }
   }
 
+  public playSirenPulse(): void {
+    if (!this.ctx || !this.sfxGain || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(660, t);
+    osc.frequency.linearRampToValueAtTime(980, t + 0.32);
+    osc.frequency.linearRampToValueAtTime(660, t + 0.64);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1100;
+    f.Q.value = 2.0;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.065, t + 0.05);
+    g.gain.setValueAtTime(0.06, t + 0.56);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
+    osc.connect(f);
+    f.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.7);
+  }
+
   public playMissionComplete(): void {
     this.unlock();
     if (!this.ctx || !this.sfxGain) return;

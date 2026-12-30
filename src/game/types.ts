@@ -28,6 +28,8 @@ export type VehicleCategory =
   | 'german_luxury_sedan'
   | 'truck'
   | 'supercar'
+  | 'hypercar_chiron'
+  | 'porsche_911'
   | 'sports_car'
   | 'luxury_suv_box'
   | 'luxury_suv_sleek'
@@ -309,6 +311,10 @@ export interface HudSnapshot {
   ownedHouse: boolean;
   hitCount: number;
   wantedTimer: number;
+  nearestPoliceDist?: number;
+  bustProgress?: number; // 0..1 when police are close & player stopped
+  bustedBanner?: boolean;
+  bankCooldown?: number;
   storeRobbedCooldown: number;
   radio: RadioState;
   fpsEstimate: number;
