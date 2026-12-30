@@ -136,6 +136,9 @@ export class GameEngine {
   private copRouteTimer = 0;
   private damageToastedAt = -1;
   private displaySpeedKmh = 0;
+  private displayMissionDist = -1;
+  private displayMissionId: string | null = null;
+  private lastDistElapsed = 0;
   private playerHp = 100;
   private lastHurtAt = -100;
   private knockVx = 0;
@@ -3118,6 +3121,7 @@ export class GameEngine {
     const dy = cy - oy;
     const dz = cz - oz;
     let bestT = 1;
+    let hitMaxY = 0;
     for (const b of this.city.collidersBox) {
       if (!b.isBuilding || b.vehicleOnly) continue;
       // Segment vs AABB (slab test), box padded slightly, top at maxY.
@@ -3145,13 +3149,18 @@ export class GameEngine {
       // Only react when the wall is between the player and the desired
       // camera (tMin > 0). If the player is already inside the box, the
       // segment start is inside it and this wall must not yank the camera.
-      if (hit && tMin > 0.02 && tMin < bestT) bestT = tMin;
+      if (hit && tMin > 0.02 && tMin < bestT) { bestT = tMin; hitMaxY = b.maxY; }
     }
     if (bestT >= 1) return { x: cx, y: cy, z: cz };
-    // Stop a little before the wall, but never closer than ~1.2m to player.
+    // Stop a little before the wall, but never zoom into the player's
+    // back: keep at least ~3.4m of boom. Near a low shop front that
+    // puts the camera over the awning instead of behind it.
     const len = Math.hypot(dx, dy, dz) || 1;
-    const t = Math.max(Math.min(1, 1.2 / len), bestT - 0.45 / len);
-    return { x: ox + dx * t, y: oy + dy * t, z: oz + dz * t };
+    const minT = Math.min(1, 3.4 / len);
+    const t = Math.max(minT, bestT - 0.45 / len);
+    let y = oy + dy * t;
+    if (t > bestT && hitMaxY > 0 && hitMaxY < 9) y = Math.max(y, hitMaxY + 0.55);
+    return { x: ox + dx * t, y, z: oz + dz * t };
   }
 
   private pushSnapshot(): void {
@@ -3159,9 +3168,30 @@ export class GameEngine {
     // Route-remaining distance (follows the arrows), not straight-line —
     // straight-line grew while he followed the road (528m -> 850m).
     const routeDist = activeMission ? this.navLine.remainingDistance(this.playerX, this.playerZ) : null;
-    const activeDist = activeMission
+    const rawDist = activeMission
       ? routeDist ?? Math.round(Math.hypot(this.playerX - activeMission.targetX, this.playerZ - activeMission.targetZ))
       : 0;
+    // Smooth the shown distance: reroutes / straight-line fallback must
+    // never make it jump (453m -> 152m). It moves at most a little
+    // faster than the player actually travels.
+    let activeDist = rawDist;
+    if (activeMission) {
+      const dtD = Math.max(0.016, Math.min(0.5, this.elapsed - this.lastDistElapsed));
+      if (this.displayMissionId !== activeMission.id || this.displayMissionDist < 0) {
+        this.displayMissionDist = rawDist;
+        this.displayMissionId = activeMission.id;
+      } else {
+        const speed = this.activeVehicle ? Math.abs(this.activeVehicle.speed) : 7;
+        const maxStep = Math.max(1.2, (speed + 14) * dtD);
+        const diff = rawDist - this.displayMissionDist;
+        this.displayMissionDist += THREE.MathUtils.clamp(diff, -maxStep, maxStep);
+      }
+      activeDist = Math.round(this.displayMissionDist);
+    } else {
+      this.displayMissionId = null;
+      this.displayMissionDist = -1;
+    }
+    this.lastDistElapsed = this.elapsed;
     const rawSpeed = this.activeVehicle ? Math.abs(this.activeVehicle.speed) * 3.6 : 0;
     this.displaySpeedKmh += (rawSpeed - this.displaySpeedKmh) * 0.35;
     if (Math.abs(rawSpeed - this.displaySpeedKmh) < 0.6) this.displaySpeedKmh = rawSpeed;

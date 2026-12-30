@@ -50,6 +50,13 @@ interface Pedestrian {
   homeMin: number;
   homeMax: number;
   returning: boolean;
+  // Natural wander state (no more ping-pong line walking)
+  tx: number;
+  tz: number;
+  pause: number;
+  baseSpeed: number;
+  heading: number;
+  seed: number;
 }
 
 export interface CityLifeSystem {
@@ -380,7 +387,8 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     g.add(leftLeg, rightLeg, leftArm, rightArm);
 
     const axis = opts.axis ?? 'z';
-    const fixed = opts.fixed ?? 0;
+    // Crosswalk walkers use slightly different lanes, not one single file.
+    const fixed = (opts.fixed ?? 0) + (opts.mode === 'cross' ? ((opts.idx * 37) % 5 - 2) * 0.55 : 0);
     const pos = opts.start ?? 0;
     const dir = opts.dir ?? 1;
 
@@ -425,6 +433,12 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       homeMin: opts.minPos ?? -105,
       homeMax: opts.maxPos ?? 105,
       returning: false,
+      tx: g.position.x,
+      tz: g.position.z,
+      pause: Math.random() * 3,
+      baseSpeed: opts.mode === 'circle' ? 1.15 + (opts.idx % 4) * 0.3 : Math.max(0.9, opts.speed ?? 1.6),
+      heading: g.rotation.y,
+      seed: opts.idx * 1.618,
     });
   };
 
@@ -577,6 +591,54 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     });
   }
 
+  // ---- Natural pedestrian wander -------------------------------------
+  // People pick a random destination in their area (sidewalk stretch,
+  // plaza, shop front), stroll there at their own speed, pause, look
+  // around, then pick somewhere else. No fixed line, no ping-pong to a
+  // limit and back, no walking through the player or each other.
+  const pickTarget = (p: Pedestrian) => {
+    const px = p.mesh.position.x;
+    const pz = p.mesh.position.z;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      let tx = px;
+      let tz = pz;
+      if (p.mode === 'circle') {
+        const ang = Math.random() * Math.PI * 2;
+        const r = 12 + Math.random() * 25;
+        tx = (p.centerX ?? 0) + Math.cos(ang) * r;
+        tz = (p.centerZ ?? 0) + Math.sin(ang) * r;
+      } else if (p.mode === 'idle') {
+        // Mostly stay chatting near the shop, sometimes stroll a little.
+        const ang = Math.random() * Math.PI * 2;
+        const r = Math.random() < 0.55 ? Math.random() * 1.6 : 2.5 + Math.random() * 6;
+        tx = p.homeX + Math.sin(ang) * r;
+        tz = p.homeZ + Math.cos(ang) * r;
+      } else {
+        // Random point along their sidewalk stretch, random side of it.
+        const along = p.homeMin + Math.random() * (p.homeMax - p.homeMin);
+        const lateral = p.homeFixed + (Math.random() * 2 - 1) * 2.3;
+        if (p.axis === 'x') { tx = along; tz = lateral; } else { tx = lateral; tz = along; }
+      }
+      const d = Math.hypot(tx - px, tz - pz);
+      const minD = p.mode === 'idle' ? 0.4 : 11;
+      if (d < minD && attempt < 8) continue;
+      // Never target the street; pull back toward the sidewalk centre.
+      let guard = 0;
+      while (isOnRoadSurface(tx, tz, 0.5) && guard++ < 8) {
+        tx += (px - tx) * 0.25;
+        tz += (pz - tz) * 0.25;
+      }
+      if (isOnRoadSurface(tx, tz, 0.5)) continue;
+      p.tx = tx;
+      p.tz = tz;
+      return;
+    }
+    p.tx = px;
+    p.tz = pz;
+  };
+  for (const p of pedestrians) if (p.mode !== 'cross') pickTarget(p);
+
+
   return {
     update: (dt, playerX, playerZ, phase, nightFactor, elapsed = 0, obstacles = []) => {
       for (const m of headlightMats) {
@@ -709,48 +771,97 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
             p.mesh.position.y = 0;
             if (p.leftArm) p.leftArm.rotation.x = 0;
             if (p.rightArm) p.rightArm.rotation.x = 0;
-            if (p.mode === 'line') {
-              // Back to the ORIGINAL sidewalk line — never adopt
-              // wherever the panic ended (that put people in the street).
-              p.fixedCoord = p.homeFixed;
-              p.minPos = p.homeMin;
-              p.maxPos = p.homeMax;
-              const along = p.axis === 'x' ? p.mesh.position.x : p.mesh.position.z;
-              p.pos = Math.max(p.minPos, Math.min(p.maxPos, along));
-              p.returning = true;
-            } else if (p.mode === 'idle') {
-              p.returning = true;
-            } else if (p.mode === 'circle') {
-              p.orbitAngle = Math.atan2(p.mesh.position.z - (p.centerZ ?? 0), p.mesh.position.x - (p.centerX ?? 0));
-            } else if (p.mode === 'cross') {
+            if (p.mode === 'cross') {
               p.dir = p.pos >= 0 ? -1 : 1;
+              p.pause = 1 + Math.random() * 3;
+            } else {
+              // Calm down, then wander somewhere new from here.
+              p.pause = 0.6 + Math.random() * 1.6;
+              pickTarget(p);
             }
+            p.heading = p.mesh.rotation.y;
           }
           continue;
         }
-        if (p.returning) {
-          // Walk back to the home sidewalk spot/line after panicking.
-          const tx = p.mode === 'line' ? (p.axis === 'x' ? p.pos : p.homeFixed) : p.homeX;
-          const tz = p.mode === 'line' ? (p.axis === 'x' ? p.homeFixed : p.pos) : p.homeZ;
-          const dx = tx - p.mesh.position.x;
-          const dz = tz - p.mesh.position.z;
-          const d = Math.hypot(dx, dz);
-          if (d < 0.25) {
-            p.returning = false;
-            p.mesh.position.x = tx;
-            p.mesh.position.z = tz;
+        if (p.mode !== 'cross') {
+          // ---- Natural wander with steering ----
+          const px = p.mesh.position.x;
+          const pz = p.mesh.position.z;
+          const nearPlayer = Math.hypot(px - playerX, pz - playerZ) < 75;
+          if (p.pause > 0) {
+            p.pause -= dt;
+            p.phase += dt * 1.6;
+            p.mesh.position.y = Math.sin(p.phase) * 0.015;
+            // Look around while standing; ease legs/arms back to rest.
+            p.heading += Math.sin(elapsed * 0.45 + p.seed) * dt * 0.35;
+            p.mesh.rotation.y = p.heading;
+            p.leftLeg.rotation.x *= Math.max(0, 1 - dt * 8);
+            p.rightLeg.rotation.x *= Math.max(0, 1 - dt * 8);
+            if (p.leftArm) p.leftArm.rotation.x *= Math.max(0, 1 - dt * 8);
+            if (p.rightArm) p.rightArm.rotation.x *= Math.max(0, 1 - dt * 8);
+            if (p.pause <= 0) pickTarget(p);
           } else {
-            const step = Math.min(d, 3.1 * dt);
-            p.mesh.position.x += (dx / d) * step;
-            p.mesh.position.z += (dz / d) * step;
-            if (isOnRoadSurface(p.mesh.position.x, p.mesh.position.z, 0.4)) {
-              const safe = nearestPedestrianSafePoint(p.mesh.position.x, p.mesh.position.z);
-              p.mesh.position.x = safe.x;
-              p.mesh.position.z = safe.z;
+            let dx = p.tx - px;
+            let dz = p.tz - pz;
+            const distT = Math.hypot(dx, dz);
+            if (distT < 0.7) {
+              // Arrived: pause a while (idle people pause longer).
+              p.pause = p.mode === 'idle' ? 3 + Math.random() * 7 : 0.8 + Math.random() * 4.5;
+              continue;
             }
-            p.mesh.rotation.y = Math.atan2(dx, dz);
-            p.phase += dt * 9;
-            const swing = Math.sin(p.phase) * 0.55;
+            dx /= distT;
+            dz /= distT;
+            // Separation: don't walk through each other.
+            if (nearPlayer) {
+              for (const o of pedestrians) {
+                if (o === p || o.fleeTimer > 0) continue;
+                const ox = px - o.mesh.position.x;
+                const oz = pz - o.mesh.position.z;
+                const od2 = ox * ox + oz * oz;
+                if (od2 > 0.0001 && od2 < 2.9) {
+                  const od = Math.sqrt(od2);
+                  const w = (1.7 - od) * 1.5;
+                  dx += (ox / od) * w;
+                  dz += (oz / od) * w;
+                }
+              }
+              // Step aside for the player instead of passing through him.
+              const ax = px - playerX;
+              const az = pz - playerZ;
+              const ad = Math.hypot(ax, az);
+              if (ad < 2.8 && ad > 0.001) {
+                const w = (2.8 - ad) * 1.9;
+                const side = (ax * dz - az * dx) >= 0 ? 1 : -1;
+                dx += (ax / ad) * w + (-dz * side) * w * 0.7;
+                dz += (az / ad) * w + (dx * side) * w * 0.7;
+              }
+            }
+            const dl = Math.hypot(dx, dz) || 1;
+            dx /= dl;
+            dz /= dl;
+            // Own pace, gently varying; slow near the destination.
+            const pace = p.baseSpeed * (0.85 + 0.3 * Math.sin(elapsed * 0.3 + p.seed));
+            const speed = Math.min(pace, Math.max(0.45, distT * 0.9));
+            let nx = px + dx * speed * dt;
+            let nz = pz + dz * speed * dt;
+            if (isOnRoadSurface(nx, nz, 0.45)) {
+              // Slide along the curb; if fully blocked, choose elsewhere.
+              if (!isOnRoadSurface(nx, pz, 0.45)) nz = pz;
+              else if (!isOnRoadSurface(px, nz, 0.45)) nx = px;
+              else { nx = px; nz = pz; p.pause = 0.4 + Math.random(); }
+            }
+            p.mesh.position.x = nx;
+            p.mesh.position.z = nz;
+            p.mesh.position.y = 0;
+            // Turn smoothly toward the walking direction.
+            const want = Math.atan2(dx, dz);
+            let diff = want - p.heading;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            p.heading += THREE.MathUtils.clamp(diff, -3.2 * dt, 3.2 * dt);
+            p.mesh.rotation.y = p.heading;
+            p.phase += dt * (4.2 + speed * 2.1);
+            const swing = Math.sin(p.phase) * 0.45;
             p.leftLeg.rotation.x = swing;
             p.rightLeg.rotation.x = -swing;
             if (p.leftArm && p.rightArm) {
@@ -758,23 +869,6 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
               p.rightArm.rotation.x = swing * 0.65;
             }
           }
-          continue;
-        }
-        if (p.mode === 'idle') {
-          p.phase += dt * 1.6;
-          p.mesh.position.y = Math.sin(p.phase) * 0.015;
-          continue;
-        }
-
-        if (p.mode === 'circle') {
-          p.orbitAngle = (p.orbitAngle ?? 0) + p.speed * p.dir * dt;
-          const r = p.orbitR ?? 22;
-          const nx = (p.centerX ?? 0) + Math.cos(p.orbitAngle) * r;
-          const nz = (p.centerZ ?? 0) + Math.sin(p.orbitAngle) * r;
-          const vx = -Math.sin(p.orbitAngle) * p.dir;
-          const vz = Math.cos(p.orbitAngle) * p.dir;
-          p.mesh.position.set(nx, 0, nz);
-          p.mesh.rotation.y = Math.atan2(vx, vz);
         } else if (p.mode === 'cross') {
           // Cross only while the road being crossed has red for cars.
           const carsRed = p.axis === 'x' ? phase.ns === 'red' : phase.ew === 'red';
@@ -786,10 +880,11 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           const redLeft = p.axis === 'x' ? 19 - tCycle : 9.5 - tCycle;
           const farCurb = p.dir === 1 ? p.maxPos : p.minPos;
           const canClear = redLeft > Math.abs(farCurb - p.pos) / p.speed + 0.8;
-          if (!atCurb || (carsRed && canClear)) {
+          if (atCurb && p.pause > 0) p.pause -= dt;
+          if (!atCurb || (carsRed && canClear && p.pause <= 0)) {
             p.pos += p.speed * p.dir * dt;
-            if (p.pos >= p.maxPos) { p.pos = p.maxPos; p.dir = -1; }
-            if (p.pos <= p.minPos) { p.pos = p.minPos; p.dir = 1; }
+            if (p.pos >= p.maxPos) { p.pos = p.maxPos; p.dir = -1; p.pause = Math.random() * 5; }
+            if (p.pos <= p.minPos) { p.pos = p.minPos; p.dir = 1; p.pause = Math.random() * 5; }
           }
           if (p.axis === 'x') {
             p.mesh.position.x = p.pos;
@@ -800,7 +895,8 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
             p.mesh.position.x = p.fixedCoord;
             p.mesh.rotation.y = p.dir === 1 ? 0 : Math.PI;
           }
-          if (atCurb && !(carsRed && canClear)) continue; // waiting at curb, no leg swing
+          p.heading = p.mesh.rotation.y;
+          if (atCurb && !(carsRed && canClear && p.pause <= 0)) continue; // waiting at curb
         } else {
           p.pos += p.speed * p.dir * dt;
           if (p.pos > p.maxPos) p.dir = -1;
@@ -821,6 +917,49 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         if (p.leftArm && p.rightArm) {
           p.leftArm.rotation.x = -swing * 0.65;
           p.rightArm.rotation.x = swing * 0.65;
+        }
+      }
+
+      // ---- Solid bodies: nobody overlaps the player or each other ----
+      for (const p of pedestrians) {
+        const px = p.mesh.position.x;
+        const pz = p.mesh.position.z;
+        const dx = px - playerX;
+        const dz = pz - playerZ;
+        const d = Math.hypot(dx, dz);
+        const minD = 0.95;
+        if (d < minD) {
+          const ux = d > 0.001 ? dx / d : Math.sin(p.heading + Math.PI / 2);
+          const uz = d > 0.001 ? dz / d : Math.cos(p.heading + Math.PI / 2);
+          let nx = playerX + ux * minD;
+          let nz = playerZ + uz * minD;
+          if (p.mode !== 'cross' && isOnRoadSurface(nx, nz, 0.4)) {
+            // Slide sideways along the curb instead of into traffic.
+            nx = px - uz * (minD - d);
+            nz = pz + ux * (minD - d);
+            if (isOnRoadSurface(nx, nz, 0.4)) { nx = px; nz = pz; }
+          }
+          p.mesh.position.x = nx;
+          p.mesh.position.z = nz;
+          if (p.mode === 'cross') p.pos = p.axis === 'x' ? nx : nz;
+        }
+      }
+      for (let i = 0; i < pedestrians.length; i++) {
+        const a = pedestrians[i];
+        if (Math.hypot(a.mesh.position.x - playerX, a.mesh.position.z - playerZ) > 60) continue;
+        for (let j = i + 1; j < pedestrians.length; j++) {
+          const b = pedestrians[j];
+          const dx = b.mesh.position.x - a.mesh.position.x;
+          const dz = b.mesh.position.z - a.mesh.position.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > 0.0001 && d2 < 0.52) {
+            const d = Math.sqrt(d2);
+            const push = ((0.72 - d) / d) * 0.5;
+            a.mesh.position.x -= dx * push;
+            a.mesh.position.z -= dz * push;
+            b.mesh.position.x += dx * push;
+            b.mesh.position.z += dz * push;
+          }
         }
       }
     },

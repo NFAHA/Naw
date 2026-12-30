@@ -304,10 +304,12 @@ export function computeNavRoute(
 /** Project a point onto a polyline: arc-length position + distance. */
 export function projectOnRoute(
   pts: Pt[],
-  p: Pt
+  p: Pt,
+  hintS?: number
 ): { s: number; dist: number; dirX: number; dirZ: number; total: number } {
   let bestS = 0;
   let bestDist = Infinity;
+  let bestRealDist = Infinity;
   let bestDir = { x: 0, z: -1 };
   let acc = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -325,14 +327,20 @@ export function projectOnRoute(
     const qx = a.x + dx * t;
     const qz = a.z + dz * t;
     const d = Math.hypot(p.x - qx, p.z - qz);
-    if (d < bestDist) {
-      bestDist = d;
-      bestS = acc + segLen * t;
+    // Continuity: a later loop of the route passing near the player must
+    // not steal the projection (that made remaining distance jump
+    // 453m -> 152m). Penalise arc positions far from the last one.
+    const candS = acc + segLen * t;
+    const score = hintS === undefined ? d : d + Math.max(0, Math.abs(candS - hintS) - 45) * 0.08;
+    if (score < bestDist) {
+      bestDist = score;
+      bestRealDist = d;
+      bestS = candS;
       bestDir = { x: dx / segLen, z: dz / segLen };
     }
     acc += segLen;
   }
-  return { s: bestS, dist: bestDist, dirX: bestDir.x, dirZ: bestDir.z, total: acc };
+  return { s: bestS, dist: bestRealDist, dirX: bestDir.x, dirZ: bestDir.z, total: acc };
 }
 
 /** Sub-polyline starting `startS` metres along the route. */
@@ -402,6 +410,7 @@ export class GroundNavLine {
   private lastHeading: { x: number; z: number } | null = null;
   private lastTrimS = -Infinity;
   private reverseTimer = 0;
+  private lastProjS: number | undefined = undefined;
 
   constructor() {
     this.chevronMat = new THREE.MeshBasicMaterial({
@@ -427,8 +436,9 @@ export class GroundNavLine {
   /** Metres of road route remaining (not straight-line), or null. */
   remainingDistance(playerX: number, playerZ: number): number | null {
     if (!this.target || this.routePts.length < 2) return null;
-    const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ });
+    const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ }, this.lastProjS);
     if (proj.dist > 25) return null;
+    this.lastProjS = proj.s;
     return Math.max(0, Math.round(proj.total - proj.s));
   }
 
@@ -444,6 +454,7 @@ export class GroundNavLine {
     } else if (changed) {
       this.routePts = []; // force reroute on next update
       this.lastTrimS = -Infinity;
+      this.lastProjS = undefined;
     }
   }
 
@@ -490,6 +501,7 @@ export class GroundNavLine {
       this.lastHeading ?? undefined
     );
     this.lastTrimS = -Infinity;
+    this.lastProjS = undefined;
     const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ });
     this.applyTrim(playerX, playerZ, proj.s, proj.dist);
   }

@@ -549,6 +549,23 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
             break;
           }
           case 'idle': {
+            // Solid body: step aside if the player walks into him.
+            if (dist < 1.6 && !playerDriving) {
+              const ax = bot.x - playerX;
+              const az = bot.z - playerZ;
+              const ad = Math.hypot(ax, az) || 1;
+              const wasSafe = !isOnRoadSurface(bot.x, bot.z, 0.4);
+              const res = resolve(bot.x + (ax / ad) * 2.6 * dt, bot.z + (az / ad) * 2.6 * dt, 0.55);
+              bot.x = res.x;
+              bot.z = res.z;
+              if (wasSafe && isOnRoadSurface(bot.x, bot.z, 0.4)) {
+                const safe = nearestPedestrianSafePoint(bot.x, bot.z);
+                bot.x = safe.x;
+                bot.z = safe.z;
+              }
+              moving = 1;
+              moveSpeed = 2.6;
+            }
             bot.stateTimer -= dt;
             if (bot.stateTimer <= 0) {
               bot.state = 'wander';
