@@ -183,12 +183,12 @@ export class GameEngine {
   private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
   private puzzleOpen = false;
   private puzzleStage = 0;
-  // Multi-city airport flight system (الرياض ↔ جدة ↔ دبي)
+  // Multi-city airport flight system (الرياض ↔ جدة ↔ دبي ↔ الكويت)
   private otherCities!: OtherCitiesSystem;
   private currentCity: CityId = 'riyadh';
   private flightMenuOpen = false;
+  private cityBankCooldown = 0;
   private flightJet!: THREE.Group;
-  private riyadhGateRing!: THREE.Mesh;
   private flightState: {
     active: boolean;
     from: CityId;
@@ -325,24 +325,11 @@ export class GameEngine {
     this.city = buildRiyadhCity(this.scene, this.textures, this.isSoftwareGl);
     this.weather = createWeatherSystem(this.scene, this.city.roadMats);
 
-    // Build destination cities (جدة & دبي) + passenger jet for live flights
-    this.otherCities = buildOtherCities(this.scene, this.isSoftwareGl);
+    // Build destination cities (جدة، دبي، الكويت) + widebody passenger jet for live flights
+    this.otherCities = buildOtherCities(this.scene, this.isSoftwareGl, this.textures.contactShadow, this.textures.riyadhPlate);
     this.flightJet = buildFlightJet('#0e7490');
     this.flightJet.visible = false;
     this.scene.add(this.flightJet);
-    this.riyadhGateRing = new THREE.Mesh(
-      new THREE.TorusGeometry(6.2, 0.42, 10, 32),
-      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.9 })
-    );
-    this.riyadhGateRing.rotation.x = Math.PI / 2;
-    this.riyadhGateRing.position.set(CITIES.riyadh.gateX, 0.35, CITIES.riyadh.gateZ);
-    this.scene.add(this.riyadhGateRing);
-    const gatePillar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 2.5, 42, 14, 1, true),
-      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
-    );
-    gatePillar.position.set(CITIES.riyadh.gateX, 21, CITIES.riyadh.gateZ);
-    this.scene.add(gatePillar);
 
     // Traffic & pedestrians
     this.cityLife = createCityLife(this.scene, this.isSoftwareGl);
@@ -356,8 +343,8 @@ export class GameEngine {
       const color = sc.color ?? this.save.vehicleColors[spec.id] ?? spec.defaultColor;
       this.spawnVehicle(spec, sc.x, sc.z, sc.yaw, color, 'riyadh');
     }
-    // Spawn waiting arrival cars in Jeddah & Dubai
-    for (const cityId of ['jeddah', 'dubai'] as const) {
+    // Spawn waiting arrival cars in Jeddah, Dubai & Kuwait
+    for (const cityId of ['jeddah', 'dubai', 'kuwait'] as const) {
       for (const sc of CITIES[cityId].parkedCars) {
         const spec = getVehicleSpec(sc.vehicleId);
         const color = sc.color ?? this.save.vehicleColors[spec.id] ?? spec.defaultColor;
@@ -1502,6 +1489,38 @@ export class GameEngine {
       this.openFlightMenu();
       return;
     }
+    if (this.interactPrompt?.type === 'city_shop' && this.currentCity !== 'riyadh') {
+      const shop = this.otherCities.shopTriggers[this.currentCity].find((s) => s.id === this.interactPrompt!.targetId);
+      if (shop) {
+        if (shop.category === 'bank') {
+          if (this.cityBankCooldown > 0) {
+            this.showToast(shop.name, 'انتظر قليلاً للسحب التالي', 'info');
+          } else {
+            this.cityBankCooldown = 12;
+            const bonus = 1000;
+            this.save.coins += bonus;
+            this.awardXp(220);
+            persistSave(this.save);
+            this.audio.playMissionComplete();
+            this.showToast('تم السحب بنجاح 💵', shop.name, 'gold', bonus);
+          }
+        } else if (shop.category === 'showroom') {
+          this.setScreen('garage');
+        } else if (shop.category === 'boutique' || shop.category === 'barber') {
+          this.setScreen('style');
+        } else if (shop.category === 'gas') {
+          this.repairCurrentVehicle();
+          this.showToast(shop.name, 'عبّيت التانكي وتمت الصيانة الكاملة! ⛽', 'success');
+          this.audio.playMissionComplete();
+        } else {
+          this.awardXp(80);
+          this.audio.playMissionComplete();
+          this.showToast(shop.name, shop.promptLabel + ' — حيّاك الله! ✨', 'success');
+        }
+        this.pushSnapshot();
+        return;
+      }
+    }
     if (this.activeVehicle) {
       this.exitVehicle();
       return;
@@ -1643,11 +1662,10 @@ export class GameEngine {
 
   private applyCityVisibility(city: CityId): void {
     this.currentCity = city;
-    this.otherCities.update(this.elapsed, city);
+    this.otherCities.update(this.elapsed, city, this.nightFactor);
     for (const v of this.vehicles) {
       v.visual.root.visible = v.city === city;
     }
-    this.riyadhGateRing.visible = city === 'riyadh';
   }
 
   private completeMissionByAction(action: 'bank_visit' | 'rob_store' | 'escape_heat'): void {
@@ -2642,7 +2660,8 @@ export class GameEngine {
 
       const focusX = this.activeVehicle ? this.activeVehicle.x : this.playerX;
       const focusZ = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
-      this.nightFactor = this.sky.update(this.hourOfDay, focusX, focusZ);
+      this.nightFactor = this.sky.update(this.hourOfDay, focusX, focusZ, this.currentCity);
+      if (this.cityBankCooldown > 0) this.cityBankCooldown = Math.max(0, this.cityBankCooldown - dt);
       // RoomEnvironment IBL is constant-bright: fade it at night or the
       // ground blows out to white. Day keeps rich car/glass reflections.
       this.scene.environmentIntensity = THREE.MathUtils.lerp(0.38, 0.06, this.nightFactor);
@@ -2664,19 +2683,21 @@ export class GameEngine {
         }
         const stageMeta = CITIES[p < 0.48 ? this.flightState.from : this.flightState.to];
         if (p < 0.48) {
+          // Smooth takeoff: accelerate along runway -> rotate nose UP -> climb
           const t = p / 0.48;
-          const climb = Math.max(0, t - 0.35) / 0.65;
-          const jx = THREE.MathUtils.lerp(stageMeta.runwayStartX, stageMeta.runwayEndX + 180, t);
+          const climb = Math.max(0, t - 0.36) / 0.64;
+          const jx = THREE.MathUtils.lerp(stageMeta.runwayStartX, stageMeta.runwayEndX + 190, t * t * 0.35 + t * 0.65);
           const jy = stageMeta.runwayY + climb * climb * 115;
           this.flightJet.position.set(jx, jy, stageMeta.runwayZ);
-          this.flightJet.rotation.set(0, 0, climb * 0.34);
+          this.flightJet.rotation.set(0, 0, climb * 0.22);
         } else {
+          // Smooth landing glideslope: nose slightly UP flare (+0.07 rad) as wheels kiss the runway
           const t = (p - 0.48) / 0.52;
-          const desc = Math.max(0, 1 - t / 0.85);
+          const desc = Math.max(0, 1 - t / 0.78);
           const jx = THREE.MathUtils.lerp(stageMeta.runwayStartX - 180, stageMeta.runwayEndX - 15, t);
-          const jy = stageMeta.runwayY + desc * desc * 110;
+          const jy = stageMeta.runwayY + desc * desc * 105;
           this.flightJet.position.set(jx, jy, stageMeta.runwayZ);
-          this.flightJet.rotation.set(0, 0, -desc * 0.22);
+          this.flightJet.rotation.set(0, 0, 0.07 * desc);
         }
         if (p >= 1) {
           const dest = this.flightState.to;
@@ -2693,18 +2714,14 @@ export class GameEngine {
           this.player.root.position.set(this.playerX, 0, this.playerZ);
           this.player.root.rotation.y = this.playerYaw;
           this.audio.playMissionComplete();
-          this.showToast(`أهلاً بك في ${dm.name} ${dm.emoji}`, `${dm.airportName} — سياراتك تنتظرك برا!`, 'gold');
+          this.showToast(`أهلاً بك في ${dm.name} ${dm.emoji}`, `${dm.airportName} — سياراتك تنتظرك بالمواقف!`, 'gold');
           this.pushSnapshot();
         }
       } else if (this.screen === 'playing') {
         this.updateGameplay(dt);
       }
 
-      this.otherCities.update(this.elapsed, this.currentCity);
-      if (this.riyadhGateRing) {
-        const gs = 0.92 + Math.sin(this.elapsed * 3.8) * 0.1;
-        this.riyadhGateRing.scale.set(gs, gs, 1);
-      }
+      this.otherCities.update(this.elapsed, this.currentCity, this.nightFactor);
 
       // Animate traffic & pedestrians when in Riyadh
       if (this.currentCity === 'riyadh' && !this.flightState?.active) {
@@ -2734,7 +2751,7 @@ export class GameEngine {
       const target = this.customWaypoint ?? (activeMission ? { id: activeMission.id, name: activeMission.targetName, x: activeMission.targetX, z: activeMission.targetZ, kind: 'mission' as const } : null);
       if (target) {
         // Beacon stands at the entrance on the sidewalk, never inside.
-        const doorPt = entrancePoint(target);
+        const doorPt = entrancePoint(target, this.currentCity);
         this.beaconGroup.visible = true;
         this.beaconGroup.position.set(doorPt.x, 0, doorPt.z);
         this.beaconRing.scale.setScalar(0.92 + Math.sin(this.elapsed * 3.5) * 0.08);
@@ -2742,7 +2759,7 @@ export class GameEngine {
         this.beaconGroup.visible = false;
       }
       // Ground arrow line to the destination; clear custom waypoint on arrival
-      const wpDoor = this.customWaypoint ? entrancePoint(this.customWaypoint) : null;
+      const wpDoor = this.customWaypoint ? entrancePoint(this.customWaypoint, this.currentCity) : null;
       if (
         this.customWaypoint && wpDoor &&
         Math.hypot(this.playerX - wpDoor.x, this.playerZ - wpDoor.z) < 14
@@ -2752,8 +2769,15 @@ export class GameEngine {
         this.pushSnapshot();
       }
       const navTarget = this.customWaypoint ?? (activeMission ? { x: activeMission.targetX, z: activeMission.targetZ } : null);
-      this.navLine.setTarget(navTarget);
-      this.navLine.update(this.playerX, this.playerZ, dt, this.elapsed, this.activeVehicle ? this.activeVehicle.yaw : this.playerYaw);
+      this.navLine.setTarget(navTarget, this.currentCity);
+      this.navLine.update(
+        this.playerX,
+        this.playerZ,
+        dt,
+        this.elapsed,
+        this.activeVehicle ? this.activeVehicle.yaw : this.playerYaw,
+        this.wantedLevel > 0
+      );
 
       this.updateCamera(dt);
     }
@@ -3126,17 +3150,33 @@ export class GameEngine {
         return;
       }
     }
-    // Airport boarding gate (accessible both on foot AND driving!)
+    // Airport main entrance gatehouse & terminal boarding doors (accessible on foot & by car!)
     const curAirport = CITIES[this.currentCity];
     const distGate = Math.hypot(this.playerX - curAirport.gateX, this.playerZ - curAirport.gateZ);
-    if (distGate < (this.activeVehicle ? 16 : 12)) {
+    if (distGate < (this.activeVehicle ? 22 : 16)) {
       this.interactPrompt = {
         type: 'airport_gate',
-        label: 'اركب الطيارة وسافر ✈️',
-        sublabel: this.currentCity === 'riyadh' ? 'سافر إلى جدة أو دبي' : 'ارجع للرياض أو سافر لمدينة ثانية',
+        label: 'ادخل المطار وسافر ✈️',
+        sublabel: this.currentCity === 'riyadh' ? 'رحلات إلى جدة · دبي · الكويت' : 'ارجع للرياض أو سافر لمدينة ثانية',
         targetId: curAirport.id,
       };
       return;
+    }
+    // Enterable walk-in shops in Jeddah, Dubai & Kuwait (accessible right inside or at the open front doorway!)
+    if (this.currentCity !== 'riyadh') {
+      const cityShops = this.otherCities.shopTriggers[this.currentCity];
+      for (const s of cityShops) {
+        if (s.category !== 'gas' && this.activeVehicle) continue;
+        if (Math.hypot(this.playerX - s.x, this.playerZ - s.z) < s.radius) {
+          this.interactPrompt = {
+            type: 'city_shop',
+            label: s.promptLabel,
+            sublabel: s.sublabel,
+            targetId: s.id,
+          };
+          return;
+        }
+      }
     }
     if (this.activeVehicle) {
       this.interactPrompt = null;

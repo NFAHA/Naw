@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Coins, Crown, MapPin, Navigation, Lock, Minus, Plus, RotateCw, Shirt, X } from 'lucide-react';
+import { Check, Coins, Crown, MapPin, Navigation, Lock, Minus, Plane, Plus, RotateCw, Shirt, X } from 'lucide-react';
 import { MISSIONS } from '../game/missions';
 import {
   CharacterHairStyle,
   CharacterHatId,
   CharacterOutfitId,
   CharacterStyle,
+  CityId,
   GameSettings,
   HudSnapshot,
   SaveData,
@@ -14,7 +15,8 @@ import {
 } from '../game/types';
 import { PAINT_SWATCHES, VEHICLE_SPECS } from '../game/vehicleSpecs';
 import { BUSINESSES, HOME, LAKE, LANDMARKS, PARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from '../game/worldData';
-import { entrancePoint } from '../game/navigation';
+import { CITIES, CITY_ORDER } from '../game/otherCities';
+import { computeNavRoute, entrancePoint, OTHER_CITY_MAP_POIS, routeLength } from '../game/navigation';
 
 /* ==================== GARAGE ==================== */
 interface GarageModalProps {
@@ -245,15 +247,80 @@ interface CityMapModalProps {
   snap: HudSnapshot;
   onSetWaypoint: (target: WaypointTarget | null) => void;
   onFastTravel: (x: number, z: number, name: string) => void;
+  onFlyToCity?: (city: CityId) => void;
   onClose: () => void;
 }
 
-export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: CityMapModalProps) {
+function drawMapPin(ctx: CanvasRenderingContext2D, x: number, y: number, fill: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  // Ground shadow dot
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 6, 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Teardrop Google Maps pin
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-11, -13, -12, -25, 0, -25);
+  ctx.bezierCurveTo(12, -25, 11, -13, 0, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, -16, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawMapRouteArrows(ctx: CanvasRenderingContext2D, pts: Array<{ x: number; y: number }>, spacing = 34) {
+  let carry = spacing * 0.45;
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (seg < 2) continue;
+    const dx = (b.x - a.x) / seg;
+    const dy = (b.y - a.y) / seg;
+    let d = carry;
+    while (d < seg - 8) {
+      ctx.save();
+      ctx.translate(a.x + dx * d, a.y + dy * d);
+      ctx.rotate(Math.atan2(dy, dx));
+      ctx.beginPath();
+      ctx.moveTo(5.5, 0);
+      ctx.lineTo(-3.5, -4.2);
+      ctx.lineTo(-1.4, 0);
+      ctx.lineTo(-3.5, 4.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      d += spacing;
+    }
+    carry = d - seg;
+    if (carry < 6) carry = spacing * 0.45;
+  }
+  ctx.restore();
+}
+
+export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onFlyToCity, onClose }: CityMapModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [is3D, setIs3D] = useState(true);
   const [yaw, setYaw] = useState(-0.42);
-  const [zoom, setZoom] = useState(0.56);
+  const [zoom, setZoom] = useState(snap.currentCity === 'riyadh' ? 0.56 : 0.92);
   const dragRef = useRef<{ active: boolean; x: number; startYaw: number }>({ active: false, x: 0, startYaw: -0.42 });
+  const city = snap.currentCity;
+  const cityMeta = CITIES[city];
+
+  useEffect(() => {
+    setZoom(city === 'riyadh' ? 0.56 : 0.92);
+  }, [city]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -269,9 +336,14 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
 
+    // Center projection on active city's origin
+    const ox = cityMeta.centerX;
+    const oz = cityMeta.centerZ;
     const project = (wx: number, wz: number, wy = 0) => {
-      const rx = wx * cos - wz * sin;
-      const rz = wx * sin + wz * cos;
+      const lx = wx - ox;
+      const lz = wz - oz;
+      const rx = lx * cos - lz * sin;
+      const rz = lx * sin + lz * cos;
       return {
         x: cx + rx * zoom,
         y: cy + rz * zoom * tilt - wy * (is3D ? zoom * 1.1 : 0),
@@ -279,183 +351,11 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
       };
     };
 
-    // Deep night-blue studio map backdrop
     const bg = ctx.createRadialGradient(cx, cy - 30, 40, cx, cy, W * 0.72);
     bg.addColorStop(0, '#132544');
     bg.addColorStop(1, '#060c1a');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
-
-    // Outer city base plate
-    const plateCorners = [
-      project(-460, -460),
-      project(460, -460),
-      project(460, 460),
-      project(-460, 460),
-    ];
-    ctx.beginPath();
-    plateCorners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.closePath();
-    ctx.fillStyle = '#0f1c33';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(212, 166, 74, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Subtle parks
-    for (const pk of PARKS) {
-      const pts = [
-        project(pk.x - pk.w / 2, pk.z - pk.d / 2),
-        project(pk.x + pk.w / 2, pk.z - pk.d / 2),
-        project(pk.x + pk.w / 2, pk.z + pk.d / 2),
-        project(pk.x - pk.w / 2, pk.z + pk.d / 2),
-      ];
-      ctx.beginPath();
-      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(22, 101, 52, 0.6)';
-      ctx.fill();
-    }
-
-    // Crowd heat glow around Boulevard City & central Shawarma promenade
-    for (const spot of [
-      { x: -250, z: 82, r: 72, label: 'بوليفارد سيتي' },
-      { x: 26, z: 12, r: 44, label: '' },
-    ]) {
-      const p = project(spot.x, spot.z);
-      const grad = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, spot.r * zoom);
-      grad.addColorStop(0, 'rgba(251, 146, 60, 0.42)');
-      grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, spot.r * zoom, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Road network with glowing highway centerlines
-    for (const r of ROADS) {
-      const hw = (r.axis === 'z' ? r.width : r.length) / 2;
-      const hd = (r.axis === 'z' ? r.length : r.width) / 2;
-      const pts = [
-        project(r.x - hw, r.z - hd),
-        project(r.x + hw, r.z - hd),
-        project(r.x + hw, r.z + hd),
-        project(r.x - hw, r.z + hd),
-      ];
-      ctx.beginPath();
-      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.closePath();
-      ctx.fillStyle = r.isHighway ? '#334663' : '#24334a';
-      ctx.fill();
-
-      if (r.isHighway) {
-        const a = r.axis === 'z' ? project(r.x, r.z - hd) : project(r.x - hw, r.z);
-        const b = r.axis === 'z' ? project(r.x, r.z + hd) : project(r.x + hw, r.z);
-        ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-    }
-
-    // Roundabouts
-    for (const rb of ROUNDABOUTS) {
-      const p = project(rb.x, rb.z);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.scale(1, tilt);
-      ctx.beginPath();
-      ctx.arc(0, 0, rb.outerRadius * zoom, 0, Math.PI * 2);
-      ctx.fillStyle = '#334663';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(0, 0, rb.innerRadius * zoom, 0, Math.PI * 2);
-      ctx.fillStyle = '#1d5e3a';
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Collect 3D prisms for painter's-algorithm depth sorting!
-    interface PrismItem {
-      x: number;
-      z: number;
-      w: number;
-      d: number;
-      h: number;
-      top: string;
-      left: string;
-      right: string;
-      label?: string;
-      depth: number;
-    }
-    const prisms: PrismItem[] = [];
-
-    for (let bx = -380; bx <= 340; bx += 84) {
-      for (let bz = -380; bz <= 340; bz += 84) {
-        if (Math.abs(bx) < 62 && Math.abs(bz) < 110) continue;
-        if (Math.hypot(bx - -250, bz - 82) < 75) continue;
-        const p = project(bx, bz);
-        prisms.push({
-          x: bx,
-          z: bz,
-          w: 38,
-          d: 38,
-          h: 22 + (Math.abs(bx * 11 + bz * 7) % 34),
-          top: '#2e456b',
-          left: '#1c2c48',
-          right: '#132036',
-          depth: p.depth,
-        });
-      }
-    }
-
-    for (const lm of LANDMARKS) {
-      const p = project(lm.x, lm.z);
-      const h = lm.type === 'kingdom_centre' ? 128 : lm.type === 'al_faisaliah' ? 112 : lm.type === 'kafd' ? 98 : 42;
-      prisms.push({
-        x: lm.x,
-        z: lm.z,
-        w: Math.min(54, lm.width * 0.65),
-        d: Math.min(46, lm.depth * 0.65),
-        h,
-        top: lm.color,
-        left: '#233b63',
-        right: '#152742',
-        label: lm.name.replace(' of Saudi Arabia', '').replace(' Tower', ''),
-        depth: p.depth,
-      });
-    }
-
-    for (const b of BUSINESSES) {
-      const p = project(b.x, b.z);
-      const col =
-        b.category === 'shawarma'
-          ? '#ef4444'
-          : b.category === 'pharmacy'
-          ? '#22c55e'
-          : b.category === 'bank'
-          ? '#3b82f6'
-          : b.category === 'supermarket'
-          ? '#f97316'
-          : b.category === 'garage'
-          ? '#facc15'
-          : '#38bdf8';
-      prisms.push({
-        x: b.x,
-        z: b.z,
-        w: b.width * 1.15,
-        d: b.depth * 1.15,
-        h: 22,
-        top: col,
-        left: '#1e2c44',
-        right: '#131d2e',
-        depth: p.depth,
-      });
-    }
-
-    prisms.sort((a, b) => a.depth - b.depth);
 
     const drawFace = (pts: Array<{ x: number; y: number }>, fill: string, stroke?: string) => {
       ctx.beginPath();
@@ -470,6 +370,186 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
       }
     };
 
+    interface PrismItem {
+      x: number;
+      z: number;
+      w: number;
+      d: number;
+      h: number;
+      top: string;
+      left: string;
+      right: string;
+      label?: string;
+      depth: number;
+    }
+    const prisms: PrismItem[] = [];
+
+    if (city === 'riyadh') {
+      const plateCorners = [
+        project(-580, -640),
+        project(680, -640),
+        project(680, 560),
+        project(-580, 560),
+      ];
+      drawFace(plateCorners, '#0f1c33', 'rgba(212, 166, 74, 0.35)');
+
+      for (const pk of PARKS) {
+        drawFace([
+          project(pk.x - pk.w / 2, pk.z - pk.d / 2),
+          project(pk.x + pk.w / 2, pk.z - pk.d / 2),
+          project(pk.x + pk.w / 2, pk.z + pk.d / 2),
+          project(pk.x - pk.w / 2, pk.z + pk.d / 2),
+        ], 'rgba(22, 101, 52, 0.6)');
+      }
+
+      // Lake
+      const lp = project(LAKE.x, LAKE.z);
+      ctx.save();
+      ctx.translate(lp.x, lp.y);
+      ctx.scale(1, tilt);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, LAKE.rx * zoom, LAKE.rz * zoom, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.72)';
+      ctx.fill();
+      ctx.restore();
+
+      for (const r of ROADS) {
+        const hw = (r.axis === 'z' ? r.width : r.length) / 2;
+        const hd = (r.axis === 'z' ? r.length : r.width) / 2;
+        drawFace([
+          project(r.x - hw, r.z - hd),
+          project(r.x + hw, r.z - hd),
+          project(r.x + hw, r.z + hd),
+          project(r.x - hw, r.z + hd),
+        ], r.isHighway ? '#334663' : '#24334a');
+
+        if (r.isHighway) {
+          const a = r.axis === 'z' ? project(r.x, r.z - hd) : project(r.x - hw, r.z);
+          const b = r.axis === 'z' ? project(r.x, r.z + hd) : project(r.x + hw, r.z);
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+
+      for (const rb of ROUNDABOUTS) {
+        const p = project(rb.x, rb.z);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(1, tilt);
+        ctx.beginPath();
+        ctx.arc(0, 0, rb.outerRadius * zoom, 0, Math.PI * 2);
+        ctx.fillStyle = '#334663';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, 0, rb.innerRadius * zoom, 0, Math.PI * 2);
+        ctx.fillStyle = '#1d5e3a';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      for (let bx = -380; bx <= 340; bx += 84) {
+        for (let bz = -380; bz <= 340; bz += 84) {
+          if (Math.abs(bx) < 62 && Math.abs(bz) < 110) continue;
+          if (Math.hypot(bx - -250, bz - 82) < 75) continue;
+          const p = project(bx, bz);
+          prisms.push({
+            x: bx, z: bz, w: 38, d: 38,
+            h: 22 + (Math.abs(bx * 11 + bz * 7) % 34),
+            top: '#2e456b', left: '#1c2c48', right: '#132036', depth: p.depth,
+          });
+        }
+      }
+
+      for (const lm of LANDMARKS) {
+        const p = project(lm.x, lm.z);
+        const h = lm.type === 'kingdom_centre' ? 128 : lm.type === 'al_faisaliah' ? 112 : lm.type === 'kafd' ? 98 : 42;
+        prisms.push({
+          x: lm.x, z: lm.z,
+          w: Math.min(54, lm.width * 0.65),
+          d: Math.min(46, lm.depth * 0.65),
+          h, top: lm.color, left: '#233b63', right: '#152742',
+          label: lm.name, depth: p.depth,
+        });
+      }
+
+      for (const b of BUSINESSES) {
+        const p = project(b.x, b.z);
+        const col =
+          b.category === 'shawarma' ? '#ef4444'
+          : b.category === 'pharmacy' ? '#22c55e'
+          : b.category === 'bank' ? '#3b82f6'
+          : b.category === 'supermarket' ? '#f97316'
+          : b.category === 'garage' ? '#facc15'
+          : '#38bdf8';
+        prisms.push({
+          x: b.x, z: b.z, w: b.width * 1.15, d: b.depth * 1.15, h: 22,
+          top: col, left: '#1e2c44', right: '#131d2e', depth: p.depth,
+        });
+      }
+    } else {
+      // Jeddah / Dubai / Kuwait base plate + coastline + boulevard + airport runway!
+      drawFace([
+        project(ox - 240, oz - 240),
+        project(ox + 240, oz - 240),
+        project(ox + 240, oz + 250),
+        project(ox - 240, oz + 250),
+      ], '#12223c', cityMeta.accent);
+
+      // Coast / Gulf / Marina water
+      drawFace([
+        project(ox - 240, oz - 240),
+        project(ox - 68, oz - 240),
+        project(ox - 68, oz + 120),
+        project(ox - 240, oz + 120),
+      ], 'rgba(2, 132, 199, 0.72)');
+
+      // Main coastal boulevard
+      drawFace([
+        project(ox - 20, oz - 220),
+        project(ox + 20, oz - 220),
+        project(ox + 20, oz + 185),
+        project(ox - 20, oz + 185),
+      ], '#334663');
+      const a = project(ox, oz - 220);
+      const b = project(ox, oz + 185);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+
+      // Airport runway
+      drawFace([
+        project(ox - 120, oz + 208),
+        project(ox + 120, oz + 208),
+        project(ox + 120, oz + 236),
+        project(ox - 120, oz + 236),
+      ], '#1f2937', '#facc15');
+
+      for (const poi of OTHER_CITY_MAP_POIS[city]) {
+        const wx = ox + poi.lx;
+        const wz = oz + poi.lz;
+        const p = project(wx, wz);
+        prisms.push({
+          x: wx, z: wz,
+          w: poi.w ?? 26,
+          d: poi.d ?? 22,
+          h: poi.h ?? 22,
+          top: poi.color,
+          left: '#233b63',
+          right: '#152742',
+          label: poi.kind === 'landmark' || poi.kind === 'airport' ? poi.name : undefined,
+          depth: p.depth,
+        });
+      }
+    }
+
+    prisms.sort((a, b) => a.depth - b.depth);
     for (const item of prisms) {
       const hw = item.w / 2;
       const hd = item.d / 2;
@@ -495,56 +575,87 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
 
       if (item.label) {
         const topCenter = project(item.x, item.z, item.h + 14);
-        ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+        ctx.font = 'bold 10px Arial';
         const tw = ctx.measureText(item.label).width;
-        ctx.fillStyle = 'rgba(7, 15, 30, 0.88)';
+        ctx.fillStyle = 'rgba(7, 15, 30, 0.9)';
         ctx.beginPath();
-        ctx.roundRect(topCenter.x - tw / 2 - 5, topCenter.y - 9, tw + 10, 16, 5);
+        ctx.roundRect(topCenter.x - tw / 2 - 5, topCenter.y - 9, tw + 10, 17, 5);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(item.label, topCenter.x, topCenter.y - 1);
+        ctx.fillText(item.label, topCenter.x, topCenter.y - 0.5);
       }
     }
 
-    // Active GPS route line
+    // Google Maps–style road-following route line with directional arrows!
     const target = snap.waypoint ?? (snap.activeMission ? { x: snap.activeMission.targetX, z: snap.activeMission.targetZ } : null);
     if (target) {
-      const p0 = project(snap.playerX, snap.playerZ, 8);
-      const p1 = project(target.x, target.z, 18);
-      ctx.save();
-      ctx.setLineDash([7, 5]);
-      ctx.strokeStyle = snap.wantedLevel > 0 ? '#ef4444' : '#facc15';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-      ctx.restore();
+      const worldRoute = computeNavRoute(
+        { x: snap.playerX, z: snap.playerZ },
+        { x: target.x, z: target.z },
+        { x: Math.sin(snap.playerYaw), z: Math.cos(snap.playerYaw) },
+        city
+      );
+      const distM = Math.round(routeLength(worldRoute));
+      const distText = distM >= 1000 ? `${(distM / 1000).toFixed(1)} كم` : `${distM} م`;
+      const screenPts = worldRoute.map((pt) => project(pt.x, pt.z, 10));
 
-      ctx.fillStyle = snap.wantedLevel > 0 ? '#ef4444' : '#facc15';
-      ctx.strokeStyle = '#070f1e';
-      ctx.lineWidth = 2.5;
+      if (screenPts.length >= 2) {
+        const strokeRoute = (color: string, width: number) => {
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          screenPts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+          ctx.stroke();
+          ctx.restore();
+        };
+        strokeRoute('rgba(5, 16, 36, 0.92)', 10.5);
+        strokeRoute(snap.wantedLevel > 0 ? '#ef4444' : '#1a73e8', 6.8);
+        strokeRoute(snap.wantedLevel > 0 ? '#fca5a5' : '#60a5fa', 2.8);
+        drawMapRouteArrows(ctx, screenPts, 34);
+      }
+
+      const endP = screenPts[screenPts.length - 1];
+      drawMapPin(ctx, endP.x, endP.y, snap.wantedLevel > 0 ? '#ef4444' : '#ea4335');
+
+      // Distance badge floating right near destination / route header
+      const badgeText = `${snap.waypoint?.name ?? 'الوجهة'} · ${distText}`;
+      ctx.font = 'bold 12px Arial';
+      const bw = Math.max(92, ctx.measureText(badgeText).width + 20);
+      ctx.fillStyle = 'rgba(7, 15, 30, 0.94)';
       ctx.beginPath();
-      ctx.arc(p1.x, p1.y, 7, 0, Math.PI * 2);
+      ctx.roundRect(W - bw - 14, 14, bw, 28, 10);
       ctx.fill();
+      ctx.strokeStyle = '#1a73e8';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeText, W - bw / 2 - 14, 28);
     }
 
-    // Player glowing beacon
+    // Player Google Maps glowing blue location dot
     const pp = project(snap.playerX, snap.playerZ, 12);
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#38bdf8';
+    ctx.fillStyle = 'rgba(26, 115, 232, 0.28)';
+    ctx.beginPath();
+    ctx.arc(pp.x, pp.y, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a73e8';
+    ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(pp.x, pp.y, 7, 0, Math.PI * 2);
+    ctx.arc(pp.x, pp.y, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  }, [snap.playerX, snap.playerZ, snap.activeMission, snap.waypoint, snap.wantedLevel, is3D, yaw, zoom]);
+  }, [snap.playerX, snap.playerZ, snap.playerYaw, snap.activeMission, snap.waypoint, snap.wantedLevel, is3D, yaw, zoom, city, cityMeta.centerX, cityMeta.centerZ, cityMeta.accent]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     dragRef.current = { active: true, x: e.clientX, startYaw: yaw };
@@ -564,12 +675,12 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
           <div>
             <h2 className="font-display text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
-              خريطة الرياض ثلاثية الأبعاد
-              <span className="text-[10px] font-mono-tech uppercase px-2 py-0.5 rounded bg-[#d4a64a]/20 text-[#fde047]">
-                {is3D ? 'ثلاثي الأبعاد' : 'من الأعلى'}
+              خريطة {cityMeta.name} {cityMeta.emoji}
+              <span className="text-[10px] font-mono-tech uppercase px-2 py-0.5 rounded bg-[#1a73e8]/30 border border-sky-400/40 text-sky-200">
+                GPS · {is3D ? 'ثلاثي الأبعاد' : 'من الأعلى'}
               </span>
             </h2>
-            <p className="text-xs text-slate-400">اسحب الخريطة لتدوير الأبراج · اختر وجهة للملاحة أو التنقل السريع</p>
+            <p className="text-xs text-slate-400">خط طريق زي قوقل ماب + أسهم أرضية زي فورزا هورايزن 5 · اسحب للتدوير</p>
           </div>
           <button
             onClick={onClose}
@@ -580,8 +691,7 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_275px] flex-1 min-h-0 overflow-hidden">
-          {/* Interactive 3D Isometric Canvas */}
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_290px] flex-1 min-h-0 overflow-hidden">
           <div className="relative bg-[#060c1a] min-h-[300px] md:min-h-[440px] flex items-center justify-center overflow-hidden border-b md:border-b-0 md:border-r border-white/10">
             <canvas
               ref={canvasRef}
@@ -593,7 +703,6 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
               onPointerCancel={onPointerUp}
               className="w-full h-full object-contain cursor-grab active:cursor-grabbing touch-none"
             />
-            {/* Map Controls Overlay */}
             <div className="absolute bottom-3 left-3 flex items-center gap-1.5">
               <button
                 onClick={() => setIs3D((v) => !v)}
@@ -609,30 +718,28 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                 <RotateCw className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setZoom((z) => Math.min(1.05, z + 0.12))}
+                onClick={() => setZoom((z) => Math.min(1.4, z + 0.14))}
                 title="تكبير"
                 className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setZoom((z) => Math.max(0.36, z - 0.12))}
+                onClick={() => setZoom((z) => Math.max(0.36, z - 0.14))}
                 title="تصغير"
                 className="p-1.5 rounded-lg bg-[#0d182d]/92 border border-white/20 text-white hover:border-[#d4a64a] cursor-pointer"
               >
                 <Minus className="w-4 h-4" />
               </button>
             </div>
-            {/* Color legend */}
             <div className="absolute top-3 left-3 hidden sm:flex items-center gap-3 px-2.5 py-1 rounded-lg bg-[#070f1e]/86 border border-white/10 text-[10px] text-slate-300">
-              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-red-500" />أكل</span>
+              <span className="flex items-center gap-1"><i className="w-2.5 h-1 rounded bg-[#1a73e8]" />مسار GPS</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-red-500" />وجهة / أكل</span>
               <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-blue-500" />بنك</span>
-              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-orange-500" />بقالة</span>
-              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-emerald-500" />صيدلية</span>
+              <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-emerald-500" />بقالة</span>
             </div>
           </div>
 
-          {/* Destinations sidebar */}
           <div className="overflow-y-auto custom-scroll p-3 space-y-1.5 max-h-[260px] md:max-h-full">
             {snap.waypoint && (
               <button
@@ -642,98 +749,166 @@ export function CityMapModal({ snap, onSetWaypoint, onFastTravel, onClose }: Cit
                 ✖ إلغاء الوجهة ({snap.waypoint.name})
               </button>
             )}
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">بيتك وحي البحيرة 🏡</div>
-            {[
-              { id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت للبيع 🏠', sub: snap.ownedHouse ? 'نام واصحى · كراج سياراتك' : `${HOME.price.toLocaleString()} عملة · كراج ملتصق`, x: HOME.doorX, z: HOME.doorZ },
-              { id: 'lake', name: 'بحيرة الحي 🌊', sub: 'أشجار وجيران وتمشية', x: LAKE.x, z: 392 },
-            ].map((d) => (
-              <div key={d.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-emerald-400/25">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">{d.name}</div>
-                  <div className="text-[10px] text-slate-400 truncate">{d.sub}</div>
-                </div>
-                <button
-                  onClick={() => { onSetWaypoint({ id: d.id, name: d.name, x: d.x, z: d.z, kind: 'custom' }); onClose(); }}
-                  title="ودّني هناك بالسهم"
-                  className="px-2.5 py-2 rounded-lg bg-emerald-400 text-[#070f1e] font-display font-bold text-[11px] cursor-pointer shrink-0"
-                >
-                  🧭 ودّني
-                </button>
-                <button
-                  onClick={() => onFastTravel(d.x, d.z, d.name)}
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
-                >
-                  روح
-                </button>
-              </div>
-            ))}
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-1">المعالم</div>
-            {LANDMARKS.map((lm) => (
-              <div key={lm.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">{lm.name}</div>
-                  <div className="text-[10px] text-slate-400 truncate">{lm.arabicHint}</div>
-                </div>
-                <div className="flex gap-1 shrink-0">
-                  <button
-                    onClick={() => {
-                      const dp = entrancePoint({ x: lm.x, z: lm.z }); onSetWaypoint({ id: lm.id, name: lm.name, x: dp.x, z: dp.z, kind: 'custom' });
-                      onClose();
-                    }}
-                    title="حدد الوجهة"
-                    className="p-1.5 rounded bg-[#d4a64a]/20 text-[#f3cf7a] hover:bg-[#d4a64a] hover:text-[#070f1e] cursor-pointer"
-                  >
-                    <Navigation className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => { const dp = entrancePoint({ x: lm.x, z: lm.z }); onFastTravel(dp.x, dp.z, lm.name); }}
-                    title="تنقل سريع"
-                    className="p-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
-                  >
-                    <MapPin className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
 
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-sky-400 px-1 pt-2">محلات وبنك وبقالة</div>
-            {BUSINESSES.map((b) => (
-              <div key={b.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">{b.name}</div>
-                  <div className="text-[10px] text-slate-400 truncate">{b.tagline}</div>
-                </div>
-                <button
-                  onClick={() => { const dp = entrancePoint({ x: b.x, z: b.z }); onSetWaypoint({ id: b.id, name: b.name, x: dp.x, z: dp.z, kind: 'custom' }); onClose(); }}
-                  title="حدد الوجهة عند المدخل"
-                  className="p-1.5 rounded bg-[#d4a64a]/20 text-[#f3cf7a] hover:bg-[#d4a64a] hover:text-[#070f1e] cursor-pointer shrink-0"
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => { const dp = entrancePoint({ x: b.x, z: b.z }); onFastTravel(dp.x, dp.z, b.name); }}
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
-                >
-                  روح
-                </button>
+            {/* Quick Airport & City Flights (including Kuwait!) */}
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-sky-400 px-1 pt-1 flex items-center gap-1">
+              <Plane className="w-3 h-3" /> السفر بالطيارة والمدن
+            </div>
+            <button
+              onClick={() => {
+                onSetWaypoint({ id: `airport_${city}`, name: `${cityMeta.airportName} ✈️`, x: cityMeta.gateX, z: cityMeta.gateZ, kind: 'custom' });
+                onClose();
+              }}
+              className="w-full flex items-center justify-between gap-2 p-2 rounded-lg bg-sky-500/15 border border-sky-400/40 text-sky-100 text-xs font-bold cursor-pointer hover:bg-sky-500/25"
+            >
+              <span>🧭 ودّني لبوابة {cityMeta.airportName}</span>
+              <span className="text-[10px] text-sky-300">GPS</span>
+            </button>
+            {onFlyToCity && (
+              <div className="grid grid-cols-3 gap-1 pt-0.5 pb-1">
+                {CITY_ORDER.filter((id) => id !== city).map((id) => (
+                  <button
+                    key={id}
+                    onClick={() => onFlyToCity(id)}
+                    className="px-2 py-1.5 rounded-lg bg-[#0d182d] hover:bg-sky-500/25 border border-white/15 hover:border-sky-400 text-[11px] font-bold text-white cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <span>{CITIES[id].emoji}</span>
+                    <span>{CITIES[id].name}</span>
+                  </button>
+                ))}
               </div>
-            ))}
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">مواقف 🅿️</div>
-            {PARKING_LOTS.map((lot) => (
-              <div key={lot.name} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">{lot.name}</div>
-                  <div className="text-[10px] text-slate-400 truncate">مواقف واسعة للسيارات</div>
+            )}
+
+            {city === 'riyadh' ? (
+              <>
+                <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">بيتك وحي البحيرة 🏡</div>
+                {[
+                  { id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت للبيع 🏠', sub: snap.ownedHouse ? 'نام واصحى · كراج سياراتك' : `${HOME.price.toLocaleString()} عملة · كراج ملتصق`, x: HOME.doorX, z: HOME.doorZ },
+                  { id: 'lake', name: 'بحيرة الحي 🌊', sub: 'أشجار وجيران وتمشية', x: LAKE.x, z: 392 },
+                ].map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-emerald-400/25">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">{d.name}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{d.sub}</div>
+                    </div>
+                    <button
+                      onClick={() => { onSetWaypoint({ id: d.id, name: d.name, x: d.x, z: d.z, kind: 'custom' }); onClose(); }}
+                      title="ودّني هناك بالسهم"
+                      className="px-2.5 py-2 rounded-lg bg-emerald-400 text-[#070f1e] font-display font-bold text-[11px] cursor-pointer shrink-0"
+                    >
+                      🧭 ودّني
+                    </button>
+                    <button
+                      onClick={() => onFastTravel(d.x, d.z, d.name)}
+                      className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
+                    >
+                      روح
+                    </button>
+                  </div>
+                ))}
+                <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-1">المعالم</div>
+                {LANDMARKS.map((lm) => (
+                  <div key={lm.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">{lm.name}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{lm.arabicHint}</div>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button
+                        onClick={() => {
+                          const dp = entrancePoint({ x: lm.x, z: lm.z }, 'riyadh');
+                          onSetWaypoint({ id: lm.id, name: lm.name, x: dp.x, z: dp.z, kind: 'custom' });
+                          onClose();
+                        }}
+                        title="حدد الوجهة"
+                        className="p-1.5 rounded bg-[#1a73e8]/30 text-sky-200 hover:bg-[#1a73e8] hover:text-white cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => { const dp = entrancePoint({ x: lm.x, z: lm.z }, 'riyadh'); onFastTravel(dp.x, dp.z, lm.name); }}
+                        title="تنقل سريع"
+                        className="p-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                <div className="text-[10px] font-semibold tracking-wider uppercase text-sky-400 px-1 pt-2">محلات وبنك وبقالة</div>
+                {BUSINESSES.map((b) => (
+                  <div key={b.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">{b.name}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{b.tagline}</div>
+                    </div>
+                    <button
+                      onClick={() => { const dp = entrancePoint({ x: b.x, z: b.z }, 'riyadh'); onSetWaypoint({ id: b.id, name: b.name, x: dp.x, z: dp.z, kind: 'custom' }); onClose(); }}
+                      title="حدد الوجهة عند المدخل"
+                      className="p-1.5 rounded bg-[#1a73e8]/30 text-sky-200 hover:bg-[#1a73e8] hover:text-white cursor-pointer shrink-0"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => { const dp = entrancePoint({ x: b.x, z: b.z }, 'riyadh'); onFastTravel(dp.x, dp.z, b.name); }}
+                      className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer shrink-0"
+                    >
+                      روح
+                    </button>
+                  </div>
+                ))}
+                <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-400 px-1 pt-2">مواقف 🅿️</div>
+                {PARKING_LOTS.map((lot) => (
+                  <div key={lot.name} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">{lot.name}</div>
+                      <div className="text-[10px] text-slate-400 truncate">مواقف واسعة للسيارات</div>
+                    </div>
+                    <button
+                      onClick={() => { onSetWaypoint({ id: lot.name, name: lot.name, x: lot.x, z: lot.z, kind: 'custom' }); onClose(); }}
+                      title="حدد الوجهة"
+                      className="p-1.5 rounded bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400 hover:text-[#070f1e] cursor-pointer shrink-0"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <>
+                <div className="text-[10px] font-semibold tracking-wider uppercase text-[#d4a64a] px-1 pt-2">
+                  معالم ومحلات {cityMeta.name} {cityMeta.emoji}
                 </div>
-                <button
-                  onClick={() => { onSetWaypoint({ id: lot.name, name: lot.name, x: lot.x, z: lot.z, kind: 'custom' }); onClose(); }}
-                  title="حدد الوجهة"
-                  className="p-1.5 rounded bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400 hover:text-[#070f1e] cursor-pointer shrink-0"
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
+                {OTHER_CITY_MAP_POIS[city].map((poi) => {
+                  const wx = cityMeta.centerX + poi.lx;
+                  const wz = cityMeta.centerZ + poi.lz;
+                  return (
+                    <div key={poi.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0d182d] border border-white/10">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">{poi.name}</div>
+                        <div className="text-[10px] text-slate-400 truncate">{poi.sub}</div>
+                      </div>
+                      <div className="flex gap-1 shrink-0">
+                        <button
+                          onClick={() => { onSetWaypoint({ id: poi.id, name: poi.name, x: wx, z: wz, kind: 'custom' }); onClose(); }}
+                          title="ودّني بالأسهم على الطريق"
+                          className="px-2 py-1.5 rounded bg-[#1a73e8] hover:bg-sky-400 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          🧭 ودّني
+                        </button>
+                        <button
+                          onClick={() => onFastTravel(wx, wz, poi.name)}
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer"
+                        >
+                          روح
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
           </div>
         </div>
       </div>

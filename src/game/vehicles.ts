@@ -46,55 +46,57 @@ export function buildVehicleModel(
 
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(paintHex),
-    metalness: 0.78,
-    roughness: 0.2,
+    metalness: 0.86,
+    roughness: 0.14,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    clearcoatRoughness: 0.04,
   });
   const bodyMaterials: THREE.MeshPhysicalMaterial[] = [paintMat];
 
   const secondaryMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(spec.secondaryColor ?? '#11161f'),
-    metalness: 0.65,
-    roughness: 0.28,
-    clearcoat: 0.85,
+    color: new THREE.Color(spec.secondaryColor ?? '#0d131f'),
+    metalness: 0.72,
+    roughness: 0.2,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
   });
 
   const trimMat = new THREE.MeshStandardMaterial({
-    color: '#1b1f27',
-    roughness: 0.65,
-    metalness: 0.2,
+    color: '#141821',
+    roughness: 0.45,
+    metalness: 0.35,
   });
   const chromeMat = new THREE.MeshStandardMaterial({
-    color: '#e5e9f0',
+    color: '#f1f5f9',
+    metalness: 0.96,
+    roughness: 0.09,
+  });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: '#0c192c',
+    metalness: 0.42,
+    roughness: 0.04,
+    transparent: true,
+    opacity: 0.78,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({ color: '#14161c', roughness: 0.86, metalness: 0.08 });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: spec.category === 'supercar' || spec.category === 'hyper_azraq' || spec.category === 'wedge_verde' ? '#e5be67' : '#e2e8f0',
     metalness: 0.94,
     roughness: 0.14,
   });
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: '#132033',
-    metalness: 0.2,
-    roughness: 0.08,
-    transparent: true,
-    opacity: 0.72,
-    clearcoat: 1.0,
-  });
-  const tireMat = new THREE.MeshStandardMaterial({ color: '#17191e', roughness: 0.88, metalness: 0.04 });
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: spec.category === 'supercar' ? '#d4a64a' : '#d5dbe3',
-    metalness: 0.9,
-    roughness: 0.22,
-  });
   const headlightMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    emissive: '#fff4d6',
-    emissiveIntensity: 0.3,
-    roughness: 0.1,
+    emissive: '#e0f2fe',
+    emissiveIntensity: 0.85,
+    roughness: 0.08,
   });
   const brakeLightMat = new THREE.MeshStandardMaterial({
-    color: '#a8121a',
+    color: '#b91c1c',
     emissive: '#ff1e2d',
-    emissiveIntensity: 0.25,
-    roughness: 0.15,
+    emissiveIntensity: 0.72,
+    roughness: 0.12,
   });
 
   // Soft contact shadow grounded under chassis

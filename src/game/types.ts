@@ -237,10 +237,10 @@ export interface GameSettings {
   audio: AudioSettings;
 }
 
-export type CityId = 'riyadh' | 'jeddah' | 'dubai';
+export type CityId = 'riyadh' | 'jeddah' | 'dubai' | 'kuwait';
 
 export interface InteractPrompt {
-  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task' | 'take_milk' | 'buy_house' | 'sleep_bed' | 'neighbor' | 'airport_gate';
+  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task' | 'take_milk' | 'buy_house' | 'sleep_bed' | 'neighbor' | 'airport_gate' | 'city_shop';
   label: string;
   sublabel?: string;
   targetId: string;

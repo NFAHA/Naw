@@ -15,6 +15,7 @@ import {
   isOnRoadSurface,
   WORLD_HALF_SIZE,
 } from './worldData';
+import { buildAirliner, buildAirportEntranceComplex } from './otherCities';
 
 export interface DoorEntry {
   business: BusinessDef;
@@ -1212,50 +1213,46 @@ function buildLandmark(
         new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.6, side: THREE.DoubleSide }));
       mesh.position.set(x, y, z); g.add(mesh);
     };
-    const plane = (color: string) => {
-      const pg = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 22, 12), M('#e8edf2', 0.35, 0.4));
-      body.rotation.z = Math.PI / 2; pg.add(body);
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10), M('#e8edf2', 0.35, 0.4));
-      nose.position.x = 11; pg.add(nose);
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.25, 20), M(color, 0.4, 0.3));
-      wing.position.set(-1, -0.4, 0); pg.add(wing);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(3, 4.5, 0.3), M(color, 0.4, 0.3));
-      tail.position.set(-10.5, 2.2, 0); pg.add(tail);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(18, 0.7, 3.25), M(color, 0.4, 0.3));
-      stripe.position.y = 0.5; pg.add(stripe);
-      return pg;
-    };
     if (lm.type === 'airport') {
-      // Runway with markings + terminal + control tower + planes
-      const runway = new THREE.Mesh(new THREE.PlaneGeometry(170, 26), M('#23272e', 0.9));
+      // Runway with markings + sleek terminal + control tower + real entrance gatehouse & parking lot + widebody airliners!
+      const runway = new THREE.Mesh(new THREE.PlaneGeometry(185, 28), M('#181c23', 0.9));
       runway.rotation.x = -Math.PI / 2; runway.position.y = 0.07; runway.receiveShadow = true; g.add(runway);
-      for (let x = -78; x <= 78; x += 16) box(8, 0.06, 0.7, '#f8fafc', x, 0.11, 0);
-      for (const zz of [-11.5, 11.5]) box(170, 0.06, 0.6, '#facc15', 0, 0.11, zz);
-      box(90, 14, 26, '#dbe4ee', 0, 7, 34, true); // terminal
-      box(96, 2, 30, '#0e7490', 0, 15, 34);
-      sign('مطار الرياض ✈️', 'صالة المغادرة · رحلات داخلية ودولية', 44, 0, 11, 20.6);
-      box(6, 30, 6, '#cbd5e1', 58, 15, 30, true); // tower
-      box(11, 5, 11, '#164e63', 58, 32, 30);
-      sign('برج المراقبة', 'مطار الرياض', 16, 58, 24, 26.8);
-      const parked1 = plane('#0e7490'); parked1.position.set(-38, 2.2, 24); g.add(parked1);
-      const parked2 = plane('#b31d25'); parked2.position.set(30, 2.2, 24); parked2.rotation.y = 0.15; g.add(parked2);
-      const flying = plane('#1447c8'); g.add(flying);
-      const landing = plane('#0d4f3c'); g.add(landing);
+      for (let x = -84; x <= 84; x += 16) box(8, 0.06, 0.7, '#f8fafc', x, 0.11, 0);
+      for (const zz of [-12.5, 12.5]) box(185, 0.06, 0.6, '#facc15', 0, 0.11, zz);
+      box(94, 15, 26, '#e2e8f0', 0, 7.5, 34, true); // sleek glass terminal
+      box(100, 2.2, 30, '#0e7490', 0, 15.8, 34);
+      const glassFront = new THREE.Mesh(
+        new THREE.BoxGeometry(62, 8.5, 0.4),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.1, metalness: 0.85, emissive: '#38bdf8', emissiveIntensity: 0.25 })
+      );
+      glassFront.position.set(0, 5.2, 20.8);
+      g.add(glassFront);
+      sign('مطار الرياض ✈️', 'صالة المغادرة · رحلات إلى جدة ودبي والكويت', 48, 0, 11.8, 20.5);
+      box(6, 32, 6, '#cbd5e1', 58, 16, 30, true); // tower
+      box(11.5, 5, 11.5, '#164e63', 58, 34, 30);
+      sign('برج المراقبة', 'مطار الرياض', 16, 58, 25, 26.8);
+
+      // Grand Airport Entrance Gatehouse + Shaded Parking Lot (south/city side, clear of terminal z:21..47)
+      buildAirportEntranceComplex(g, collidersBox, lm.x, lm.z, 48, 'مطار الرياض', '#38bdf8', isSoftwareGl, 1);
+
+      // Real sculpted widebody airliners (parked + smooth takeoff/landing loop!)
+      const parked1 = buildAirliner('#0e7490'); parked1.position.set(-40, 2.35, 20); parked1.rotation.y = 0.08; g.add(parked1);
+      const parked2 = buildAirliner('#b31d25'); parked2.position.set(34, 2.35, 20); parked2.rotation.y = -0.1; g.add(parked2);
+      const flying = buildAirliner('#1447c8'); g.add(flying);
+      const landing = buildAirliner('#047857'); g.add(landing);
       animatedObjects.push((elapsed) => {
-        // Takeoff loop: roll down runway, climb away, come back around
-        const t1 = (elapsed % 36) / 36;
-        const x1 = -80 + t1 * 260;
-        const climb = Math.max(0, t1 - 0.45) / 0.55;
-        flying.position.set(x1, 2.2 + climb * climb * 65, 0);
-        flying.rotation.z = climb * 0.32;
-        // Landing loop opposite phase
-        const t2 = ((elapsed + 18) % 36) / 36;
-        const x2 = 110 - t2 * 230;
-        const desc = Math.max(0, 1 - t2 / 0.55);
-        landing.position.set(x2, 2.2 + desc * desc * 55, -6);
-        landing.rotation.y = Math.PI;
-        landing.rotation.z = -desc * 0.18;
+        // Realistic takeoff: roll -> rotate nose UP -> smooth climb
+        const t1 = (elapsed % 34) / 34;
+        const x1 = -86 + t1 * 270;
+        const climb = Math.max(0, t1 - 0.42) / 0.58;
+        flying.position.set(x1, 2.35 + climb * climb * 72, 0);
+        flying.rotation.set(0, 0, climb * 0.22);
+        // Realistic landing glideslope: nose slightly UP flare (rotation.y=PI flips Z sign)
+        const t2 = ((elapsed + 17) % 34) / 34;
+        const x2 = 125 - t2 * 240;
+        const desc = Math.max(0, 1 - t2 / 0.65);
+        landing.position.set(x2, 2.35 + desc * desc * 64, -5);
+        landing.rotation.set(0, Math.PI, -0.07 * desc);
       });
     } else {
       // Train station: building, platform, tracks, moving train
@@ -2605,6 +2602,29 @@ function buildBusiness(
   const signMesh = new THREE.Mesh(new THREE.BoxGeometry(signW, signH, 0.42), signMat);
   signMesh.position.set(0, H + (biz.id === 'page_shawarma' ? 1.45 : 1.35), D * 0.5 - 0.05);
   g.add(signMesh);
+
+  // Polished modern architectural storefront: illuminated awning, accent roof trim & framed doorway!
+  if (biz.category !== 'gas_station') {
+    const accentTrimMat = new THREE.MeshStandardMaterial({
+      color: biz.signAccent,
+      emissive: biz.signAccent,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      metalness: 0.35,
+    });
+    nightMats.push({ mat: accentTrimMat, day: 0.22, night: 0.95 });
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(Math.min(W * 0.94, W - 0.6), 0.38, 2.2), accentTrimMat);
+    awning.position.set(0, 4.35, D * 0.5 + 0.95);
+    const roofBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.35, D + 0.4), accentTrimMat);
+    roofBand.position.set(0, H + 0.12, 0);
+    const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.8, 0.36), accentTrimMat);
+    frameL.position.set(-1.78, 1.9, D * 0.5 + 0.08);
+    const frameR = frameL.clone();
+    frameR.position.x = 1.78;
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(3.84, 0.28, 0.36), accentTrimMat);
+    frameTop.position.set(0, 3.76, D * 0.5 + 0.08);
+    g.add(awning, roofBand, frameL, frameR, frameTop);
+  }
 
   scene.add(g);
 

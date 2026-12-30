@@ -27,8 +27,8 @@ export function getDefaultSave(): SaveData {
       hairColor: '#452414',
     },
     settings: {
-      timeMode: 'night',
-      manualHour: 19.15, // Vibrant electric Riyadh blue-hour twilight!
+      timeMode: 'day',
+      manualHour: 11.4, // Crisp bright sunny coastal sky!
       graphicsQuality: 'high',
       steeringStyle: 'wheel',
       showTouchControls: true,

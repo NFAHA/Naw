@@ -1,50 +1,64 @@
 import * as THREE from 'three';
+import { CityId } from './types';
 
 export interface SkySystem {
   group: THREE.Group;
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   rimLight: THREE.DirectionalLight;
-  update: (hour: number, targetX: number, targetZ: number) => number; // returns nightFactor 0..1
+  update: (hour: number, targetX: number, targetZ: number, city?: CityId) => number; // returns nightFactor 0..1
   dispose: () => void;
 }
 
-const _cTopDay = new THREE.Color('#1c6cb8');
-const _cHorDay = new THREE.Color('#9fc3e4');
-const _cTopSet = new THREE.Color('#1b2e73');
-const _cHorSet = new THREE.Color('#d97aa0');
-const _cTopNight = new THREE.Color('#0b1e63');
-const _cHorNight = new THREE.Color('#2d4b96');
+// Vibrant GTA-6 / crisp sunlit sky palette (no muddy orange/purple soup!)
+const CITY_DAY_TOP: Record<CityId, THREE.Color> = {
+  riyadh: new THREE.Color('#1565c0'),
+  jeddah: new THREE.Color('#0284c7'),
+  dubai: new THREE.Color('#0ea5e9'),
+  kuwait: new THREE.Color('#0369a1'),
+};
+const CITY_DAY_HOR: Record<CityId, THREE.Color> = {
+  riyadh: new THREE.Color('#a6d8f5'),
+  jeddah: new THREE.Color('#9be7f5'),
+  dubai: new THREE.Color('#b4ecfa'),
+  kuwait: new THREE.Color('#a5e1f8'),
+};
+const _cTopSet = new THREE.Color('#1b3b73');
+const _cHorSet = new THREE.Color('#f4a261'); // clean golden-hour peach, zero magenta-purple!
+const _cTopNight = new THREE.Color('#06122e');
+const _cHorNight = new THREE.Color('#163161');
 
 const _topCur = new THREE.Color();
 const _horCur = new THREE.Color();
 const _fogCur = new THREE.Color();
-const _sunColorDay = new THREE.Color('#fff2d6');
-const _sunColorSet = new THREE.Color('#ff9a62');
-const _sunColorNight = new THREE.Color('#8cb2ff');
+const _sunColorDay = new THREE.Color('#fff8e6');
+const _sunColorSet = new THREE.Color('#ffb870');
+const _sunColorNight = new THREE.Color('#9ac0ff');
 
 export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkySystem {
   const group = new THREE.Group();
 
-  // Gradient sky dome shader (fast, zero-texture, looks gorgeous at day/sunset/night!)
-  const skyGeo = new THREE.SphereGeometry(1450, 28, 18);
+  // Gradient sky dome shader with crisp procedural drifting clouds!
+  const skyGeo = new THREE.SphereGeometry(1450, 32, 20);
   const skyUniforms = {
-    topColor: { value: _cTopDay.clone() },
-    horizonColor: { value: _cHorDay.clone() },
-    sunDir: { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() },
-    sunColor: { value: new THREE.Color('#fff6db') },
+    topColor: { value: CITY_DAY_TOP.riyadh.clone() },
+    horizonColor: { value: CITY_DAY_HOR.riyadh.clone() },
+    sunDir: { value: new THREE.Vector3(0.45, 0.78, 0.35).normalize() },
+    sunColor: { value: new THREE.Color('#fffbe8') },
     sunGlow: { value: 1.0 },
+    time: { value: 0.0 },
+    cloudAlpha: { value: 0.65 },
+    cloudColor: { value: new THREE.Color('#ffffff') },
   };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: skyUniforms,
     vertexShader: `
-      varying vec3 vWorldPos;
+      varying vec3 vDir;
       void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = normalize(position);
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
@@ -53,14 +67,53 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
       uniform vec3 sunDir;
       uniform vec3 sunColor;
       uniform float sunGlow;
-      varying vec3 vWorldPos;
+      uniform float time;
+      uniform float cloudAlpha;
+      uniform vec3 cloudColor;
+      varying vec3 vDir;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float amp = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += amp * noise(p);
+          p *= 2.05;
+          amp *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
-        vec3 dir = normalize(vWorldPos);
-        float h = pow(max(dir.y, 0.0), 0.55);
+        vec3 dir = normalize(vDir);
+        float h = pow(max(dir.y, 0.0), 0.52);
         vec3 col = mix(horizonColor, topColor, h);
+
+        // Soft volumetric-style drifting clouds above the horizon
+        if (dir.y > 0.03) {
+          vec2 uv = dir.xz / (dir.y + 0.22) * 1.45;
+          uv.x += time * 0.012;
+          float n = fbm(uv * 1.15);
+          float c = smoothstep(0.49, 0.78, n) * smoothstep(0.03, 0.22, dir.y);
+          col = mix(col, cloudColor, c * cloudAlpha);
+        }
+
+        // Crisp sun disc + clean warm halo
         float sunAmt = max(dot(dir, normalize(sunDir)), 0.0);
-        col += sunColor * pow(sunAmt, 36.0) * 0.28 * sunGlow;
-        col += sunColor * smoothstep(0.996, 0.999, sunAmt) * 1.1 * sunGlow;
+        col += sunColor * pow(sunAmt, 42.0) * 0.28 * sunGlow;
+        col += sunColor * smoothstep(0.9965, 0.9992, sunAmt) * 1.15 * sunGlow;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -68,12 +121,12 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   group.add(skyMesh);
 
-  // Night stars (Instanced points)
-  const starCount = 450;
+  // Night stars
+  const starCount = 520;
   const starPositions = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i++) {
     const theta = Math.random() * Math.PI * 2;
-    const phi = Math.random() * Math.PI * 0.44;
+    const phi = Math.random() * Math.PI * 0.45;
     const r = 1320;
     starPositions[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
     starPositions[i * 3 + 1] = Math.cos(phi) * r;
@@ -82,8 +135,8 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
   const starMat = new THREE.PointsMaterial({
-    color: 0xe6f0ff,
-    size: 4.5,
+    color: 0xf0f7ff,
+    size: 4.2,
     sizeAttenuation: true,
     transparent: true,
     opacity: 0,
@@ -94,17 +147,17 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
 
   scene.add(group);
 
-  // Balanced 3-point outdoor lighting rig
-  const hemiLight = new THREE.HemisphereLight('#a8d0f5', '#9e7c52', 0.6);
+  // Crisp balanced outdoor lighting rig (GTA-6 vivid sunlight & cool sky bounce!)
+  const hemiLight = new THREE.HemisphereLight('#bfe4ff', '#b08f64', 0.85);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#fff2d6', 1.9);
+  const sunLight = new THREE.DirectionalLight('#fff8e6', 2.05);
   sunLight.castShadow = !isSoftwareGl;
   if (!isSoftwareGl) {
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 420;
-    const d = 95;
+    const d = 100;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
@@ -115,80 +168,84 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Cool sky rim light so shaded silhouettes stay sculpted
-  const rimLight = new THREE.DirectionalLight('#8ab4f8', 0.3);
-  rimLight.position.set(-80, 70, -110);
+  // Cool coastal rim light so car curves & skyline towers shine
+  const rimLight = new THREE.DirectionalLight('#93c5fd', 0.48);
+  rimLight.position.set(-90, 80, -110);
   scene.add(rimLight);
 
-  scene.fog = new THREE.FogExp2('#9fc3e4', 0.00085);
+  scene.fog = new THREE.FogExp2('#a6d8f5', 0.00058);
 
-  const update = (hour: number, targetX: number, targetZ: number): number => {
+  const startMs = performance.now();
+
+  const update = (hour: number, targetX: number, targetZ: number, city: CityId = 'riyadh'): number => {
     const h = ((hour % 24) + 24) % 24;
-    // Keep dome centered around player so horizon never clips
     group.position.set(targetX, 0, targetZ);
+    skyUniforms.time.value = (performance.now() - startMs) * 0.001;
 
-    // Sun angle (6 = sunrise, 12 = noon, 18 = sunset)
+    // Sun arc (6 sunrise, 12 noon, 18 sunset)
     const sunAngle = ((h - 6) / 12) * Math.PI;
-    const sx = Math.cos(sunAngle) * 140;
-    const sy = Math.sin(sunAngle) * 135;
-    const sz = 75;
+    const sx = Math.cos(sunAngle) * 145;
+    const sy = Math.sin(sunAngle) * 140;
+    const sz = 78;
 
-    // Determine blend weights for day / sunset / night
     let sunsetFactor = 0;
     let nightFactor = 0;
-    if (h >= 7.5 && h <= 16.5) {
+    if (h >= 7.2 && h <= 16.8) {
       nightFactor = 0;
       sunsetFactor = 0;
-    } else if (h > 16.5 && h < 19.5) {
-      const t = (h - 16.5) / 3.0;
-      sunsetFactor = Math.sin(t * Math.PI);
-      nightFactor = THREE.MathUtils.smoothstep(t, 0.35, 1.0);
-    } else if (h >= 4.5 && h < 7.5) {
-      const t = (h - 4.5) / 3.0;
-      sunsetFactor = Math.sin(t * Math.PI);
-      nightFactor = 1 - THREE.MathUtils.smoothstep(t, 0.0, 0.65);
+    } else if (h > 16.8 && h < 19.6) {
+      const t = (h - 16.8) / 2.8;
+      sunsetFactor = Math.sin(t * Math.PI) * 0.85;
+      nightFactor = THREE.MathUtils.smoothstep(t, 0.42, 1.0);
+    } else if (h >= 4.6 && h < 7.2) {
+      const t = (h - 4.6) / 2.6;
+      sunsetFactor = Math.sin(t * Math.PI) * 0.78;
+      nightFactor = 1 - THREE.MathUtils.smoothstep(t, 0.0, 0.6);
     } else {
       nightFactor = 1;
       sunsetFactor = 0;
     }
 
-    // Sky colors
-    _topCur.copy(_cTopDay).lerp(_cTopNight, nightFactor).lerp(_cTopSet, sunsetFactor * 0.8);
-    _horCur.copy(_cHorDay).lerp(_cHorNight, nightFactor).lerp(_cHorSet, sunsetFactor * 0.92);
+    const dayTop = CITY_DAY_TOP[city];
+    const dayHor = CITY_DAY_HOR[city];
+
+    _topCur.copy(dayTop).lerp(_cTopNight, nightFactor).lerp(_cTopSet, sunsetFactor * 0.55);
+    _horCur.copy(dayHor).lerp(_cHorNight, nightFactor).lerp(_cHorSet, sunsetFactor * 0.65);
     _fogCur.copy(_horCur);
 
     skyUniforms.topColor.value.copy(_topCur);
     skyUniforms.horizonColor.value.copy(_horCur);
-    skyUniforms.sunDir.value.set(sx, Math.max(-20, sy), sz).normalize();
+    skyUniforms.sunDir.value.set(sx, Math.max(-18, sy), sz).normalize();
     skyUniforms.sunColor.value.copy(_sunColorDay).lerp(_sunColorSet, sunsetFactor);
-    skyUniforms.sunGlow.value = Math.max(0.08, 1 - nightFactor * 0.92);
+    skyUniforms.sunGlow.value = Math.max(0.1, 1 - nightFactor * 0.9);
+    skyUniforms.cloudAlpha.value = THREE.MathUtils.lerp(0.68, 0.14, nightFactor);
+    skyUniforms.cloudColor.value.set(nightFactor > 0.5 ? '#2c4c80' : sunsetFactor > 0.3 ? '#ffe0bd' : '#ffffff');
 
-    starMat.opacity = THREE.MathUtils.clamp((nightFactor - 0.25) * 1.4, 0, 0.92);
+    starMat.opacity = THREE.MathUtils.clamp((nightFactor - 0.3) * 1.35, 0, 0.92);
 
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(_fogCur);
-      scene.fog.density = 0.0008 + nightFactor * 0.0003;
+      // Clean light haze so distant skyline & cars remain razor-sharp!
+      scene.fog.density = 0.00052 + nightFactor * 0.00028;
     }
     scene.background = _fogCur;
 
-    // Key light follows player for crisp local shadows
     if (sy > 4) {
-      sunLight.position.set(targetX + sx, sy + 20, targetZ + sz);
-      sunLight.color.copy(_sunColorDay).lerp(_sunColorSet, sunsetFactor);
-      sunLight.intensity = THREE.MathUtils.lerp(1.55, 0.38, nightFactor) + sunsetFactor * 0.15;
+      sunLight.position.set(targetX + sx, sy + 24, targetZ + sz);
+      sunLight.color.copy(_sunColorDay).lerp(_sunColorSet, sunsetFactor * 0.7);
+      sunLight.intensity = THREE.MathUtils.lerp(2.0, 0.45, nightFactor);
     } else {
-      sunLight.position.set(targetX - 75, 115, targetZ + 65);
+      sunLight.position.set(targetX - 75, 120, targetZ + 65);
       sunLight.color.copy(_sunColorNight);
-      sunLight.intensity = 0.42; // moonlight, not daylight
+      sunLight.intensity = 0.55;
     }
     sunLight.target.position.set(targetX, 0, targetZ);
 
-    // Hemisphere ambient fill
-    hemiLight.intensity = THREE.MathUtils.lerp(0.5, 0.26, nightFactor);
-    hemiLight.color.set(nightFactor > 0.5 ? '#5582e8' : sunsetFactor > 0.4 ? '#ffbe9a' : '#a8d0f5');
-    hemiLight.groundColor.set(nightFactor > 0.5 ? '#3b2c40' : '#a07e52');
+    hemiLight.intensity = THREE.MathUtils.lerp(0.82, 0.38, nightFactor);
+    hemiLight.color.set(nightFactor > 0.5 ? '#6ea8fe' : sunsetFactor > 0.35 ? '#ffd4a8' : '#cce8ff');
+    hemiLight.groundColor.set(nightFactor > 0.5 ? '#22314d' : city === 'dubai' ? '#64748b' : '#b3956e');
 
-    rimLight.intensity = THREE.MathUtils.lerp(0.18, 0.2, nightFactor);
+    rimLight.intensity = THREE.MathUtils.lerp(0.42, 0.32, nightFactor);
 
     return nightFactor;
   };

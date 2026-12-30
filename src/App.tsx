@@ -1073,6 +1073,10 @@ export default function App() {
           snap={snap}
           onSetWaypoint={(t) => engine.setCustomWaypoint(t)}
           onFastTravel={(x, z, name) => engine.fastTravelTo(x, z, name)}
+          onFlyToCity={(cityId) => {
+            engine.setScreen('playing');
+            engine.flyToCity(cityId);
+          }}
           onClose={() => engine.setScreen('playing')}
         />
       )}

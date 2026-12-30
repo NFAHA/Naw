@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { CityId } from './types';
+import { CITIES } from './otherCities';
 import { BUSINESSES, LANDMARKS, PARKING_LOTS, ROADS, ROUNDABOUTS } from './worldData';
 
 // حي البحيرة street is drawn by cityBuilder (not in ROADS), but navigation
@@ -8,25 +10,82 @@ const NAV_ROADS = [
   { id: 'lake_st', x: 591, z: 403, width: 14, length: 146, axis: 'x' as const, lanes: 1 },
 ];
 
-// Forza-style ground navigation: a glowing chevron ribbon painted on the
-// road surface from the player to the destination, following the actual
-// road grid (Dijkstra over road intersections), in the correct right-hand
-// lane, starting ahead of the car and flowing toward the destination.
-
 export interface Pt {
   x: number;
   z: number;
 }
 
+export interface CityMapPoi {
+  id: string;
+  name: string;
+  sub: string;
+  lx: number;
+  lz: number;
+  color: string;
+  kind: 'landmark' | 'shop' | 'airport';
+  w?: number;
+  d?: number;
+  h?: number;
+}
+
+/** Curated map geometry/POIs for Jeddah, Dubai & Kuwait (local coords relative to CITIES[id].centerX/Z). */
+export const OTHER_CITY_MAP_POIS: Record<'jeddah' | 'dubai' | 'kuwait', CityMapPoi[]> = {
+  jeddah: [
+    { id: 'jed_airport', name: 'مطار الملك عبدالعزيز ✈️', sub: 'بوابة المغادرة والرحلات', lx: 0, lz: 158, color: '#38bdf8', kind: 'airport', w: 90, d: 28, h: 18 },
+    { id: 'jed_fountain', name: 'نافورة الملك فهد 🌊', sub: 'كورنيش البحر الأحمر', lx: -132, lz: -15, color: '#38bdf8', kind: 'landmark', w: 28, d: 28, h: 48 },
+    { id: 'jed_mall', name: 'رد سي مول 🛍️', sub: 'تسوق · مطاعم · سينما', lx: 76, lz: 42, color: '#0284c7', kind: 'landmark', w: 72, d: 44, h: 24 },
+    { id: 'jed_balad', name: 'جدة التاريخية — البلد', sub: 'الرواشين وباب مكة', lx: 84, lz: -54, color: '#d97706', kind: 'landmark', w: 72, d: 52, h: 28 },
+    { id: 'jed_tower', name: 'برج جدة', sub: 'أيقونة البحر الأحمر', lx: 108, lz: -165, color: '#60a5fa', kind: 'landmark', w: 38, d: 38, h: 96 },
+    { id: 'jed_bank', name: 'بنك جدة 🏦', sub: 'صراف · سحب فلوس', lx: -34, lz: 72, color: '#3b82f6', kind: 'shop', w: 20, d: 16, h: 12 },
+    { id: 'jed_grocery', name: 'سوبرماركت الكورنيش 🛒', sub: 'بقالة · 24 ساعة', lx: -34, lz: 42, color: '#22c55e', kind: 'shop', w: 20, d: 16, h: 10 },
+    { id: 'jed_cafe', name: 'كافيه البحر ☕', sub: 'قهوة مختصة', lx: -34, lz: 14, color: '#f59e0b', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'jed_food', name: 'مطعم الأسماك 🐟', sub: 'مأكولات بحرية', lx: -34, lz: -46, color: '#ef4444', kind: 'shop', w: 20, d: 16, h: 10 },
+    { id: 'jed_pharm', name: 'صيدلية الشاطئ 💊', sub: 'أدوية · رعاية', lx: -34, lz: -76, color: '#10b981', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'jed_showroom', name: 'معرض جدة للسيارات 🏎️', sub: 'سوبركار · دفع رباعي', lx: -34, lz: -106, color: '#38bdf8', kind: 'shop', w: 22, d: 16, h: 12 },
+    { id: 'jed_boutique', name: 'بوتيك رد سي 👕', sub: 'ملابس وأزياء', lx: 34, lz: 72, color: '#ec4899', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'jed_barber', name: 'حلاق الأندلس 💈', sub: 'قصات وعناية', lx: 34, lz: -104, color: '#f59e0b', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'jed_gas', name: 'محطة وقود جدة ⛽', sub: 'وقود · صيانة', lx: 68, lz: 125, color: '#0ea5e9', kind: 'shop', w: 26, d: 16, h: 8 },
+  ],
+  dubai: [
+    { id: 'dxb_airport', name: 'مطار دبي الدولي ✈️', sub: 'بوابة المغادرة والرحلات', lx: 0, lz: 158, color: '#a78bfa', kind: 'airport', w: 90, d: 28, h: 18 },
+    { id: 'dxb_mall', name: 'دبي مول 🛍️', sub: 'أكبر وجهات التسوق', lx: 82, lz: 44, color: '#a78bfa', kind: 'landmark', w: 84, d: 48, h: 26 },
+    { id: 'dxb_fountain', name: 'نافورة دبي الراقصة', sub: 'بين دبي مول وبرج المستقبل', lx: 70, lz: -4, color: '#38bdf8', kind: 'landmark', w: 54, d: 30, h: 20 },
+    { id: 'dxb_tower', name: 'برج المستقبل', sub: 'داون تاون دبي', lx: 86, lz: -72, color: '#c4b5fd', kind: 'landmark', w: 46, d: 46, h: 120 },
+    { id: 'dxb_marina', name: 'دبي مارينا 🌊', sub: 'الجسر واليخوت', lx: -118, lz: -15, color: '#0ea5e9', kind: 'landmark', w: 68, d: 24, h: 18 },
+    { id: 'dxb_bank', name: 'بنك دبي VIP 🏦', sub: 'صراف · سحب فلوس', lx: -34, lz: 72, color: '#3b82f6', kind: 'shop', w: 20, d: 16, h: 12 },
+    { id: 'dxb_grocery', name: 'سوبرماركت المارينا 🛒', sub: 'بقالة · 24 ساعة', lx: -34, lz: 42, color: '#22c55e', kind: 'shop', w: 20, d: 16, h: 10 },
+    { id: 'dxb_cafe', name: 'كافيه داون تاون ☕', sub: 'إطلالة على النافورة', lx: -34, lz: 14, color: '#a78bfa', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'dxb_dealer', name: 'معرض سوبركار دبي 🏎️', sub: 'بوجاتي · لامبورغيني', lx: -34, lz: -46, color: '#38bdf8', kind: 'shop', w: 22, d: 16, h: 12 },
+    { id: 'dxb_food', name: 'مطعم البرج 🍽️', sub: 'مطبخ عالمي', lx: -34, lz: -76, color: '#ef4444', kind: 'shop', w: 20, d: 16, h: 10 },
+    { id: 'dxb_pharm', name: 'صيدلية دبي 💊', sub: 'أدوية · رعاية', lx: -34, lz: -106, color: '#10b981', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'dxb_boutique', name: 'بوتيك دبي مول 👕', sub: 'أزياء فاخرة', lx: 34, lz: 72, color: '#c4b5fd', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'dxb_barber', name: 'حلاق جميرا 💈', sub: 'قصات وعناية', lx: 34, lz: -104, color: '#facc15', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'dxb_gas', name: 'محطة وقود دبي ⛽', sub: 'وقود · صيانة', lx: 68, lz: 125, color: '#a78bfa', kind: 'shop', w: 26, d: 16, h: 8 },
+  ],
+  kuwait: [
+    { id: 'kwi_airport', name: 'مطار الكويت الدولي ✈️', sub: 'بوابة المغادرة والرحلات', lx: 0, lz: 158, color: '#34d399', kind: 'airport', w: 90, d: 28, h: 18 },
+    { id: 'kwi_towers', name: 'أبراج الكويت 🇰🇼', sub: 'معلم دولة الكويت الأيقوني', lx: -102, lz: -12, color: '#0ea5e9', kind: 'landmark', w: 46, d: 48, h: 98 },
+    { id: 'kwi_avenues', name: 'الأفنيوز مول 🛍️', sub: 'أكبر مول في الكويت', lx: 82, lz: 42, color: '#10b981', kind: 'landmark', w: 88, d: 42, h: 24 },
+    { id: 'kwi_souq', name: 'سوق المباركية 🏮', sub: 'السوق الشعبي التراثي', lx: 82, lz: -52, color: '#d97706', kind: 'landmark', w: 74, d: 34, h: 18 },
+    { id: 'kwi_hamra', name: 'برج الحمراء', sub: 'أطول أبراج الكويت', lx: 104, lz: -158, color: '#34d399', kind: 'landmark', w: 34, d: 30, h: 106 },
+    { id: 'kwi_bank', name: 'بنك الكويت 🏦', sub: 'صراف · سحب فلوس', lx: -34, lz: 72, color: '#3b82f6', kind: 'shop', w: 20, d: 16, h: 12 },
+    { id: 'kwi_grocery', name: 'جمعية الخليج 🛒', sub: 'بقالة · تعاونية', lx: -34, lz: 42, color: '#22c55e', kind: 'shop', w: 20, d: 16, h: 10 },
+    { id: 'kwi_cafe', name: 'كافيه السيف ☕', sub: 'إطلالة الأبراج', lx: -34, lz: 14, color: '#f59e0b', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'kwi_food', name: 'مطعم خليجي 🍽️', sub: 'مأكولات كويتية', lx: -34, lz: -46, color: '#ef4444', kind: 'shop', w: 20, d: 16, h: 10 },
+    { id: 'kwi_pharm', name: 'صيدلية المباركية 💊', sub: 'أدوية · رعاية', lx: -34, lz: -76, color: '#10b981', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'kwi_showroom', name: 'معرض الكويت للسيارات 🏎️', sub: 'سوبركار · دفع رباعي', lx: -34, lz: -106, color: '#34d399', kind: 'shop', w: 22, d: 16, h: 12 },
+    { id: 'kwi_boutique', name: 'بوتيك الأفنيوز 👕', sub: 'ملابس وأزياء', lx: 34, lz: 72, color: '#34d399', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'kwi_barber', name: 'حلاق السالمية 💈', sub: 'قصات وعناية', lx: 34, lz: -104, color: '#facc15', kind: 'shop', w: 18, d: 16, h: 10 },
+    { id: 'kwi_gas', name: 'محطة وقود الكويت ⛽', sub: 'وقود · صيانة', lx: 68, lz: 125, color: '#10b981', kind: 'shop', w: 26, d: 16, h: 8 },
+  ],
+};
+
 /**
  * Where guidance should END for a destination: at the building entrance on
- * the sidewalk/road edge — never inside the building. If the target point
- * lies inside a shop/bank/landmark footprint, it is moved to that place's
- * door front (businesses) or to the nearest road edge (landmarks/other).
+ * the sidewalk/road edge — never inside the building.
  */
-export function entrancePoint(target: Pt): Pt {
-  // Business whose footprint contains (or nearly contains) the target:
-  // end at its door, a couple of metres out on the sidewalk.
+export function entrancePoint(target: Pt, city: CityId = 'riyadh'): Pt {
+  if (city !== 'riyadh') return target;
   for (const b of BUSINESSES) {
     const rot90 = Math.abs(Math.sin(b.rotation)) > 0.5;
     const hw = (rot90 ? b.depth : b.width) / 2;
@@ -40,13 +99,11 @@ export function entrancePoint(target: Pt): Pt {
       };
     }
   }
-  // Landmark footprint: end at the nearest point on a road edge beside it.
   for (const lm of LANDMARKS) {
     if (Math.abs(target.x - lm.x) <= lm.width / 2 + 4 && Math.abs(target.z - lm.z) <= lm.depth / 2 + 4) {
       return nearestRoadEdgePoint({ x: lm.x, z: lm.z });
     }
   }
-  // Parking lot: end at its centre aisle (drivable), which is fine as-is.
   for (const lot of PARKING_LOTS) {
     if (Math.abs(target.x - lot.x) <= lot.w / 2 && Math.abs(target.z - lot.z) <= lot.d / 2) {
       return { x: lot.x, z: lot.z };
@@ -72,7 +129,15 @@ export function nearestRoadEdgePoint(p: Pt): Pt {
   return best;
 }
 
-// Candidate snap points: projection of p onto every road centreline.
+/** Total Euclidean arc length along a polyline. */
+export function routeLength(pts: Pt[]): number {
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  }
+  return total;
+}
+
 function snapCandidates(p: Pt): Pt[] {
   const out: Pt[] = [];
   for (const r of NAV_ROADS) {
@@ -86,7 +151,6 @@ function snapCandidates(p: Pt): Pt[] {
   return out;
 }
 
-// Shortest road route between two snapped points on the grid.
 function roadRoute(
   from: Pt,
   to: Pt,
@@ -99,8 +163,6 @@ function roadRoute(
     for (const b of ew) {
       if (Math.abs(b.z - a.z) <= a.length / 2 && Math.abs(a.x - b.x) <= b.length / 2) {
         const node = { x: a.x, z: b.z };
-        // Skip intersections coinciding with start/end (zero-length legs
-        // confused the heading penalty and made the line flip).
         if (Math.hypot(node.x - from.x, node.z - from.z) < 1) continue;
         if (Math.hypot(node.x - to.x, node.z - to.z) < 1) continue;
         nodes.push(node);
@@ -111,8 +173,6 @@ function roadRoute(
   const adj: Array<Array<{ to: number; w: number }>> = Array.from({ length: n }, () => []);
   const link = (i: number, j: number) => {
     const w = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
-    // Heading-aware start: penalise a first leg that sends the driver
-    // BACKWARD (عكس) — prefer going forward and looping around.
     let wIJ = w;
     let wJI = w;
     if (heading && (i === 0 || j === 0) && w > 0.5) {
@@ -128,7 +188,6 @@ function roadRoute(
     adj[i].push({ to: j, w: wIJ });
     adj[j].push({ to: i, w: wJI });
   };
-  // Connect consecutive nodes lying on each road.
   for (const r of NAV_ROADS) {
     const on: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -142,7 +201,6 @@ function roadRoute(
     on.sort((i, j) => (r.axis === 'z' ? nodes[i].z - nodes[j].z : nodes[i].x - nodes[j].x));
     for (let k = 0; k + 1 < on.length; k++) link(on[k], on[k + 1]);
   }
-  // Dijkstra from node 0 to node 1.
   const dist = new Array<number>(n).fill(Infinity);
   const prev = new Array<number>(n).fill(-1);
   const done = new Array<boolean>(n).fill(false);
@@ -172,8 +230,6 @@ function roadRoute(
   return { pts: path, cost: dist[1] };
 }
 
-// Replace a route point at a roundabout centre with an arc around the
-// island, circulating with the island on the driver's left.
 function arcRoundabouts(pts: Pt[]): Pt[] {
   const out: Pt[] = [];
   for (let i = 0; i < pts.length; i++) {
@@ -188,7 +244,6 @@ function arcRoundabouts(pts: Pt[]): Pt[] {
     const R = rb.innerRadius + 5;
     const a0 = Math.atan2(prev.z - rb.z, prev.x - rb.x);
     let a1 = Math.atan2(next.z - rb.z, next.x - rb.x);
-    // Travel with island on the left = decreasing angle in (x, z-south) coords.
     while (a1 >= a0) a1 -= Math.PI * 2;
     const sweep = a0 - a1;
     const steps = Math.max(3, Math.ceil(sweep / (Math.PI / 10)));
@@ -200,10 +255,6 @@ function arcRoundabouts(pts: Pt[]): Pt[] {
   return out;
 }
 
-// Shift the route into the correct right-hand driving lane so the line
-// sits in YOUR lane and flows with traffic, not against it.
-// World coords: x east, z south. Right of travel dir (dx,dz) is (-dz, dx):
-// northbound (0,-1) -> right is east (+x), matching the traffic lanes.
 function offsetToRightLane(pts: Pt[], offset = 5.2): Pt[] {
   if (pts.length < 2) return pts;
   return pts.map((p, i) => {
@@ -218,7 +269,6 @@ function offsetToRightLane(pts: Pt[], offset = 5.2): Pt[] {
   });
 }
 
-// Round sharp corners so the ribbon sweeps like a racing line.
 function roundCorners(pts: Pt[], radius = 12): Pt[] {
   if (pts.length < 3) return pts;
   const out: Pt[] = [pts[0]];
@@ -251,18 +301,36 @@ function roundCorners(pts: Pt[], radius = 12): Pt[] {
 }
 
 /**
- * Full guidance polyline from the player to the target: short connector
- * to the road, right-lane road route, short final approach to the target.
- * Chooses start/end road snaps by total cost (not just nearest centreline,
- * which used to overshoot destinations and come back).
+ * Road-following route polyline for BOTH Riyadh (full Dijkstra road grid)
+ * and Jeddah / Dubai / Kuwait (along the central coastal boulevard + cross turns).
  */
 export function computeNavRoute(
   player: Pt,
   rawTarget: Pt,
-  heading?: { x: number; z: number }
+  heading?: { x: number; z: number },
+  city: CityId = 'riyadh'
 ): Pt[] {
-  // Guidance ends at the entrance on the sidewalk, never inside a building.
-  const target = entrancePoint(rawTarget);
+  if (city !== 'riyadh') {
+    const meta = CITIES[city];
+    const blvdX = meta.centerX;
+    const rawPts: Pt[] = [player];
+    // Route along the main boulevard spine so it follows the asphalt road!
+    const distXPlayer = Math.abs(player.x - blvdX);
+    const distXTarget = Math.abs(rawTarget.x - blvdX);
+    if (Math.abs(rawTarget.z - player.z) > 28 && (distXPlayer > 14 || distXTarget > 14)) {
+      const dir = rawTarget.z >= player.z ? 1 : -1;
+      const laneX = blvdX + (dir > 0 ? -5 : 5);
+      rawPts.push({ x: laneX, z: player.z });
+      rawPts.push({ x: laneX, z: rawTarget.z });
+    }
+    rawPts.push(rawTarget);
+    const cleaned = rawPts.filter(
+      (p, i) => i === 0 || Math.hypot(p.x - rawPts[i - 1].x, p.z - rawPts[i - 1].z) > 2
+    );
+    return roundCorners(cleaned, 14);
+  }
+
+  const target = entrancePoint(rawTarget, 'riyadh');
   let best: { pts: Pt[]; cost: number } | null = null;
   for (const startSnap of snapCandidates(player)) {
     const connector = Math.hypot(player.x - startSnap.x, player.z - startSnap.z);
@@ -272,7 +340,6 @@ export function computeNavRoute(
       if (tail > 90) continue;
       const route = roadRoute(startSnap, endSnap, heading);
       let cost = connector + route.cost + tail * 1.15;
-      // Penalise a final approach that doubles back on the last leg.
       if (route.pts.length >= 2 && tail > 6) {
         const a = route.pts[route.pts.length - 2];
         const b = route.pts[route.pts.length - 1];
@@ -327,9 +394,6 @@ export function projectOnRoute(
     const qx = a.x + dx * t;
     const qz = a.z + dz * t;
     const d = Math.hypot(p.x - qx, p.z - qz);
-    // Continuity: a later loop of the route passing near the player must
-    // not steal the projection (that made remaining distance jump
-    // 453m -> 152m). Penalise arc positions far from the last one.
     const candS = acc + segLen * t;
     const score = hintS === undefined ? d : d + Math.max(0, Math.abs(candS - hintS) - 45) * 0.08;
     if (score < bestDist) {
@@ -341,6 +405,29 @@ export function projectOnRoute(
     acc += segLen;
   }
   return { s: bestS, dist: bestRealDist, dirX: bestDir.x, dirZ: bestDir.z, total: acc };
+}
+
+/** Sample point & tangent at arc-length `targetS` along a polyline. */
+function sampleAtS(pts: Pt[], targetS: number): { x: number; z: number; dirX: number; dirZ: number } | null {
+  if (pts.length < 2) return null;
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const seg = Math.hypot(b.x - a.x, b.z - a.z);
+    if (seg < 0.001) continue;
+    if (acc + seg >= targetS || i === pts.length - 1) {
+      const t = THREE.MathUtils.clamp((targetS - acc) / seg, 0, 1);
+      return {
+        x: a.x + (b.x - a.x) * t,
+        z: a.z + (b.z - a.z) * t,
+        dirX: (b.x - a.x) / seg,
+        dirZ: (b.z - a.z) / seg,
+      };
+    }
+    acc += seg;
+  }
+  return null;
 }
 
 /** Sub-polyline starting `startS` metres along the route. */
@@ -365,106 +452,200 @@ export function trimRoute(pts: Pt[], startS: number): Pt[] {
   return out;
 }
 
-function chevronTexture(): THREE.CanvasTexture {
+/** Crisp Forza Horizon 5 double-chevron texture with dark edge contrast (clear in daylight AND night!). */
+function forzaChevronTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = 256;
+  c.height = 256;
   const g = c.getContext('2d')!;
-  g.clearRect(0, 0, 128, 128);
-  // Glowing chevron pointing up (+v = toward destination).
-  g.shadowColor = 'rgba(56,224,255,0.95)';
-  g.shadowBlur = 16;
-  g.strokeStyle = '#a5f3fc';
-  g.lineWidth = 17;
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.beginPath();
-  g.moveTo(18, 92);
-  g.lineTo(64, 40);
-  g.lineTo(110, 92);
-  g.stroke();
-  g.shadowBlur = 0;
-  g.strokeStyle = '#ffffff';
-  g.lineWidth = 7;
-  g.beginPath();
-  g.moveTo(18, 92);
-  g.lineTo(64, 40);
-  g.lineTo(110, 92);
-  g.stroke();
+  g.clearRect(0, 0, 256, 256);
+
+  const drawChev = (cy: number, stroke: string, lw: number) => {
+    g.strokeStyle = stroke;
+    g.lineWidth = lw;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(32, cy + 56);
+    g.lineTo(128, cy - 36);
+    g.lineTo(224, cy + 56);
+    g.stroke();
+  };
+
+  // Subtle translucent edge bars like Forza Horizon's racing line
+  g.fillStyle = 'rgba(14, 165, 233, 0.25)';
+  g.fillRect(0, 0, 18, 256);
+  g.fillRect(238, 0, 18, 256);
+
+  // Dark outline for crisp contrast against bright sunlight roads
+  drawChev(128, 'rgba(6, 20, 48, 0.85)', 48);
+  // Electric blue glow core
+  drawChev(128, '#38bdf8', 32);
+  // Razor-sharp pure white inner arrow
+  drawChev(128, '#ffffff', 14);
+
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
 
+/** Build a sleek 3D floating arrow hovering right ahead of the car along the road route. */
+function buildFloatingRoadArrow(): { group: THREE.Group; mat: THREE.MeshBasicMaterial } {
+  const group = new THREE.Group();
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 1.55);
+  shape.lineTo(-1.15, -0.55);
+  shape.lineTo(-0.38, -0.12);
+  shape.lineTo(-0.38, -1.25);
+  shape.lineTo(0.38, -1.25);
+  shape.lineTo(0.38, -0.12);
+  shape.lineTo(1.15, -0.55);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.28, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05 });
+  geo.rotateX(Math.PI / 2); // Lie flat pointing toward -Z; we rotate Y to align with (dirX, dirZ)
+  geo.rotateY(Math.PI); // Now tip points along +Z!
+  const mat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.94 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = false;
+
+  const outlineMat = new THREE.MeshBasicMaterial({ color: '#0f172a', side: THREE.BackSide });
+  const outline = new THREE.Mesh(geo, outlineMat);
+  outline.scale.set(1.12, 1.12, 1.12);
+
+  group.add(outline, mesh);
+  group.renderOrder = 10;
+  return { group, mat };
+}
+
 export class GroundNavLine {
   readonly group = new THREE.Group();
+  private casingMat: THREE.MeshBasicMaterial;
+  private fillMat: THREE.MeshBasicMaterial;
   private chevronMat: THREE.MeshBasicMaterial;
-  private glowMat: THREE.MeshBasicMaterial;
+  private casingMesh: THREE.Mesh | null = null;
+  private fillMesh: THREE.Mesh | null = null;
   private chevronMesh: THREE.Mesh | null = null;
-  private glowMesh: THREE.Mesh | null = null;
+  private floatingArrow: THREE.Group;
+  private floatingArrowMat: THREE.MeshBasicMaterial;
   private target: Pt | null = null;
+  private currentCity: CityId = 'riyadh';
   private checkTimer = 0;
   private routePts: Pt[] = [];
   private lastHeading: { x: number; z: number } | null = null;
   private lastTrimS = -Infinity;
   private reverseTimer = 0;
   private lastProjS: number | undefined = undefined;
+  private currentWanted = false;
 
   constructor() {
+    this.casingMat = new THREE.MeshBasicMaterial({
+      color: '#07142b',
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      side: THREE.DoubleSide,
+    });
+    this.fillMat = new THREE.MeshBasicMaterial({
+      color: '#1a73e8', // Google Maps classic electric blue
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      side: THREE.DoubleSide,
+    });
     this.chevronMat = new THREE.MeshBasicMaterial({
-      map: chevronTexture(),
+      map: forzaChevronTexture(),
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.96,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
       side: THREE.DoubleSide,
     });
-    this.glowMat = new THREE.MeshBasicMaterial({
-      color: '#0ea5e9',
-      transparent: true,
-      opacity: 0.07,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
+
+    const arrow = buildFloatingRoadArrow();
+    this.floatingArrow = arrow.group;
+    this.floatingArrowMat = arrow.mat;
+    this.floatingArrow.visible = false;
+    this.group.add(this.floatingArrow);
+
     this.group.visible = false;
     this.group.renderOrder = 5;
   }
 
-  /** Metres of road route remaining (not straight-line), or null. */
+  /** Metres of road route remaining, or null. */
   remainingDistance(playerX: number, playerZ: number): number | null {
     if (!this.target || this.routePts.length < 2) return null;
     const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ }, this.lastProjS);
-    if (proj.dist > 25) return null;
     this.lastProjS = proj.s;
     return Math.max(0, Math.round(proj.total - proj.s));
   }
 
-  setTarget(target: Pt | null): void {
+  setTarget(target: Pt | null, city: CityId = 'riyadh'): void {
+    const cityChanged = city !== this.currentCity;
+    this.currentCity = city;
     const changed =
+      cityChanged ||
       (target === null) !== (this.target === null) ||
       (target !== null && this.target !== null &&
         Math.hypot(target.x - this.target.x, target.z - this.target.z) > 1);
     this.target = target;
     if (!target) {
       this.group.visible = false;
+      this.floatingArrow.visible = false;
       this.routePts = [];
     } else if (changed) {
-      this.routePts = []; // force reroute on next update
+      this.routePts = [];
       this.lastTrimS = -Infinity;
       this.lastProjS = undefined;
     }
   }
 
-  update(playerX: number, playerZ: number, dt: number, elapsed: number, headingYaw?: number): void {
+  update(
+    playerX: number,
+    playerZ: number,
+    dt: number,
+    elapsed: number,
+    headingYaw?: number,
+    wanted = false
+  ): void {
     if (!this.target) return;
-    // Arrows flow toward the destination.
-    if (this.chevronMat.map) this.chevronMat.map.offset.y = -((elapsed * 0.85) % 1);
+
+    // Color switches to vivid red when chased by police!
+    if (wanted !== this.currentWanted) {
+      this.currentWanted = wanted;
+      this.fillMat.color.set(wanted ? '#ef4444' : '#1a73e8');
+      this.floatingArrowMat.color.set(wanted ? '#f87171' : '#38bdf8');
+    }
+
+    // Crisp fast arrow flow forward along the road toward the destination
+    if (this.chevronMat.map) this.chevronMat.map.offset.y = -((elapsed * 1.35) % 1);
     if (headingYaw !== undefined) {
       this.lastHeading = { x: Math.sin(headingYaw), z: Math.cos(headingYaw) };
     }
+
+    // Smoothly animate the floating Forza Horizon 5 directional arrow ahead on the route!
+    if (this.routePts.length >= 2) {
+      const pNow = projectOnRoute(this.routePts, { x: playerX, z: playerZ }, this.lastProjS);
+      const aheadPt = sampleAtS(this.routePts, Math.min(pNow.total, pNow.s + 9.5));
+      if (aheadPt && pNow.total - pNow.s > 8) {
+        this.floatingArrow.visible = true;
+        this.floatingArrow.position.set(aheadPt.x, 1.85 + Math.sin(elapsed * 4.5) * 0.22, aheadPt.z);
+        this.floatingArrow.rotation.y = Math.atan2(aheadPt.dirX, aheadPt.dirZ);
+      } else {
+        this.floatingArrow.visible = false;
+      }
+    } else {
+      this.floatingArrow.visible = false;
+    }
+
     this.checkTimer -= dt;
     if (this.checkTimer > 0 && this.routePts.length >= 2) return;
     this.checkTimer = 0.12;
@@ -474,9 +655,6 @@ export class GroundNavLine {
       return;
     }
     const proj = projectOnRoute(this.routePts, { x: playerX, z: playerZ });
-    // Reroute only when genuinely off the line, or driving against it
-    // for a moment (U-turn) — not every few metres, which made the
-    // arrows jump around while driving straight.
     const headingDot = this.lastHeading
       ? proj.dirX * this.lastHeading.x + proj.dirZ * this.lastHeading.z
       : 1;
@@ -485,7 +663,7 @@ export class GroundNavLine {
     } else {
       this.reverseTimer = 0;
     }
-    if (proj.dist > 15 || this.reverseTimer > 0.6) {
+    if (proj.dist > 18 || this.reverseTimer > 0.6) {
       this.reverseTimer = 0;
       this.reroute(playerX, playerZ);
       return;
@@ -498,7 +676,8 @@ export class GroundNavLine {
     this.routePts = computeNavRoute(
       { x: playerX, z: playerZ },
       this.target,
-      this.lastHeading ?? undefined
+      this.lastHeading ?? undefined,
+      this.currentCity
     );
     this.lastTrimS = -Infinity;
     this.lastProjS = undefined;
@@ -506,25 +685,24 @@ export class GroundNavLine {
     this.applyTrim(playerX, playerZ, proj.s, proj.dist);
   }
 
-  // Draw the ribbon starting a few metres AHEAD of the car, trimming
-  // smoothly as he drives along the route.
   private applyTrim(playerX: number, playerZ: number, s: number, dist: number): void {
-    const ahead = dist < 7 ? 3.2 : 0;
+    const ahead = dist < 7 ? 2.5 : 0;
     const startS = Math.max(0, s + ahead);
     if (Math.abs(startS - this.lastTrimS) < 1.2 && this.group.visible) return;
     this.lastTrimS = startS;
     const pts = trimRoute(this.routePts, startS);
     if (pts.length < 2) {
       this.group.visible = false;
+      this.floatingArrow.visible = false;
       return;
     }
-    this.setGeometry(pts, 1.7, true);
-    this.setGeometry(pts, 1.15, false);
+    this.setLayerGeometry(pts, 4.3, 'casing');
+    this.setLayerGeometry(pts, 3.1, 'fill');
+    this.setLayerGeometry(pts, 2.75, 'chevron');
     this.group.visible = true;
   }
 
-  private setGeometry(pts: Pt[], width: number, glow: boolean): void {
-    // Resample every ~4m and build a flat ribbon on the ground.
+  private setLayerGeometry(pts: Pt[], width: number, layer: 'casing' | 'fill' | 'chevron'): void {
     const samples: Array<{ p: Pt; dist: number }> = [{ p: pts[0], dist: 0 }];
     let acc = 0;
     for (let i = 1; i < pts.length; i++) {
@@ -542,6 +720,7 @@ export class GroundNavLine {
     const uv: number[] = [];
     const idx: number[] = [];
     const half = width / 2;
+    const y = layer === 'casing' ? 0.14 : layer === 'fill' ? 0.18 : 0.23;
     for (let i = 0; i < samples.length; i++) {
       const cur = samples[i].p;
       const nxt = samples[Math.min(i + 1, samples.length - 1)].p;
@@ -553,9 +732,8 @@ export class GroundNavLine {
       dz /= len;
       const px = -dz * half;
       const pz = dx * half;
-      const y = glow ? 0.05 : 0.09;
       pos.push(cur.x + px, y, cur.z + pz, cur.x - px, y, cur.z - pz);
-      const v = samples[i].dist / 7; // one chevron every 7m
+      const v = samples[i].dist / 6.5; // crisp chevron spacing every 6.5m
       uv.push(0, v, 1, v);
       if (i > 0) {
         const a = (i - 1) * 2;
@@ -566,15 +744,19 @@ export class GroundNavLine {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
-    const mesh = new THREE.Mesh(geo, glow ? this.glowMat : this.chevronMat);
+
+    const mat = layer === 'casing' ? this.casingMat : layer === 'fill' ? this.fillMat : this.chevronMat;
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
-    mesh.renderOrder = glow ? 5 : 6;
-    const old = glow ? this.glowMesh : this.chevronMesh;
+    mesh.renderOrder = layer === 'casing' ? 4 : layer === 'fill' ? 5 : 6;
+
+    const old = layer === 'casing' ? this.casingMesh : layer === 'fill' ? this.fillMesh : this.chevronMesh;
     if (old) {
       this.group.remove(old);
       old.geometry.dispose();
     }
-    if (glow) this.glowMesh = mesh;
+    if (layer === 'casing') this.casingMesh = mesh;
+    else if (layer === 'fill') this.fillMesh = mesh;
     else this.chevronMesh = mesh;
     this.group.add(mesh);
   }
