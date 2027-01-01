@@ -41,7 +41,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫٣٠ — رياض دروب ودركسون جديد';
+export const GAME_VERSION = 'الإصدار ٢٩٫٣١ — Old Game';
 import {
   CityMapModal,
   GarageModal,
@@ -88,14 +88,14 @@ function ApexLogo() {
           className="hud-logo-a font-display font-bold text-[15px] sm:text-2xl tracking-tight text-white whitespace-nowrap"
           style={{ textShadow: '0 2px 0 #091224, 0 4px 12px rgba(0,0,0,0.9)' }}
         >
-          RIYADH DROP
+          OLD GAME
         </div>
         <div className="flex items-center gap-1.5">
           <span
             className="hud-logo-b font-display font-bold text-base sm:text-[26px] tracking-tight text-[#facc15] whitespace-nowrap"
             style={{ textShadow: '0 2px 0 #451a03, 0 4px 12px rgba(0,0,0,0.9)' }}
           >
-            رياض دروب
+            اللعبة القديمة
           </span>
         </div>
       </div>

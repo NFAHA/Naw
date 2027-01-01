@@ -1,5 +1,5 @@
 {
-  "name": "APEX DROP: RIYADH",
+  "name": "Old Game",
   "description": "A 3D open-world driving and exploration game set in Riyadh featuring iconic landmarks, luxury vehicles, interactive shops, day-night cycle, missions, and an in-vehicle radio with procedural Saudi and modern music.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
