@@ -128,7 +128,7 @@ export function TouchControls({
     let vel = 0;
     const step = () => {
       const cur = wheelAngleRef.current;
-      vel = vel * 0.82 - cur * 0.14; // spring to centre
+      vel = vel * 0.78 - cur * 0.20; // spring to centre
       const next = cur + vel;
       if (Math.abs(next) < 0.6 && Math.abs(vel) < 0.6) { applyWheelAngle(0); return; }
       applyWheelAngle(next);
@@ -176,10 +176,10 @@ export function TouchControls({
               aria-valuenow={Math.round(wheelSteer * 100)}
               className="touch-control tc-wheel-wrap flex flex-col items-center gap-1 select-none"
             >
-              <div className="tc-wheel relative w-[112px] h-[112px] sm:w-[136px] sm:h-[136px]">
+              <div className="tc-wheel relative w-[150px] h-[150px] sm:w-[168px] sm:h-[168px]">
                 <div
                   style={{ transform: `rotate(${wheelAngle}deg)` }}
-                  className="absolute inset-0 rounded-full border-[9px] sm:border-[11px] border-[#141d2e] ring-2 ring-[#facc15]/80 bg-[#081020]/58 shadow-[0_10px_26px_rgba(0,0,0,0.68)]"
+                  className="absolute inset-0 rounded-full border-[12px] sm:border-[14px] border-[#141d2e] ring-2 ring-[#facc15]/80 bg-[#081020]/58 shadow-[0_10px_26px_rgba(0,0,0,0.68)]"
                 >
                   {/* Spokes */}
                   <div className="absolute left-1/2 top-1/2 h-[8px] w-[86%] -translate-x-1/2 -translate-y-1/2 rounded bg-[#141d2e]" />
@@ -249,6 +249,10 @@ export function TouchControls({
             خروج
           </button>
 
+          <div className="flex items-center gap-2">
+            <button onPointerDown={(e)=>{e.stopPropagation();touchInput.handbrake=true;}} onPointerUp={()=>touchInput.handbrake=false} onPointerLeave={()=>touchInput.handbrake=false} onPointerCancel={()=>touchInput.handbrake=false} aria-label="فرامل يد" className="touch-control h-11 px-3 rounded-full bg-[#091224]/92 border-2 border-white/45 text-white font-display font-black text-xs active:bg-white active:text-black shadow-lg">فرامل يد</button>
+            <button onPointerDown={(e)=>{e.stopPropagation();touchInput.nitro=true;}} onPointerUp={()=>touchInput.nitro=false} onPointerLeave={()=>touchInput.nitro=false} onPointerCancel={()=>touchInput.nitro=false} aria-label="نيترو" className="touch-control h-11 px-4 rounded-full bg-cyan-500/90 border-2 border-cyan-200 text-white font-display font-black text-sm active:bg-cyan-300 active:text-black shadow-[0_0_18px_rgba(34,211,238,0.65)]">نيترو ⚡</button>
+          </div>
           <div className="flex items-end gap-2">
             <button
               onPointerDown={(e) => {

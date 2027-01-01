@@ -41,7 +41,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫٢٩ — حفظ التقدم الدائم';
+export const GAME_VERSION = 'الإصدار ٢٩٫٣٠ — رياض دروب ودركسون جديد';
 import {
   CityMapModal,
   GarageModal,
@@ -88,14 +88,14 @@ function ApexLogo() {
           className="hud-logo-a font-display font-bold text-[15px] sm:text-2xl tracking-tight text-white whitespace-nowrap"
           style={{ textShadow: '0 2px 0 #091224, 0 4px 12px rgba(0,0,0,0.9)' }}
         >
-          APEX DROP
+          RIYADH DROP
         </div>
         <div className="flex items-center gap-1.5">
           <span
             className="hud-logo-b font-display font-bold text-base sm:text-[26px] tracking-tight text-[#facc15] whitespace-nowrap"
             style={{ textShadow: '0 2px 0 #451a03, 0 4px 12px rgba(0,0,0,0.9)' }}
           >
-            RIYADH
+            رياض دروب
           </span>
         </div>
       </div>
@@ -600,10 +600,10 @@ export default function App() {
               <button
                 dir="rtl"
                 onClick={() => engine?.setScreen('missions')}
-                className="hud-mission pointer-events-auto max-w-[186px] sm:max-w-[230px] bg-[#0a101d]/88 border border-[#facc15]/50 rounded-full px-2.5 py-1 shadow-lg cursor-pointer flex items-center gap-1.5 text-[10.5px] font-display font-bold text-white"
+                className="hud-mission pointer-events-auto max-w-[210px] sm:max-w-[260px] bg-[#0a101d]/88 border border-[#facc15]/50 rounded-2xl px-2.5 py-1.5 shadow-lg cursor-pointer flex flex-wrap items-center gap-1.5 text-[10.5px] font-display font-bold text-white text-right"
               >
                 <span aria-hidden="true" className="shrink-0">🎯</span>
-                <span className="min-w-0 truncate">{snap.activeMission.title}</span>
+                <span className="min-w-0 leading-tight">{snap.activeMission.title}</span>
                 <span className="font-mono-tech text-slate-300 shrink-0 text-[10px]">{snap.activeMissionDistance}م</span>
                 <span className="text-[#facc15] font-mono-tech shrink-0 text-[10px]">${snap.activeMission.reward}</span>
               </button>

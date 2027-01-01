@@ -123,7 +123,7 @@ input[type='range'].gold-slider::-moz-range-thumb {
   .tc-steer { width: 48px !important; height: 48px !important; }
   .tc-gas { width: 52px !important; height: 74px !important; }
   .tc-brake { width: 48px !important; height: 54px !important; }
-  .tc-wheel { width: 82px !important; height: 82px !important; }
+  .tc-wheel { width: 104px !important; height: 104px !important; }
   .tc-util { width: 30px !important; height: 30px !important; }
   /* --- centre/bottom pieces --- */
   .hud-toast { top: 108px !important; }
@@ -146,8 +146,11 @@ input[type='range'].gold-slider::-moz-range-thumb {
     height: 82px !important;
   }
   .hud-mission {
-    max-width: 176px !important;
+    max-width: 205px !important;
   }
+  .hud-online { top: 122px !important; transform: translateX(-50%) scale(0.88); transform-origin: top center; }
+  .hud-logo-a { font-size: 13px !important; }
+  .hud-logo-b { font-size: 15px !important; }
   .hud-dashboard {
     transform: translateX(-50%) scale(0.9);
     transform-origin: bottom center;

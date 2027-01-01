@@ -389,4 +389,5 @@ export interface TouchInputState {
   brake: boolean;
   reverse: boolean;
   handbrake: boolean;
+  nitro: boolean;
 }

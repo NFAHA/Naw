@@ -613,8 +613,8 @@ export const JAIL = {
 
 export const PLAYER_SPAWN = {
   x: 600,
-  z: 443.2,
-  yaw: Math.PI, // Spawn right INSIDE بيت حي البحيرة facing north out the front door toward your garage & lake!
+  z: 427,
+  yaw: Math.PI, // Spawn at the front door of بيت حي البحيرة (outside, camera clear) facing the lake
 };
 
 // Returns true if a vehicle center (with safety margin from curb) is on a road lane, roundabout, or service apron.

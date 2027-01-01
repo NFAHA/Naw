@@ -244,6 +244,7 @@ export class GameEngine {
     brake: false,
     reverse: false,
     handbrake: false,
+    nitro: false,
   };
   private isDraggingLook = false;
   private lastPointerX = 0;
@@ -877,7 +878,7 @@ export class GameEngine {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })
     );
-    sprite.scale.set(1.35, 0.34, 1);
+    sprite.scale.set(0.92, 0.23, 1);
     sprite.position.y = 2.32;
     return { sprite, tex };
   }
@@ -1060,6 +1061,7 @@ export class GameEngine {
     this.touchInput.brake = false;
     this.touchInput.reverse = false;
     this.touchInput.handbrake = false;
+    this.touchInput.nitro = false;
   }
 
   public startGame(): void {
@@ -3335,6 +3337,7 @@ export class GameEngine {
       const throttle = this.keys['KeyW'] || this.keys['ArrowUp'] || this.touchInput.throttle || this.padThrottle > 0.12;
       const brakeOrRev = this.keys['KeyS'] || this.keys['ArrowDown'] || this.touchInput.brake || this.touchInput.reverse || this.padBrake > 0.12;
       const handbrake = this.keys['Space'] || this.touchInput.handbrake;
+      const nitro = (this.touchInput.nitro || this.keys['ShiftLeft'] || this.keys['ShiftRight']) && throttle;
       let steerInput = this.touchInput.steer + this.padSteer;
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerInput -= 1;
       if (this.keys['KeyD'] || this.keys['ArrowRight']) steerInput += 1;
@@ -3347,7 +3350,7 @@ export class GameEngine {
       const fuelEcon = upgrades.includes('upgrade_tank') ? 0.58 : 1;
 
       const damage01 = this.vehicleDamageOf(spec.id) / 100;
-      const maxSpeedMs = ((spec.topSpeed * speedBoost) / 3.6) * (1 - damage01 * 0.6); // 100% damage crawls at 40%
+      const maxSpeedMs = ((spec.topSpeed * speedBoost * (nitro ? 1.18 : 1)) / 3.6) * (1 - damage01 * 0.6); // 100% damage crawls at 40%
 
       // Real fuel consumption per vehicle (0..100)
       if (!this.save.vehicleFuel) this.save.vehicleFuel = {};
@@ -3377,7 +3380,7 @@ export class GameEngine {
           : 1;
         // If reversing while pressing gas, brake smoothly to forward first.
         const accelMul = v.speed < -0.4 ? 1.55 : 1;
-        v.speed += spec.physicsAccel * accelMul * speedBoost * (1 - damage01 * 0.4) * taper * dt * pedalScale;
+        v.speed += spec.physicsAccel * accelMul * speedBoost * (nitro ? 1.65 : 1) * (1 - damage01 * 0.4) * taper * dt * pedalScale;
       } else if (brakeOrRev && (hasFuel || v.speed > 0.8)) {
         if (v.speed > 0.8) {
           // Firm progressive braking to bring the car to a crisp halt.
