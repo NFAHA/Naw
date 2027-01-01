@@ -41,7 +41,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫٢٨ — مدخل ورشة وتسارع واقعي';
+export const GAME_VERSION = 'الإصدار ٢٩٫٢٩ — حفظ التقدم الدائم';
 import {
   CityMapModal,
   GarageModal,
@@ -57,6 +57,7 @@ import { GameEngine } from './game/GameEngine';
 import { CITIES, CITY_ORDER } from './game/otherCities';
 import { countVisit, reportVisitorName } from './game/visitors';
 import { HudSnapshot, TimeMode } from './game/types';
+import { loadSavedUsername, persistUsername } from './game/storage';
 
 function ApexLogo() {
   return (
@@ -102,11 +103,10 @@ function ApexLogo() {
   );
 }
 
-// Same key the multiplayer client and visitor-name reporter already use,
-// so the name typed here is the online name above the player's head and
-// (on the GitHub Pages build) the private visitor name Le is told about.
-const USERNAME_KEY = 'apex-drop-player-name';
-
+// The username is kept in the progress save and mirrored to the key the
+// multiplayer client and visitor-name reporter use, so the name typed
+// here is the online name above the player's head and (on the GitHub
+// Pages build) the private visitor name Le is told about.
 function cleanUsername(raw: string): string {
   return raw
     .replace(/[<>&"'`\\]/g, '')
@@ -116,11 +116,9 @@ function cleanUsername(raw: string): string {
 }
 
 function savedUsername(): string {
-  try {
-    return cleanUsername(window.localStorage.getItem(USERNAME_KEY) ?? '');
-  } catch {
-    return '';
-  }
+  // Either stored copy counts: the standalone key or the username kept
+  // inside the progress save (survives if one copy is cleared).
+  return cleanUsername(loadSavedUsername());
 }
 
 export default function App() {
@@ -154,11 +152,8 @@ export default function App() {
       setUsernameError('اكتب اسم مستخدم من حرفين على الأقل');
       return;
     }
-    try {
-      window.localStorage.setItem(USERNAME_KEY, name);
-    } catch {
-      /* storage unavailable — name still applies this session via engine */
-    }
+    // Writes the name into the progress save + the standalone key.
+    persistUsername(name);
     setUsernameError('');
     justSubmittedUsernameRef.current = true;
     setNeedsUsername(false);

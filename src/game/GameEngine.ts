@@ -16,7 +16,7 @@ import { reportVisitorName } from './visitors';
 import { computeNavRoute, entrancePoint, GroundNavLine } from './navigation';
 import { buildPlayerCharacter, PlayerCharacter } from './player';
 import { createSkySystem, SkySystem } from './sky';
-import { loadSave, persistSave } from './storage';
+import { cleanSavedUsername, loadSave, persistSave, requestPersistentStorage } from './storage';
 import { createProceduralTextures, TextureBundle } from './textures';
 import { createCityLife, CityLifeSystem } from './traffic';
 import {
@@ -174,7 +174,7 @@ export class GameEngine {
   private voice: VoiceChat | null = null;
   private onlineStatus: OnlineStatus = 'offline';
   private autosaveTimer: number | null = null;
-  private handleSaveOnHideBound: (() => void) | null = null;
+  private handleSaveOnHideBound: ((event?: Event) => void) | null = null;
   private remotePlayers = new Map<string, {
     char: PlayerCharacter;
     nameSprite: THREE.Sprite;
@@ -276,6 +276,24 @@ export class GameEngine {
     this.onSnapshot = onSnapshot;
     this.save = loadSave();
     this.hourOfDay = this.save.settings.manualHour;
+    // Permanent progress: return to the exact city/spot (and car) the
+    // player left from, instead of always spawning at the house.
+    const savedPos = this.save.playerPosition;
+    if (savedPos) {
+      const meta = CITIES[savedPos.city];
+      const inCity =
+        Math.abs(savedPos.x - meta.centerX) <= meta.halfSize &&
+        Math.abs(savedPos.z - meta.centerZ) <= meta.halfSize;
+      if (inCity) {
+        this.currentCity = savedPos.city;
+        this.playerX = savedPos.x;
+        this.playerZ = savedPos.z;
+        this.playerYaw = savedPos.yaw;
+        this.walkCamYaw = savedPos.yaw;
+      } else {
+        this.save.playerPosition = null;
+      }
+    }
     this.audio = new AudioEngine(this.save.settings.audio);
 
     this.handleResizeBound = this.handleResize.bind(this);
@@ -286,29 +304,91 @@ export class GameEngine {
     this.handleContextRestoredBound = () => this.renderer.resetState();
 
     this.initScene();
-    // Clamp spawn cleanly inside the active city bounds and ground level
+    this.applyCityVisibility(this.currentCity);
+    // Clamp spawn cleanly inside the active city bounds and ground level,
+    // then put the player back in their car if they left while driving.
     {
-      const safeSpawn = this.resolveCollisions(this.playerX, this.playerZ, 0.55, false);
+      const drivingId = this.save.playerPosition?.drivingVehicleId ?? null;
+      const restoreCar =
+        drivingId && this.save.unlockedVehicles.includes(drivingId)
+          ? this.vehicles.find((v) => v.spec.id === drivingId && v.city === this.currentCity) ??
+            this.vehicles.find((v) => v.spec.id === drivingId)
+          : undefined;
+      const safeSpawn = this.resolveCollisions(
+        this.playerX,
+        this.playerZ,
+        restoreCar ? restoreCar.spec.width * 0.55 : 0.55,
+        !!restoreCar
+      );
       this.playerX = safeSpawn.x;
       this.playerZ = safeSpawn.z;
       this.playerY = 0;
       this.playerVy = 0;
       this.isGrounded = true;
-      this.player.root.position.set(this.playerX, 0, this.playerZ);
+      if (restoreCar) {
+        restoreCar.city = this.currentCity;
+        restoreCar.x = safeSpawn.x;
+        restoreCar.z = safeSpawn.z;
+        restoreCar.yaw = this.playerYaw;
+        restoreCar.speed = 0;
+        restoreCar.vx = 0;
+        restoreCar.vz = 0;
+        restoreCar.visual.root.visible = true;
+        restoreCar.visual.root.position.set(safeSpawn.x, this.currentCity === 'riyadh' ? 0.11 : 0.04, safeSpawn.z);
+        restoreCar.visual.root.rotation.y = this.playerYaw;
+        this.enterVehicle(restoreCar);
+      } else {
+        this.player.root.position.set(this.playerX, 0, this.playerZ);
+        this.player.root.rotation.y = this.playerYaw;
+      }
     }
     this.initMultiplayer();
-    // Per-player progress (coins, cars, missions, style) lives only in this
-    // device's localStorage; multiplayer never writes another player's save.
-    // Autosave regularly and whenever the tab is hidden/closed so progress
-    // survives leaving mid-session.
-    this.autosaveTimer = window.setInterval(() => persistSave(this.save), 5000);
-    this.handleSaveOnHideBound = () => persistSave(this.save);
+    if (this.mp && cleanSavedUsername(this.mp.name).length >= 2) {
+      this.save.username = cleanSavedUsername(this.mp.name);
+    }
+    // Per-player progress (money, cars, house, missions, position,
+    // username, style) lives only in this device's localStorage;
+    // multiplayer never writes another player's save. Autosave every
+    // 2s and whenever the tab is hidden/closed so leaving mid-drive
+    // still keeps everything, and ask the browser not to evict it.
+    requestPersistentStorage();
+    this.persistProgress();
+    this.autosaveTimer = window.setInterval(() => this.persistProgress(), 2000);
+    this.handleSaveOnHideBound = (event?: Event) => {
+      if (event?.type !== 'visibilitychange' || document.visibilityState === 'hidden') {
+        this.persistProgress();
+      }
+    };
     document.addEventListener('visibilitychange', this.handleSaveOnHideBound);
     window.addEventListener('pagehide', this.handleSaveOnHideBound);
+    window.addEventListener('beforeunload', this.handleSaveOnHideBound);
     this.bindEvents();
     this.lastTime = performance.now();
     this.pushSnapshot();
     this.tick();
+  }
+
+  /**
+   * Capture the live progress (position/city/car + username) into the
+   * save and write it to this device. Money, cars, house and missions
+   * already live on this.save, so every write keeps the whole profile.
+   * Position is not captured mid-flight, in jail, or while riding with
+   * a friend — those keep the last normal spot (flights pre-save the
+   * destination arrival in flyToCity).
+   */
+  private persistProgress(): void {
+    if (!this.flightState?.active && !this.jailed && !this.ridingWithId) {
+      this.save.playerPosition = {
+        city: this.currentCity,
+        x: Math.round(this.playerX * 100) / 100,
+        z: Math.round(this.playerZ * 100) / 100,
+        yaw: this.activeVehicle ? this.activeVehicle.yaw : this.playerYaw,
+        drivingVehicleId: this.activeVehicle ? this.activeVehicle.spec.id : null,
+      };
+    }
+    const name = cleanSavedUsername(this.mp?.name ?? this.save.username);
+    if (name.length >= 2) this.save.username = name;
+    persistSave(this.save);
   }
 
   private initScene(): void {
@@ -723,7 +803,7 @@ export class GameEngine {
     if (cost > 0) this.save.coins -= cost;
     this.save.vehicleFuel[id] = 100;
     this.lowFuelWarned = false;
-    persistSave(this.save);
+    this.persistProgress();
     if (!quiet) {
       this.audio.playMissionComplete();
       this.showToast('عبّيت التانكي فل ⛽', cost > 0 ? `تم الخصم ${cost} عملة` : 'تعبئة مجانية للطوارئ', 'success');
@@ -733,6 +813,9 @@ export class GameEngine {
 
   public setPlayerName(name: string): void {
     this.mp?.setName(name);
+    const clean = cleanSavedUsername(name);
+    if (clean.length >= 2) this.save.username = clean;
+    this.persistProgress();
     this.refreshOwnNameSprite();
     reportVisitorName(name);
     this.publishOnlineState();
@@ -961,7 +1044,7 @@ export class GameEngine {
     this.audio.playButtonClick();
     this.save.characterStyle = { ...this.save.characterStyle, ...partial };
     this.player.applyStyle(this.save.characterStyle);
-    persistSave(this.save);
+    this.persistProgress();
     this.pushSnapshot();
   }
 
@@ -1001,12 +1084,24 @@ export class GameEngine {
     }
     this.walkCamYaw = this.playerYaw;
     this.camYawOffset = 0;
+    // Snap the camera behind the player: after a reload the player may
+    // resume in another city, far from the menu's Riyadh hero shot.
+    {
+      const dist = this.activeVehicle ? this.camDistance : Math.min(9.5, this.camDistance * 0.72);
+      this.camera.position.set(
+        this.playerX - Math.sin(this.playerYaw) * Math.cos(this.camPitch) * dist,
+        Math.max(2.0, Math.sin(this.camPitch) * dist + (this.activeVehicle ? 1.15 : 0.4)),
+        this.playerZ - Math.cos(this.playerYaw) * Math.cos(this.camPitch) * dist
+      );
+      this.camera.lookAt(this.playerX, 1.2, this.playerZ);
+    }
     this.screen = 'playing';
+    this.persistProgress();
     this.pushSnapshot();
   }
 
   public saveNow(): void {
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playButtonClick();
     this.showToast('تم حفظ التقدم ✅', `عملاتك: $${this.save.coins.toLocaleString()}`, 'success');
     this.pushSnapshot();
@@ -1017,7 +1112,7 @@ export class GameEngine {
     this.audio.playButtonClick();
     if (screen === 'menu' || screen === 'paused') {
       this.resetInputs();
-      persistSave(this.save);
+      this.persistProgress();
     }
     this.screen = screen;
     if (screen === 'garage') {
@@ -1064,7 +1159,7 @@ export class GameEngine {
     else if (mode === 'sunset') this.hourOfDay = 18.0;
     else if (mode === 'night') this.hourOfDay = 22.0;
     this.save.settings.manualHour = this.hourOfDay;
-    persistSave(this.save);
+    this.persistProgress();
     this.pushSnapshot();
   }
 
@@ -1077,7 +1172,7 @@ export class GameEngine {
         : this.hourOfDay >= 17 && this.hourOfDay < 20
         ? 'sunset'
         : 'night';
-    persistSave(this.save);
+    this.persistProgress();
     this.pushSnapshot();
   }
 
@@ -1093,7 +1188,7 @@ export class GameEngine {
     }
     this.applyQualityPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
-    persistSave(this.save);
+    this.persistProgress();
     this.pushSnapshot();
   }
 
@@ -1125,7 +1220,7 @@ export class GameEngine {
   public setRadioVolume(volume: number): void {
     this.audio.setRadioVolume(volume);
     this.save.settings.audio.radioVolume = volume;
-    persistSave(this.save);
+    this.persistProgress();
     this.pushSnapshot();
   }
   public getRadioSpectrum(outBars: number[]): void {
@@ -1153,7 +1248,7 @@ export class GameEngine {
       this.audio.playButtonClick();
     }
     this.save.selectedVehicleId = vehicleId;
-    persistSave(this.save);
+    this.persistProgress();
 
     // السيارة تجي عندك: اختيار/شراء سيارة مملوكة يرسبنها جنبك جاهزة،
     // مو أنت تروح لها. بالقراج تبقى بالقراج وتشوفها، وباللعب توصل جنبك.
@@ -1178,7 +1273,7 @@ export class GameEngine {
     this.save.coins -= price;
     this.save.ownedUpgrades.push(id);
     this.awardXp(xpReward);
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playMissionComplete();
     this.showToast('اشتريتها! 🎉', label, 'gold');
     this.pushSnapshot();
@@ -1199,7 +1294,7 @@ export class GameEngine {
   public paintVehicle(vehicleId: string, hex: string): void {
     this.audio.playButtonClick();
     this.save.vehicleColors[vehicleId] = hex;
-    persistSave(this.save);
+    this.persistProgress();
     const live = this.vehicles.find((v) => v.spec.id === vehicleId);
     if (live) {
       live.paintHex = hex;
@@ -1290,7 +1385,7 @@ export class GameEngine {
       return false;
     }
     this.save.selectedVehicleId = vehicleId;
-    persistSave(this.save);
+    this.persistProgress();
     if (this.activeVehicle === live) {
       if (!opts.quiet) this.showToast('أنت تسوقها أصلًا 🚗', live.spec.name, 'info');
       this.pushSnapshot();
@@ -1398,7 +1493,7 @@ export class GameEngine {
     const after = Math.min(100, before + added);
     this.save.vehicleDamage[v.spec.id] = after;
     v.visual.setDamage(after / 100);
-    persistSave(this.save);
+    this.persistProgress();
     this.burstSparks(atX, atZ);
     this.audio.playHorn();
     if (impactSpeed > 4) {
@@ -1480,7 +1575,7 @@ export class GameEngine {
     this.save.vehicleDamage[v.spec.id] = 0;
     this.damageToastedAt = -1;
     v.visual.setDamage(0);
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playMissionComplete();
     this.showToast('تصلّحت السيارة 🔧✨', `رجعت جديدة — دفعت ${cost.toLocaleString()} عملة`, 'success');
     this.pushSnapshot();
@@ -1642,7 +1737,7 @@ export class GameEngine {
     this.save.coins -= HOME.price;
     this.save.ownedHouse = true;
     this.completeLifeMission('buy_house');
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playMissionComplete();
     this.showToast('مبروك! صار عندك بيت 🏡', 'ادخل ونام بالسرير، ووقف سياراتك بالكراج الملتصق', 'gold');
   }
@@ -1655,14 +1750,14 @@ export class GameEngine {
     this.playerHp = 100;
     this.clearWanted('sleep');
     this.completeLifeMission('sleep_home');
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playMissionComplete();
     this.showToast('صحيت الصباح ☀️', 'نمت زين وصحتك كاملة، يوم جديد في حي البحيرة', 'gold');
   }
 
   private takeMilk(): void {
     this.completeLifeMission('take_milk');
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playMissionComplete();
     this.showToast('خذيت الحليب 🥛', 'من ثلاجة السوبرماركت، بالعافية!', 'gold');
   }
@@ -1701,7 +1796,7 @@ export class GameEngine {
         this.playerHp = 100;
         const fee = Math.min(this.save.coins, 120);
         this.save.coins -= fee;
-        persistSave(this.save);
+        this.persistProgress();
         this.audio.playMissionComplete();
         this.showToast('تم علاجك بالكامل 🏥✨', fee > 0 ? `رسوم المستشفى: ${fee} عملة` : 'علاج مجاني', 'success');
       }
@@ -1719,7 +1814,7 @@ export class GameEngine {
         if (this.wantedLevel > 0 && this.save.trafficFines === 0) {
           this.clearWanted('bail');
         }
-        persistSave(this.save);
+        this.persistProgress();
         this.audio.playMissionComplete();
         this.showToast(
           this.save.trafficFines === 0 ? 'تم سداد المخالفات ✅' : 'دفعت جزء من المخالفات',
@@ -1746,7 +1841,7 @@ export class GameEngine {
             const bonus = 1000;
             this.save.coins += bonus;
             this.awardXp(220);
-            persistSave(this.save);
+            this.persistProgress();
             this.audio.playMissionComplete();
             this.showToast('تم السحب بنجاح 💵', shop.name, 'gold', bonus);
           }
@@ -1832,7 +1927,7 @@ export class GameEngine {
       const bonus = 600;
       this.save.coins += bonus;
       this.awardXp(220);
-      persistSave(this.save);
+      this.persistProgress();
       this.audio.playMissionComplete();
       this.showToast('سحبت فلوس 💵', 'من بنك الرياض', 'gold', bonus);
       this.completeMissionByAction('bank_visit');
@@ -1846,7 +1941,7 @@ export class GameEngine {
         const loot = 2600;
         this.save.coins += loot;
         this.awardXp(400);
-        persistSave(this.save);
+        this.persistProgress();
         this.audio.playMissionComplete();
         this.audio.playHorn();
         this.showToast('سرقت السوبرماركت! 💰', 'اهرب لبوليفارد سيتي وضيّع الشرطة!', 'gold', loot);
@@ -1895,6 +1990,14 @@ export class GameEngine {
       duration: 5.4,
       swapped: false,
     };
+    this.save.playerPosition = {
+      city: dest,
+      x: CITIES[dest].arrivalX,
+      z: CITIES[dest].arrivalZ,
+      yaw: CITIES[dest].arrivalYaw,
+      drivingVehicleId: null,
+    };
+    persistSave(this.save);
     this.flightJet.visible = true;
     this.player.root.visible = false;
     this.insideBusinessName = null;
@@ -1918,7 +2021,7 @@ export class GameEngine {
     this.save.completedMissions.push(mission.id);
     this.save.coins += mission.reward;
     this.awardXp(450);
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playMissionComplete();
     this.missionCompleteCard = { title: mission.title, reward: mission.reward, xp: 450 };
     if (this.customWaypoint && this.customWaypoint.kind === 'mission') {
@@ -1937,7 +2040,7 @@ export class GameEngine {
       const penalty = Math.min(75, this.save.coins);
       this.save.coins -= penalty;
       if (mission.requireAction === 'rob_store') this.addCrime(2);
-      persistSave(this.save);
+      this.persistProgress();
       this.showToast('غلط ❌', penalty > 0 ? `خسرت ${penalty} عملة، فكر زين وحاول مرة ثانية` : 'حاول مرة ثانية، فكر زين', 'info');
       this.pushSnapshot();
       return;
@@ -1960,7 +2063,7 @@ export class GameEngine {
     this.save.completedMissions.push(mission.id);
     this.save.coins += mission.reward;
     this.awardXp(450);
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playMissionComplete();
     this.showToast(mission.interiorTask.successText, mission.title, 'gold', mission.reward);
     this.missionCompleteCard = { title: mission.title, reward: mission.reward, xp: 450 };
@@ -2146,7 +2249,7 @@ export class GameEngine {
     const show = !this.save.settings.showWeapon;
     this.save.settings.showWeapon = show;
     this.player.setWeapon(show ? this.weapon : null);
-    persistSave(this.save);
+    this.persistProgress();
     this.audio.playButtonClick();
     this.showToast(show ? 'طلعت الخيزرانة 🎋' : 'خفيت السلاح 🙈', show ? 'زر اضرب رجع' : 'الشاشة صارت أنظف، بدون زحمة', 'info');
     this.pushSnapshot();
@@ -2285,7 +2388,7 @@ export class GameEngine {
       return;
     }
     this.save.coins -= this.bailCost;
-    persistSave(this.save);
+    this.persistProgress();
     this.jailed = false;
     this.playerX = JAIL.outX;
     this.playerZ = JAIL.outZ;
@@ -3069,7 +3172,7 @@ export class GameEngine {
           this.player.root.position.set(this.playerX, 0, this.playerZ);
           this.player.root.rotation.y = this.playerYaw;
           this.audio.playMissionComplete();
-          persistSave(this.save);
+          this.persistProgress();
           this.showToast(`أهلاً بك في ${dm.name} ${dm.emoji}`, `${dm.airportName} — سياراتك تنتظرك بالمواقف!`, 'gold');
           this.pushSnapshot();
         }
@@ -3256,7 +3359,7 @@ export class GameEngine {
         this.fuelSaveAccum += dt;
         if (this.fuelSaveAccum >= 4) {
           this.fuelSaveAccum = 0;
-          persistSave(this.save);
+          this.persistProgress();
         }
         if (curFuel < 15 && !this.lowFuelWarned) {
           this.lowFuelWarned = true;
@@ -3305,7 +3408,7 @@ export class GameEngine {
             this.fineCooldown = 14;
             const fine = 350;
             this.save.trafficFines = (this.save.trafficFines ?? 0) + fine;
-            persistSave(this.save);
+            this.persistProgress();
             this.addCrime(1);
             this.showToast('مخالفة سرعة 🚔', `سُجلت مخالفة ${fine} عملة — ادفعها بمركز الشرطة`, 'gold');
             break;
@@ -3891,7 +3994,7 @@ export class GameEngine {
       this.save.completedMissions.push(mission.id);
       this.save.coins += mission.reward;
       this.awardXp(450);
-      persistSave(this.save);
+      this.persistProgress();
       this.audio.playMissionComplete();
       this.missionCompleteCard = { title: mission.title, reward: mission.reward, xp: 450 };
       if (this.customWaypoint && this.customWaypoint.kind === 'mission') {
@@ -4266,11 +4369,12 @@ export class GameEngine {
 
   public dispose(): void {
     this.disposed = true;
-    persistSave(this.save);
+    this.persistProgress();
     if (this.autosaveTimer !== null) window.clearInterval(this.autosaveTimer);
     if (this.handleSaveOnHideBound) {
       document.removeEventListener('visibilitychange', this.handleSaveOnHideBound);
       window.removeEventListener('pagehide', this.handleSaveOnHideBound);
+      window.removeEventListener('beforeunload', this.handleSaveOnHideBound);
     }
     this.voice?.dispose();
     this.mp?.dispose();

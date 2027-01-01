@@ -273,6 +273,16 @@ export interface WaypointTarget {
   kind: 'mission' | 'custom';
 }
 
+/** Last place the player stood/drove, restored on the next visit. */
+export interface SavedPlayerPosition {
+  city: CityId;
+  x: number;
+  z: number;
+  yaw: number;
+  /** Vehicle spec id if the player left while driving, else null. */
+  drivingVehicleId: string | null;
+}
+
 export interface SaveData {
   coins: number;
   level: number;
@@ -286,6 +296,9 @@ export interface SaveData {
   trafficFines?: number; // accumulated unpaid fines in coins
   completedMissions: string[];
   ownedHouse?: boolean; // اشترى بيت حي البحيرة
+  username?: string; // اسم المستخدم — mirrored to the legacy name key too
+  playerPosition?: SavedPlayerPosition | null; // آخر موقع، يرجع له عند الدخول
+  savedAt?: number; // epoch ms of the last write (diagnostics)
   characterStyle: CharacterStyle;
   settings: GameSettings;
 }
