@@ -1106,19 +1106,33 @@ export function buildOtherCities(
     g.add(jetParked);
     const jetLoop = buildAirliner(id === 'dubai' ? '#1447c8' : '#b31d25');
     g.add(jetLoop);
+    // Ordered flight loop (v29.27): hold -> accelerating roll -> rotate ->
+    // liftoff -> climb -> bank away -> approach (same direction) -> flare
+    // -> touchdown -> decelerating rollout -> taxi clear. No head-on flip,
+    // no constant speed, resets only far away / parked clear.
     anims.push((elapsed) => {
-      const t = (elapsed % 32) / 32;
-      if (t < 0.5) {
-        const u = t / 0.5;
-        const climb = Math.max(0, u - 0.38) / 0.62;
-        jetLoop.position.set(-120 + u * 310, 2.35 + climb * climb * 78, 222);
-        jetLoop.rotation.set(0, 0, climb * 0.22);
-      } else {
-        const u = (t - 0.5) / 0.5;
-        const desc = Math.max(0, 1 - u / 0.72);
-        jetLoop.position.set(170 - u * 290, 2.35 + desc * desc * 72, 222);
-        jetLoop.rotation.set(0, Math.PI, -0.07 * desc);
-      }
+      const sm = (u: number) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c); };
+      const t = (elapsed % 56) / 56;
+      if (t < 0.07) { jetLoop.position.set(-118, 2.35, 222); jetLoop.rotation.set(0, 0, 0); }
+      else if (t < 0.24) { const u = (t - 0.07) / 0.17;
+        jetLoop.position.set(-118 + u * u * 168, 2.35, 222);
+        jetLoop.rotation.set(0, 0, sm((u - 0.82) / 0.18) * 0.10); }
+      else if (t < 0.42) { const u = (t - 0.24) / 0.18;
+        jetLoop.position.set(50 + u * 220, 2.35 + sm(u) * 84, 222 - sm(u) * 52);
+        jetLoop.rotation.set(-sm(u) * 0.16, sm(u) * 0.28, 0.10 + sm(Math.min(1, u * 2)) * 0.10); }
+      else if (t < 0.52) { jetLoop.position.set(420, 130, 60); jetLoop.rotation.set(0, 0.3, 0.12); }
+      else if (t < 0.72) { const u = (t - 0.52) / 0.20;
+        jetLoop.position.set(-330 + u * 238, 2.35 + (1 - sm(u)) * 66, 222);
+        jetLoop.rotation.set(0, 0, 0.045 + (1 - u) * 0.03); }
+      else if (t < 0.78) { const u = (t - 0.72) / 0.06;
+        jetLoop.position.set(-92 + u * 36, 2.35 + (1 - sm(u)) * 2.2, 222);
+        jetLoop.rotation.set(0, 0, 0.075 - sm(u) * 0.075); }
+      else if (t < 0.92) { const u = (t - 0.78) / 0.14;
+        jetLoop.position.set(-56 + (1 - (1 - u) * (1 - u)) * 150, 2.35, 222);
+        jetLoop.rotation.set(0, 0, 0); }
+      else { const u = sm((t - 0.92) / 0.08);
+        jetLoop.position.set(94 + u * 24, 2.35, 222 - u * 18);
+        jetLoop.rotation.set(0, u * 0.9, 0); }
     });
 
     // =========================================================================

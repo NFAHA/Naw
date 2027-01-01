@@ -1602,39 +1602,103 @@ function buildLandmark(
       const parked2 = buildAirliner('#b31d25'); parked2.position.set(34, 2.35, 20); parked2.rotation.y = -0.1; g.add(parked2);
       const flying = buildAirliner('#1447c8'); g.add(flying);
       const landing = buildAirliner('#047857'); g.add(landing);
+      // Ordered airport traffic (v29.27): both movements head EAST on the
+      // same runway, half a cycle apart, so planes never fly at each other.
+      // Takeoff: hold -> accelerating roll -> rotate -> liftoff -> climb ->
+      // gentle bank away. Landing: stable approach -> flare -> touchdown ->
+      // decelerating rollout -> taxi off. Resets happen far/high, off-view.
+      const smooth = (u: number) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c); };
       animatedObjects.push((elapsed) => {
-        // Realistic takeoff: roll -> rotate nose UP -> smooth climb
-        const t1 = (elapsed % 34) / 34;
-        const x1 = -86 + t1 * 270;
-        const climb = Math.max(0, t1 - 0.42) / 0.58;
-        flying.position.set(x1, 2.35 + climb * climb * 72, 0);
-        flying.rotation.set(0, 0, climb * 0.22);
-        // Realistic landing glideslope: nose slightly UP flare (rotation.y=PI flips Z sign)
-        const t2 = ((elapsed + 17) % 34) / 34;
-        const x2 = 125 - t2 * 240;
-        const desc = Math.max(0, 1 - t2 / 0.65);
-        landing.position.set(x2, 2.35 + desc * desc * 64, -5);
-        landing.rotation.set(0, Math.PI, -0.07 * desc);
+        const CYCLE = 44;
+        const t1 = (elapsed % CYCLE) / CYCLE; // takeoff plane
+        if (t1 < 0.10) { // lined up, holding at runway start
+          flying.position.set(-84, 2.35, 0); flying.rotation.set(0, 0, 0);
+        } else if (t1 < 0.34) { // accelerating roll (ease-in = gaining speed)
+          const u = (t1 - 0.10) / 0.24;
+          flying.position.set(-84 + u * u * 118, 2.35, 0);
+          flying.rotation.set(0, 0, smooth((u - 0.82) / 0.18) * 0.10); // rotate at the end
+        } else if (t1 < 0.62) { // liftoff + smooth climb + gentle bank away
+          const u = (t1 - 0.34) / 0.28;
+          flying.position.set(34 + u * 190, 2.35 + smooth(u) * 78, -smooth(u) * 46);
+          flying.rotation.set(-smooth(u) * 0.16, smooth(u) * 0.28, 0.10 + smooth(Math.min(1, u * 2)) * 0.10);
+        } else { // far away / high: parked out of sight until next cycle
+          flying.position.set(320, 120, -160); flying.rotation.set(0, 0.3, 0.12);
+        }
+        const t2 = ((elapsed + CYCLE / 2) % CYCLE) / CYCLE; // landing plane, same direction
+        if (t2 < 0.30) { // stable approach from the west, descending
+          const u = t2 / 0.30;
+          landing.position.set(-300 + u * 218, 2.35 + (1 - smooth(u)) * 62, 0);
+          landing.rotation.set(0, 0, 0.045 + (1 - u) * 0.03);
+        } else if (t2 < 0.38) { // flare + touchdown
+          const u = (t2 - 0.30) / 0.08;
+          landing.position.set(-82 + u * 34, 2.35 + (1 - smooth(u)) * 2.2, 0);
+          landing.rotation.set(0, 0, 0.075 - smooth(u) * 0.075);
+        } else if (t2 < 0.58) { // decelerating rollout (ease-out)
+          const u = (t2 - 0.38) / 0.20;
+          landing.position.set(-48 + (1 - (1 - u) * (1 - u)) * 128, 2.35, 0);
+          landing.rotation.set(0, 0, 0);
+        } else if (t2 < 0.72) { // taxi off the runway toward the terminal
+          const u = smooth((t2 - 0.58) / 0.14);
+          landing.position.set(80 + u * 26, 2.35, u * 17);
+          landing.rotation.set(0, -u * 0.9, 0);
+        } else { // parked clear of the runway
+          landing.position.set(106, 2.35, 17); landing.rotation.set(0, -0.9, 0);
+        }
       });
     } else {
-      // Train station: building, platform, tracks, moving train
+      // Metro station (v29.27): proper Riyadh Metro — elevated-style
+      // platform, canopy, signage, and a driverless train that arrives,
+      // decelerates, STOPS at the platform with doors opening, then
+      // accelerates away. Smooth ease in/out, never constant-speed teleport.
       box(70, 13, 24, '#e7ddc9', 0, 6.5, -22, true);
       box(76, 2, 28, '#0d4f3c', 0, 14, -22);
-      sign('محطة القطار 🚆', 'قطار الرياض · إلى المطار والدرعية', 40, 0, 10, -9.6);
+      sign('محطة مترو الرياض 🚇', 'المترو · إلى المطار والدرعية والبوليفارد', 44, 0, 10, -9.6);
       box(150, 1.1, 7, '#9aa1a9', 0, 0.55, 2); // platform
-      for (const zz of [9, 11.4]) box(260, 0.18, 0.35, '#6b7280', 0, 0.2, zz);
-      for (let x = -126; x <= 126; x += 6) box(1.2, 0.12, 3.6, '#5b4632', x, 0.1, 10.2);
+      box(150, 0.25, 0.8, '#facc15', 0, 1.15, 5.2); // yellow safety line
+      for (let x = -66; x <= 66; x += 12) box(0.7, 7.5, 0.7, '#475569', x, 4.6, -0.5); // canopy pillars
+      box(150, 0.7, 9, '#0d4f3c', 0, 8.6, 2); // platform canopy
+      for (const zz of [9, 11.4]) box(300, 0.18, 0.35, '#6b7280', 0, 0.2, zz);
+      for (let x = -144; x <= 144; x += 6) box(1.2, 0.12, 3.6, '#5b4632', x, 0.1, 10.2);
       const train = new THREE.Group();
+      const doors: THREE.Mesh[] = [];
       for (let i = 0; i < 4; i++) {
+        const cx = i * 21 - 31.5;
         const car = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 3.4), M(i === 0 ? '#0d4f3c' : '#e8edf2', 0.35, 0.4));
-        car.position.set(i * 21 - 31.5, 2.6, 0); train.add(car);
+        car.position.set(cx, 2.9, 0); train.add(car);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(19, 0.5, 3.0), M('#94a3b8', 0.4, 0.5));
+        roof.position.set(cx, 5.2, 0); train.add(roof);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(20.1, 0.55, 3.45), M('#0d4f3c', 0.35, 0.4));
+        stripe.position.set(cx, 1.55, 0); train.add(stripe);
         const win = new THREE.Mesh(new THREE.BoxGeometry(18, 1.2, 3.5), M('#164e63', 0.2, 0.4));
-        win.position.set(i * 21 - 31.5, 3.4, 0); train.add(win);
+        win.position.set(cx, 3.7, 0); train.add(win);
+        // sliding doors on the platform side (z = -1.75), open while stopped
+        for (const dx of [-5.5, 5.5]) {
+          const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.4, 0.18), M('#facc15', 0.35, 0.4));
+          door.position.set(cx + dx, 2.6, -1.78); door.userData.baseX = cx + dx;
+          train.add(door); doors.push(door);
+        }
+        for (const bx of [-7, 7]) { // bogies / wheels
+          const bogie = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.9, 2.6), M('#1f2937', 0.8));
+          bogie.position.set(cx + bx, 0.55, 0); train.add(bogie);
+        }
       }
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 3.2), M('#0d4f3c', 0.3, 0.45));
+      nose.position.set(43.5, 2.8, 0); train.add(nose);
+      const headlamp = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), new THREE.MeshBasicMaterial({ color: '#fef9c3' }));
+      headlamp.position.set(45.2, 2.2, 0); train.add(headlamp);
       train.position.set(0, 0, 10.2); g.add(train);
+      const easeIO = (u: number) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c); };
       animatedObjects.push((elapsed) => {
-        const t = (elapsed % 44) / 44;
-        train.position.x = -190 + t * 380;
+        // 48s service cycle: arrive (ease-out) -> dwell at platform, doors
+        // open -> depart (ease-in) -> away -> next train from the other end
+        const t = (elapsed % 48) / 48;
+        let x: number, doorOpen = 0;
+        if (t < 0.30) { x = -230 + easeIO(t / 0.30) * 230; }              // arriving, braking
+        else if (t < 0.52) { x = 0; doorOpen = easeIO(Math.min(1, (t - 0.30) / 0.05)) * (1 - easeIO(Math.max(0, (t - 0.47) / 0.05))); } // stopped, doors
+        else if (t < 0.82) { const u = (t - 0.52) / 0.30; x = u * u * 230; } // departing, accelerating
+        else { x = 999; }                                                  // away (reset off-view)
+        train.position.x = x;
+        for (const d of doors) d.position.x = d.userData.baseX + doorOpen * 1.15;
       });
     }
     scene.add(g);
@@ -3689,7 +3753,7 @@ function populateWowDistricts(
   // ---- أبراج: extra tower clusters in the empty mid blocks ----
   const towerBlocks: Array<[number, number]> = [
     [250, -85], [250, 85], [-250, -85], [-250, 85],
-    [85, -250], [-85, 250], [430, -430], [-430, 430], [430, 430], [-430, -430],
+    [85, -250], [-85, 250],
   ];
   let seed = 777;
   const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
