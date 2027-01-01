@@ -156,6 +156,8 @@ export class AudioEngine {
   // Ambience nodes
   private windGain: GainNode | null = null;
   private restaurantGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
+  private trafficHumGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   // Music sequencer
@@ -292,6 +294,35 @@ export class AudioEngine {
     restFilter.connect(this.restaurantGain);
     this.restaurantGain.connect(this.ambienceGain);
     restSrc.start();
+
+    // Rain patter loop (brighter filtered noise activated during rain)
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = buf;
+    rainSrc.loop = true;
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'bandpass';
+    rainFilter.frequency.value = 2100;
+    rainFilter.Q.value = 0.7;
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0;
+    rainSrc.connect(rainFilter);
+    rainFilter.connect(this.rainGain);
+    this.rainGain.connect(this.ambienceGain);
+    rainSrc.start();
+
+    // Subtle distant city traffic rumble
+    const humSrc = ctx.createBufferSource();
+    humSrc.buffer = buf;
+    humSrc.loop = true;
+    const humFilter = ctx.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.value = 140;
+    this.trafficHumGain = ctx.createGain();
+    this.trafficHumGain.gain.value = 0;
+    humSrc.connect(humFilter);
+    humFilter.connect(this.trafficHumGain);
+    this.trafficHumGain.connect(this.ambienceGain);
+    humSrc.start();
   }
 
   public applySettings(s: AudioSettings): void {
@@ -395,7 +426,8 @@ export class AudioEngine {
     isMovingOnFoot: boolean,
     isSprinting: boolean,
     insideBusiness: boolean,
-    isPaused: boolean
+    isPaused: boolean,
+    rainIntensity = 0
   ): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
@@ -442,12 +474,20 @@ export class AudioEngine {
       this.screechGain.gain.setTargetAtTime(screechLevel, now, 0.04);
     }
 
-    // 3. Wind & Restaurant ambience
+    // 3. Wind, city traffic hum, rain patter & Restaurant ambience
     if (this.windGain && this.restaurantGain) {
-      const targetWind = isPaused ? 0 : insideBusiness ? 0.02 : 0.06 + speedNorm * 0.09;
+      const targetWind = isPaused ? 0 : insideBusiness ? 0.02 : 0.055 + speedNorm * 0.085;
       const targetRest = isPaused ? 0 : insideBusiness ? 0.16 : 0;
       this.windGain.gain.setTargetAtTime(targetWind, now, 0.15);
       this.restaurantGain.gain.setTargetAtTime(targetRest, now, 0.25);
+    }
+    if (this.rainGain) {
+      const targetRain = isPaused ? 0 : Math.max(0, Math.min(1, rainIntensity)) * (insideBusiness ? 0.04 : 0.18);
+      this.rainGain.gain.setTargetAtTime(targetRain, now, 0.25);
+    }
+    if (this.trafficHumGain) {
+      const targetHum = isPaused || insideBusiness ? 0 : 0.075;
+      this.trafficHumGain.gain.setTargetAtTime(targetHum, now, 0.25);
     }
 
     // 4. Footsteps

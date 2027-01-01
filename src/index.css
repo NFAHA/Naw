@@ -120,29 +120,37 @@ input[type='range'].gold-slider::-moz-range-thumb {
   .tc-joy { width: 80px !important; height: 80px !important; }
   .tc-jump { width: 56px !important; height: 56px !important; }
   .tc-sprint { width: 48px !important; height: 48px !important; }
-  .tc-steer { width: 50px !important; height: 50px !important; }
-  .tc-gas { width: 52px !important; height: 78px !important; }
+  .tc-steer { width: 48px !important; height: 48px !important; }
+  .tc-gas { width: 52px !important; height: 74px !important; }
   .tc-brake { width: 48px !important; height: 54px !important; }
-  .tc-wheel { width: 84px !important; height: 84px !important; }
+  .tc-wheel { width: 82px !important; height: 82px !important; }
+  .tc-util { width: 30px !important; height: 30px !important; }
   /* --- centre/bottom pieces --- */
   .hud-toast { top: 108px !important; }
   .hud-interact { bottom: 92px !important; }
-  .hud-dashboard { bottom: 8px !important; transform: translateX(-50%) scale(0.82); transform-origin: bottom center; }
+  .hud-dashboard { bottom: 6px !important; transform: translateX(-50%) scale(0.84); transform-origin: bottom center; }
   .hud-gamepad { left: 100px !important; bottom: 8px !important; padding: 3px 8px !important; font-size: 10px !important; }
   /* --- main menu --- */
   .hud-mainmenu { padding: 12px 20px !important; }
 }
 
-/* Portrait phones: shrink logo + minimap so the online/voice pills
-   fit between them at the top without overlapping either. */
+/* Portrait phones: keep logo, minimap, mission pill, wheel, pedals, and
+   speedometer cleanly separated with zero overlap. */
 @media (max-width: 480px) {
   .hud-logo svg {
     width: 24px;
     height: 21px;
   }
   .hud-minimap {
-    width: 84px !important;
-    height: 84px !important;
+    width: 82px !important;
+    height: 82px !important;
+  }
+  .hud-mission {
+    max-width: 176px !important;
+  }
+  .hud-dashboard {
+    transform: translateX(-50%) scale(0.9);
+    transform-origin: bottom center;
   }
 }
 

@@ -18,6 +18,8 @@ export function getDefaultSave(): SaveData {
     selectedVehicleId: 'azraq_w16',
     vehicleColors,
     vehicleDamage: {},
+    vehicleFuel: {},
+    trafficFines: 0,
     completedMissions: [],
     ownedHouse: true,
     characterStyle: {
@@ -82,6 +84,8 @@ export function loadSave(): SaveData {
         : def.selectedVehicleId,
       vehicleColors: migrateVehicleColors(def.vehicleColors, parsed.vehicleColors ?? {}),
       vehicleDamage: { ...(parsed.vehicleDamage ?? {}) },
+      vehicleFuel: { ...(parsed.vehicleFuel ?? {}) },
+      trafficFines: typeof parsed.trafficFines === 'number' && Number.isFinite(parsed.trafficFines) ? Math.max(0, parsed.trafficFines) : 0,
       completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
       ownedHouse: true,
       characterStyle: {

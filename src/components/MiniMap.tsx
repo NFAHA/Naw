@@ -310,10 +310,10 @@ export function MiniMap({ snap, onClick }: MiniMapProps) {
       aria-label="افتح خريطة المدينة"
       className="group relative flex flex-col items-center focus:outline-none touch-control cursor-pointer"
     >
-      <div className="relative rounded-[14px] shadow-[0_12px_30px_rgba(0,0,0,0.7)] bg-[#141c2c] transition-transform group-hover:scale-[1.03]">
-        <canvas ref={canvasRef} width={156} height={156} className="hud-minimap block w-[114px] h-[114px] sm:w-[144px] sm:h-[144px] rounded-[14px]" />
-        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 h-5 rounded-full bg-[#090f1d] border border-sky-400/70 text-[9px] font-bold text-white flex items-center justify-center shadow whitespace-nowrap">
-          {CITIES[city].name} · GPS
+      <div className="relative rounded-[12px] shadow-[0_10px_24px_rgba(0,0,0,0.68)] bg-[#141c2c] transition-transform group-hover:scale-[1.03]">
+        <canvas ref={canvasRef} width={156} height={156} className="hud-minimap block w-[88px] h-[88px] sm:w-[114px] sm:h-[114px] rounded-[12px]" />
+        <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 h-4 rounded-full bg-[#090f1d]/95 border border-sky-400/70 text-[8.5px] font-bold text-white flex items-center justify-center shadow whitespace-nowrap">
+          {CITIES[city].name}
         </span>
       </div>
     </button>

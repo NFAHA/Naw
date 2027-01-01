@@ -139,27 +139,27 @@ export function TouchControls({
 
   if (isDriving) {
     return (
-      <div className="tc-root pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {/* Bottom-Left: Sleek Circular Steering Buttons (or Smooth Slide Wheel) */}
-        <div className="pointer-events-auto flex flex-col items-start gap-2">
+      <div className="tc-root pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+        {/* Bottom-Left: Utility row (Horn / Lights / Camera) + Wheel or Steer Buttons */}
+        <div className="pointer-events-auto flex flex-col items-start gap-1.5">
           <div className="flex items-center gap-1.5">
             <button
               onClick={onHorn}
               aria-label="بوري"
-              className="touch-control h-8 w-8 sm:h-9 sm:w-9 rounded-full bg-[#091224]/88 border border-white/20 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95"
+              className="touch-control tc-util h-8 w-8 sm:h-9 sm:w-9 rounded-full bg-[#091224]/90 border border-white/25 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 shadow-md"
             >
-              <Volume2 className="w-3.5 h-3.5" />
+              <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
             <button
               onClick={onToggleLights}
               aria-label="تشغيل أو إطفاء الأنوار"
-              className={`touch-control h-8 w-8 sm:h-9 sm:w-9 rounded-full border flex items-center justify-center cursor-pointer active:scale-95 ${
+              className={`touch-control tc-util h-8 w-8 sm:h-9 sm:w-9 rounded-full border flex items-center justify-center cursor-pointer active:scale-95 shadow-md ${
                 headlightsOn
-                  ? 'bg-[#facc15]/90 border-[#fef08a] text-[#070f1e]'
-                  : 'bg-[#091224]/88 border-white/20 text-slate-300'
+                  ? 'bg-[#facc15]/95 border-[#fef08a] text-[#070f1e]'
+                  : 'bg-[#091224]/90 border-white/25 text-slate-300'
               }`}
             >
-              <Lightbulb className="w-3.5 h-3.5" />
+              <Lightbulb className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
 
@@ -174,28 +174,28 @@ export function TouchControls({
               aria-valuemin={-100}
               aria-valuemax={100}
               aria-valuenow={Math.round(wheelSteer * 100)}
-              className="touch-control tc-wheel flex flex-col items-center gap-1.5 px-2 pt-1 pb-0.5 select-none"
+              className="touch-control tc-wheel-wrap flex flex-col items-center gap-1 select-none"
             >
-              <div className="relative w-[136px] h-[136px] sm:w-[148px] sm:h-[148px]">
+              <div className="tc-wheel relative w-[112px] h-[112px] sm:w-[136px] sm:h-[136px]">
                 <div
                   style={{ transform: `rotate(${wheelAngle}deg)` }}
-                  className="absolute inset-0 rounded-full border-[11px] border-[#141d2e] ring-2 ring-[#facc15]/80 bg-[#081020]/60 shadow-[0_12px_30px_rgba(0,0,0,0.72)]"
+                  className="absolute inset-0 rounded-full border-[9px] sm:border-[11px] border-[#141d2e] ring-2 ring-[#facc15]/80 bg-[#081020]/58 shadow-[0_10px_26px_rgba(0,0,0,0.68)]"
                 >
                   {/* Spokes */}
-                  <div className="absolute left-1/2 top-1/2 h-[9px] w-[86%] -translate-x-1/2 -translate-y-1/2 rounded bg-[#141d2e]" />
-                  <div className="absolute left-1/2 top-1/2 h-[46%] w-[9px] -translate-x-1/2 rounded-b bg-[#141d2e]" />
+                  <div className="absolute left-1/2 top-1/2 h-[8px] w-[86%] -translate-x-1/2 -translate-y-1/2 rounded bg-[#141d2e]" />
+                  <div className="absolute left-1/2 top-1/2 h-[46%] w-[8px] -translate-x-1/2 rounded-b bg-[#141d2e]" />
                   {/* Top-centre marker so rotation is unmistakable */}
-                  <div className="absolute left-1/2 top-[-7px] h-4 w-2.5 -translate-x-1/2 rounded-full bg-[#facc15] shadow-[0_0_8px_rgba(250,204,21,0.7)]" />
+                  <div className="absolute left-1/2 top-[-6px] h-3.5 w-2 -translate-x-1/2 rounded-full bg-[#facc15] shadow-[0_0_8px_rgba(250,204,21,0.7)]" />
                   {/* Grip marks */}
-                  <div className="absolute left-[6%] top-[24%] h-2 w-2 rounded-full bg-white/35" />
-                  <div className="absolute right-[6%] top-[24%] h-2 w-2 rounded-full bg-white/35" />
+                  <div className="absolute left-[6%] top-[24%] h-1.5 w-1.5 rounded-full bg-white/35" />
+                  <div className="absolute right-[6%] top-[24%] h-1.5 w-1.5 rounded-full bg-white/35" />
                   {/* Hub */}
-                  <div className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#facc15] bg-[#0f1a2d]">
-                    <CarFront className="w-5 h-5 text-[#facc15]" />
+                  <div className="absolute left-1/2 top-1/2 flex h-9 w-9 sm:h-10 sm:w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#facc15] bg-[#0f1a2d]">
+                    <CarFront className="w-4 h-4 sm:w-5 sm:h-5 text-[#facc15]" />
                   </div>
                 </div>
               </div>
-              <div className="text-[10px] font-display font-bold text-white/70">لف الدركسون 🛞</div>
+              <div className="text-[9px] font-display font-bold text-white/65 leading-none">دركسون</div>
             </div>
           ) : (
             <div className="flex items-center gap-2.5">
@@ -239,17 +239,17 @@ export function TouchControls({
           )}
         </div>
 
-        {/* Bottom-Right: Exit Pill above Ribbed Brake & Tall Accelerator Pedals */}
-        <div className="pointer-events-auto flex flex-col items-end gap-2">
+        {/* Bottom-Right: Exit Pill cleanly above uniform Brake/Reverse & Accelerator Pedals */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5">
           <button
             onClick={onExitVehicle}
-            className="touch-control h-8 sm:h-9 px-3.5 rounded-full bg-[#091224]/90 border-2 border-white/45 hover:border-[#facc15] text-white flex items-center gap-1.5 text-xs font-display font-bold cursor-pointer active:scale-95 shadow-lg"
+            className="touch-control h-8 sm:h-9 px-3 rounded-full bg-[#091224]/92 border border-white/40 hover:border-[#facc15] text-white flex items-center gap-1.5 text-[11px] sm:text-xs font-display font-bold cursor-pointer active:scale-95 shadow-lg"
           >
             <LogOut className="w-3.5 h-3.5 text-[#facc15]" />
             خروج
           </button>
 
-          <div className="flex items-end gap-2.5">
+          <div className="flex items-end gap-2">
             <button
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -261,10 +261,10 @@ export function TouchControls({
               }}
               onPointerLeave={() => (touchInput.brake = false)}
               onPointerCancel={() => (touchInput.brake = false)}
-              aria-label="فرامل أو رجوع"
-              className="touch-control tc-brake w-[56px] h-[64px] sm:w-[66px] sm:h-[74px] rounded-xl bg-gradient-to-b from-[#2c3342]/92 to-[#141822]/96 border-2 border-white/55 active:border-rose-400 active:from-rose-700/80 flex flex-col items-center justify-between py-2 text-slate-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] cursor-pointer"
+              aria-label="فرامل أو رجوع للخلف"
+              className="touch-control tc-brake w-[54px] h-[64px] sm:w-[64px] sm:h-[76px] rounded-xl bg-gradient-to-b from-[#2c3342]/92 to-[#141822]/96 border-2 border-white/50 active:border-rose-400 active:from-rose-700/85 flex flex-col items-center justify-between py-2 text-slate-100 shadow-[0_8px_22px_rgba(0,0,0,0.62)] cursor-pointer"
             >
-              <span className="font-display text-[9px] font-bold tracking-wider opacity-85">فرامل</span>
+              <span className="font-display text-[8.5px] sm:text-[9.5px] font-bold leading-none whitespace-nowrap">فرامل · R</span>
               <div className="flex flex-col gap-1.5 w-8 sm:w-9">
                 <div className="h-1 bg-white/75 rounded" />
                 <div className="h-1 bg-white/75 rounded" />
@@ -284,10 +284,10 @@ export function TouchControls({
               onPointerLeave={() => (touchInput.throttle = false)}
               onPointerCancel={() => (touchInput.throttle = false)}
               aria-label="دواسة البنزين"
-              className="touch-control tc-gas w-[60px] h-[94px] sm:w-[70px] sm:h-[112px] rounded-xl bg-gradient-to-b from-[#2e384b]/95 to-[#121824]/96 border-2 border-[#facc15]/80 active:from-[#facc15] active:text-[#070f1e] flex flex-col items-center justify-between py-2.5 text-[#facc15] shadow-[0_10px_28px_rgba(0,0,0,0.7)] cursor-pointer"
+              className="touch-control tc-gas w-[58px] h-[88px] sm:w-[68px] sm:h-[108px] rounded-xl bg-gradient-to-b from-[#2e384b]/95 to-[#121824]/96 border-2 border-[#facc15]/85 active:from-[#facc15] active:text-[#070f1e] flex flex-col items-center justify-between py-2 text-[#facc15] shadow-[0_10px_24px_rgba(0,0,0,0.68)] cursor-pointer"
             >
-              <span className="font-display text-[10px] font-bold tracking-wider">بنزين</span>
-              <div className="flex flex-col gap-2 w-9 sm:w-10">
+              <span className="font-display text-[9.5px] sm:text-[10.5px] font-bold leading-none">بنزين</span>
+              <div className="flex flex-col gap-1.5 w-9 sm:w-10">
                 <div className="h-1.5 bg-current opacity-85 rounded" />
                 <div className="h-1.5 bg-current opacity-85 rounded" />
                 <div className="h-1.5 bg-current opacity-85 rounded" />

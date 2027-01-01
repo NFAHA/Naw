@@ -39,11 +39,19 @@ export interface HitMsg {
   weapon: WeaponId;
 }
 
+export interface ChatMsg {
+  id: string;
+  fromId: string;
+  fromName: string;
+  text: string;
+}
+
 interface Callbacks {
   onStatus: (status: OnlineStatus) => void;
   onPeerState: (state: PlayerStateMsg) => void;
   onPeerLeave: (id: string) => void;
   onHit: (hit: HitMsg) => void;
+  onChat: (chat: ChatMsg) => void;
   /** WebRTC voice signaling from a peer in the same room. */
   onSignal: (fromId: string, fromName: string, data: unknown) => void;
 }
@@ -110,6 +118,24 @@ export function sanitizeName(raw: unknown): string {
     .trim()
     .slice(0, 16);
   return clean.length > 0 ? clean : 'لاعب';
+}
+
+const BLOCKED_CHAT_TERMS = ['http://', 'https://', 'www.', '.com', '.net', '.org', 'discord.gg'];
+
+export function sanitizeChatText(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let clean = raw
+    .replace(/[<>&"'`\\]/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+  if (BLOCKED_CHAT_TERMS.some((term) => lower.includes(term))) {
+    clean = '[تم حجب الرابط لحماية اللاعبين]';
+  }
+  return clean;
 }
 
 function randomId(): string {
@@ -311,6 +337,15 @@ export class MultiplayerClient {
     );
   }
 
+  public publishChat(rawText: string): ChatMsg | null {
+    const text = sanitizeChatText(rawText);
+    if (!text) return null;
+    const id = `${this.id}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const msg: ChatMsg = { id, fromId: this.id, fromName: this.name, text };
+    this.send(JSON.stringify({ k: 'chat', ...msg }));
+    return msg;
+  }
+
   public dispose(): void {
     this.disposed = true;
     if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
@@ -488,6 +523,28 @@ export class MultiplayerClient {
           targetId,
           weapon,
         });
+      }
+      return;
+    }
+
+    if (kind === 'chat') {
+      const { fromId, id } = msg;
+      if (
+        typeof fromId === 'string' &&
+        fromId !== this.id &&
+        /^p-[a-z0-9]{6,20}$/.test(fromId) &&
+        typeof id === 'string' &&
+        this.rateOk(`chat:${fromId}`, 1000)
+      ) {
+        const text = sanitizeChatText(msg.text);
+        if (text) {
+          this.cb.onChat({
+            id: id.slice(0, 48),
+            fromId,
+            fromName: sanitizeName(msg.fromName),
+            text,
+          });
+        }
       }
       return;
     }

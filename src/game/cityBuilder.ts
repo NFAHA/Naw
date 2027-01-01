@@ -126,6 +126,7 @@ export function buildRiyadhCity(
   // scattered ONLY on actual lawns — rejected on roads, sidewalks, paths,
   // water, driveways and buildings. One draw call.
   if (!isSoftwareGl) {
+    const isLowPower = typeof navigator !== 'undefined' && ((navigator.hardwareConcurrency ?? 8) <= 4 || window.innerWidth <= 820);
     // Actual grass rectangles: [cx, cz, w, d]
     const areas: Array<[number, number, number, number]> = [
       ...PARKS.filter((pk) => !(pk.x === 245 && pk.z === 245)) // that lawn is the souq plaza now
@@ -183,12 +184,14 @@ export function buildRiyadhCity(
     const tuftMat = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.95, side: THREE.DoubleSide,
     });
-    const COUNT = 14000;
+    const COUNT = isLowPower ? 5000 : 9500;
     const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, COUNT);
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const col = new THREE.Color();
+    const posV = new THREE.Vector3();
+    const sclV = new THREE.Vector3();
     let seed = 1234567;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     let placed = 0;
@@ -200,7 +203,9 @@ export function buildRiyadhCity(
       e.set(0, rnd() * Math.PI * 2, 0);
       q.setFromEuler(e);
       const sc = 0.85 + rnd() * 0.9;
-      m4.compose(new THREE.Vector3(x, 0.10, z), q, new THREE.Vector3(sc, sc * (0.85 + rnd() * 0.5), sc));
+      posV.set(x, 0.10, z);
+      sclV.set(sc, sc * (0.85 + rnd() * 0.5), sc);
+      m4.compose(posV, q, sclV);
       tufts.setMatrixAt(placed, m4);
       const v = 0.82 + rnd() * 0.36;
       tufts.setColorAt(placed, col.setRGB(v, v, v));
@@ -304,7 +309,8 @@ export function buildRiyadhCity(
       .map((c) => new THREE.Color(c));
     type Spot = { x: number; y: number; z: number; c: number };
     const spots: Spot[] = [];
-    const DENSITY = isSoftwareGl ? 1.1 : 2.6; // flowers per m²
+    const isLowPowerFlowers = typeof navigator !== 'undefined' && ((navigator.hardwareConcurrency ?? 8) <= 4 || window.innerWidth <= 820);
+    const DENSITY = isSoftwareGl ? 0.9 : isLowPowerFlowers ? 1.5 : 2.2; // flowers per m²
     beds.forEach((b, bi) => {
       const n = Math.round(b.w * b.d * DENSITY);
       for (let i = 0; i < n; i++) {
@@ -403,18 +409,21 @@ export function buildRiyadhCity(
       spots.length
     );
 
+    const fPosV = new THREE.Vector3();
+    const fSclV = new THREE.Vector3();
     spots.forEach((s, i) => {
       fe.set((frnd() - 0.5) * 0.22, frnd() * Math.PI * 2, (frnd() - 0.5) * 0.22);
       fq.setFromEuler(fe);
       const sc = 0.85 + frnd() * 0.85;
-      fm4.compose(new THREE.Vector3(s.x, s.y, s.z), fq, new THREE.Vector3(sc, sc, sc));
+      fPosV.set(s.x, s.y, s.z);
+      fSclV.set(sc, sc, sc);
+      fm4.compose(fPosV, fq, fSclV);
       stems.setMatrixAt(i, fm4);
       heads.setMatrixAt(i, fm4);
       heads.setColorAt(i, palette[s.c]);
-      fm4.compose(
-        new THREE.Vector3(s.x, s.y + 0.62 * sc, s.z), fq,
-        new THREE.Vector3(sc, sc * 0.7, sc)
-      );
+      fPosV.set(s.x, s.y + 0.62 * sc, s.z);
+      fSclV.set(sc, sc * 0.7, sc);
+      fm4.compose(fPosV, fq, fSclV);
       centers.setMatrixAt(i, fm4);
     });
     for (const m of [stems, heads, centers]) {
@@ -673,8 +682,8 @@ export function buildRiyadhCity(
     const laneOffNS = Math.min(6.5, hx * 0.45);
     const laneOffEW = Math.min(6.5, hz * 0.45);
     const arrows: Array<[number, number, number]> = [
-      [c.x + laneOffNS, c.z + hz + CROSSWALK_DEPTH + 8, Math.PI],
-      [c.x - laneOffNS, c.z - hz - CROSSWALK_DEPTH - 8, 0],
+      [c.x + laneOffNS, c.z + hz + CROSSWALK_DEPTH + 8, 0],
+      [c.x - laneOffNS, c.z - hz - CROSSWALK_DEPTH - 8, Math.PI],
       [c.x + hx + CROSSWALK_DEPTH + 8, c.z - laneOffEW, Math.PI / 2],
       [c.x - hx - CROSSWALK_DEPTH - 8, c.z + laneOffEW, -Math.PI / 2],
     ];
@@ -1099,18 +1108,23 @@ export function buildRiyadhCity(
 
     // Neighborhood street (from outer east boulevard) + sidewalks + dashes
     const street = new THREE.Mesh(new THREE.BoxGeometry(146, 0.14, 14), asphaltPlainMat);
-    street.position.set(591, 0.08, 403);
+    street.position.set(591, 0.04, 403); // top flush at y=0.11 matching all Riyadh roads
     street.receiveShadow = true;
     scene.add(street);
-    for (const sz of [394.6, 411.4]) {
-      const sw = new THREE.Mesh(new THREE.BoxGeometry(146, 0.22, 2.6), sidewalkMat);
-      sw.position.set(591, 0.08, sz);
-      scene.add(sw);
-    }
-    for (let x = 528; x < 660; x += 8) hbox(3.4, 0.06, 0.42, '#f8fafc', x, 0.15, 403, { emissive: '#ffffff', ei: 0.25 });
-    // Driveway apron into the attached garage
+    // North sidewalk (continuous along lake edge)
+    const swNorth = new THREE.Mesh(new THREE.BoxGeometry(146, 0.22, 2.6), sidewalkMat);
+    swNorth.position.set(591, 0.07, 394.6);
+    scene.add(swNorth);
+    // South sidewalk split cleanly around garage driveway apron (x = 615.5..638.5)
+    const swSouthL = new THREE.Mesh(new THREE.BoxGeometry(97.5, 0.22, 2.6), sidewalkMat);
+    swSouthL.position.set(566.75, 0.07, 411.4);
+    const swSouthR = new THREE.Mesh(new THREE.BoxGeometry(25.5, 0.22, 2.6), sidewalkMat);
+    swSouthR.position.set(651.25, 0.07, 411.4);
+    scene.add(swSouthL, swSouthR);
+    for (let x = 528; x < 660; x += 8) hbox(3.4, 0.04, 0.42, '#f8fafc', x, 0.12, 403, { emissive: '#ffffff', ei: 0.25 });
+    // Driveway apron into the attached garage (top flush at y=0.11)
     const drive = new THREE.Mesh(new THREE.BoxGeometry(23, 0.14, 40), asphaltPlainMat);
-    drive.position.set(627, 0.08, 428);
+    drive.position.set(627, 0.04, 428);
     drive.receiveShadow = true;
     scene.add(drive);
     // Entrance sign + street lamps
@@ -3842,5 +3856,96 @@ function populateWowDistricts(
       bush.scale.set(1.5, 0.75, 0.7);
       scene.add(bush);
     }
+  }
+
+  // ---- Directional Saudi Highway Signage & Parking P-Markers ----
+  const poleMat = M('#475569', 0.45);
+  const addRoadSign = (title: string, sub: string, x: number, z: number, rotY = 0, bg = '#065f46', accent = '#f8fafc') => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 6.2, 8), poleMat);
+    pole.position.y = 3.1;
+    g.add(pole);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.9), poleMat);
+    arm.position.set(0, 5.4, 0.35);
+    g.add(arm);
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 192;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 192);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 492, 172);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 54px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, 256, 72);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 34px Arial';
+    ctx.fillText(sub, 256, 134);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 2.7, 0.22),
+      [
+        poleMat, poleMat, poleMat, poleMat,
+        new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.22, roughness: 0.45 }),
+        new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.22, roughness: 0.45 }),
+      ]
+    );
+    board.position.set(0, 5.5, 0.55);
+    g.add(board);
+    scene.add(g);
+    collidersCircle.push({ x, z, r: 0.45, maxY: 7 });
+  };
+
+  addRoadSign('طريق الملك فهد ↑', 'ساحة كافد · برج المملكة', 19.8, 36, 0);
+  addRoadSign('شارع التحلية ← →', 'البوليفارد · حي العليا', -20.2, -38, 0);
+  addRoadSign('المطار الدولي ✈️ ←', 'رحلات دبي · جدة · الكويت', -19.8, -196, Math.PI / 2, '#0c4a6e', '#bae6fd');
+  addRoadSign('حي البحيرة 🏡 →', 'المنازل والفلل · البحيرة', 180, 322, 0, '#14532d', '#bbf7d0');
+  addRoadSign('دوار الدرعية ↻', 'الدائري الجنوبي · الكورنيش', 24, 304, 0);
+  addRoadSign('ساحة كافد ↻', 'حي المال والأعمال', -24, -304, Math.PI);
+  addRoadSign('المستشفى 🏥 / الشرطة 🚓', 'الخدمات والطوارئ', 142, 19.8, -Math.PI / 2, '#1e3a8a', '#93c5fd');
+
+  // Clear blue P signs marking every main parking lot entrance
+  for (const lot of PARKING_LOTS) {
+    const px = lot.x + lot.w / 2 - 2.2;
+    const pz = lot.z - lot.d / 2 - 1.2;
+    const pGroup = new THREE.Group();
+    pGroup.position.set(px, 0, pz);
+    const pPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.8, 8), poleMat);
+    pPole.position.y = 1.9;
+    const pc = document.createElement('canvas');
+    pc.width = 128;
+    pc.height = 128;
+    const pctx = pc.getContext('2d')!;
+    pctx.fillStyle = '#1d4ed8';
+    pctx.fillRect(0, 0, 128, 128);
+    pctx.strokeStyle = '#ffffff';
+    pctx.lineWidth = 10;
+    pctx.strokeRect(8, 8, 112, 112);
+    pctx.fillStyle = '#ffffff';
+    pctx.font = 'bold 82px Arial';
+    pctx.textAlign = 'center';
+    pctx.textBaseline = 'middle';
+    pctx.fillText('P', 64, 68);
+    const pTex = new THREE.CanvasTexture(pc);
+    pTex.colorSpace = THREE.SRGBColorSpace;
+    const pBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 1.5, 0.14),
+      [
+        poleMat, poleMat, poleMat, poleMat,
+        new THREE.MeshStandardMaterial({ map: pTex, emissive: '#38bdf8', emissiveMap: pTex, emissiveIntensity: 0.25 }),
+        new THREE.MeshStandardMaterial({ map: pTex, emissive: '#38bdf8', emissiveMap: pTex, emissiveIntensity: 0.25 }),
+      ]
+    );
+    pBoard.position.y = 3.9;
+    pGroup.add(pPole, pBoard);
+    scene.add(pGroup);
+    collidersCircle.push({ x: px, z: pz, r: 0.3, maxY: 5 });
   }
 }

@@ -41,7 +41,8 @@ export type VehicleCategory =
   | 'police'
   | 'coupe_911'
   | 'wedge_verde'
-  | 'hyper_azraq';
+  | 'hyper_azraq'
+  | 'family_mpv';
 
 export interface VehicleSpec {
   id: string;
@@ -134,7 +135,9 @@ export interface BusinessDef {
     | 'mall'
     | 'gas_station'
     | 'garage'
-    | 'workshop';
+    | 'workshop'
+    | 'hospital'
+    | 'police_station';
   x: number;
   z: number;
   width: number;
@@ -240,10 +243,18 @@ export interface GameSettings {
 export type CityId = 'riyadh' | 'jeddah' | 'dubai' | 'kuwait';
 
 export interface InteractPrompt {
-  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task' | 'take_milk' | 'buy_house' | 'sleep_bed' | 'neighbor' | 'airport_gate' | 'city_shop';
+  type: 'vehicle' | 'door' | 'garage' | 'business_exit' | 'fuel' | 'rob_store' | 'bank_action' | 'repair' | 'interior_task' | 'take_milk' | 'buy_house' | 'sleep_bed' | 'neighbor' | 'airport_gate' | 'city_shop' | 'hospital_heal' | 'police_fines' | 'ride_friend';
   label: string;
   sublabel?: string;
   targetId: string;
+}
+
+export interface ChatBubble {
+  id: string;
+  fromName: string;
+  text: string;
+  time: number;
+  isSelf?: boolean;
 }
 
 export interface NotificationToast {
@@ -271,6 +282,8 @@ export interface SaveData {
   selectedVehicleId: string;
   vehicleColors: Record<string, string>;
   vehicleDamage?: Record<string, number>; // 0..100 per vehicle
+  vehicleFuel?: Record<string, number>; // 0..100 per vehicle
+  trafficFines?: number; // accumulated unpaid fines in coins
   completedMissions: string[];
   ownedHouse?: boolean; // اشترى بيت حي البحيرة
   characterStyle: CharacterStyle;
@@ -308,6 +321,11 @@ export interface HudSnapshot {
   arrestProgress: number; // 0..1 police catching you
   playerHp: number;
   vehicleDamage: number; // 0..100 for current/selected car
+  fuel: number; // 0..100 for current/selected car
+  trafficFines: number; // unpaid traffic fines in coins
+  weatherLabel: string;
+  ridingWithName: string | null;
+  chatMessages: ChatBubble[];
   weapon: WeaponId;
   weaponVisible: boolean;
   ownedHouse: boolean;

@@ -24,6 +24,8 @@ import {
   Radio,
   RotateCcw,
   Heart,
+  LogOut,
+  Save,
   Settings,
   ShieldAlert,
   Shirt,
@@ -138,7 +140,11 @@ export default function App() {
   const [needsUsername, setNeedsUsername] = useState(() => savedUsername().length < 2);
   const [usernameInput, setUsernameInput] = useState('');
   const [usernameError, setUsernameError] = useState('');
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetry, setInitRetry] = useState(0);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [radioToast, setRadioToast] = useState('');
+  const [chatInput, setChatInput] = useState('');
   const prevStationRef = useRef<number | null>(null);
   const justSubmittedUsernameRef = useRef(false);
 
@@ -164,10 +170,18 @@ export default function App() {
     // Do not start the engine / online / visitor counting until a
     // username exists, so the typed name is used from the first moment.
     if (needsUsername || !mountRef.current) return;
-    const engine = new GameEngine(mountRef.current, (nextSnap) => {
-      setSnap(nextSnap);
-    });
-    engineRef.current = engine;
+    setInitError(null);
+    let engine: GameEngine | null = null;
+    try {
+      engine = new GameEngine(mountRef.current, (nextSnap) => {
+        setSnap(nextSnap);
+      });
+      engineRef.current = engine;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تشغيل محرك الرسومات ثلاثية الأبعاد (WebGL).';
+      setInitError(msg);
+      return;
+    }
     // Disclosed visitor counting/name alert for Le (privacy note on the
     // username gate + menu). Starts only AFTER player interaction —
     // submitting the username, or the first tap/key for returning
@@ -188,10 +202,10 @@ export default function App() {
     return () => {
       window.removeEventListener('pointerdown', reportOnce);
       window.removeEventListener('keydown', reportOnce);
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
-  }, [needsUsername]);
+  }, [needsUsername, initRetry]);
 
   const engine = engineRef.current;
   const save = engine?.getSaveData();
@@ -308,9 +322,46 @@ export default function App() {
         </div>
       )}
 
+      {/* ==================== LOADING OVERLAY (Prevents blank black screen) ==================== */}
+      {!needsUsername && !snap && !initError && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-[55] flex flex-col items-center justify-center bg-gradient-to-b from-[#050a18] via-[#0a1428] to-[#050a18] p-6 text-center"
+        >
+          <ApexLogo />
+          <div className="mt-6 w-12 h-12 rounded-full border-4 border-[#facc15]/25 border-t-[#facc15] animate-spin" />
+          <p className="mt-4 font-display font-bold text-white text-lg">جاري تحميل المدينة والسيارات…</p>
+          <p className="mt-1 text-slate-400 text-xs">يتم تجهيز الرياض وجدة ودبي والكويت</p>
+        </div>
+      )}
+
+      {/* ==================== ENGINE INIT ERROR CARD (No silent freeze) ==================== */}
+      {!needsUsername && initError && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-[#050a18]/95 p-6 text-center"
+        >
+          <div className="w-full max-w-[380px] bg-[#091224] border-2 border-red-500/60 rounded-3xl p-6 shadow-2xl">
+            <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-3" />
+            <h2 className="font-display text-xl font-black text-white">تعذر بدء تشغيل اللعبة</h2>
+            <p className="text-slate-300 text-xs mt-2 leading-relaxed">{initError}</p>
+            <button
+              onClick={() => {
+                setSnap(null);
+                setInitError(null);
+                setInitRetry((c) => c + 1);
+              }}
+              className="mt-5 w-full py-3 rounded-2xl bg-[#facc15] hover:bg-[#fde047] text-[#070f1e] font-display font-black text-base cursor-pointer"
+            >
+              إعادة المحاولة 🔄
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ==================== MAIN MENU (Floating Cleanly Over Live Boulevard Shot!) ==================== */}
       {snap?.screen === 'menu' && (
-        <div className="hud-mainmenu pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-5 sm:p-8 bg-gradient-to-t from-[#050a18]/70 via-transparent to-[#050a18]/35">
+        <div className="hud-mainmenu pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-5 sm:p-8 bg-gradient-to-t from-[#050a18]/75 via-transparent to-[#050a18]/35">
           <div className="flex items-start justify-between">
             <ApexLogo />
             <div className="flex items-center gap-2 bg-[#0b1222]/88 border border-white/25 rounded-full px-3.5 py-1.5 font-mono-tech text-sm font-bold text-white shadow-xl">
@@ -321,32 +372,66 @@ export default function App() {
 
           <div className="pointer-events-auto flex flex-col items-center sm:items-start gap-3 mb-4">
             <button
-              onClick={() => engine?.setScreen('playing')}
-              className="w-full max-w-[270px] py-3.5 px-6 rounded-2xl bg-[#facc15] hover:bg-[#fde047] active:scale-[0.98] text-[#0b1222] font-display font-bold text-xl tracking-widest flex items-center justify-center gap-2.5 shadow-[0_12px_32px_rgba(250,204,21,0.45)] cursor-pointer transition"
+              onClick={() => {
+                setShowExitConfirm(false);
+                engine?.startGame();
+              }}
+              className="w-full max-w-[290px] py-3.5 px-6 rounded-2xl bg-[#facc15] hover:bg-[#fde047] active:scale-[0.98] text-[#0b1222] font-display font-black text-xl tracking-wide flex items-center justify-center gap-2.5 shadow-[0_12px_32px_rgba(250,204,21,0.45)] cursor-pointer transition"
             >
               <Play className="w-5 h-5 fill-current" />
-              العب
+              العب · PLAY
             </button>
 
+            {/* Primary Menu Actions: GARAGE, MAP, SETTINGS, EXIT */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full max-w-[290px] sm:max-w-none justify-center sm:justify-start">
+              <button
+                onClick={() => engine?.setScreen('garage')}
+                className="px-4 py-2.5 rounded-xl bg-[#091224]/92 hover:bg-[#142342] border border-white/25 text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <CarFront className="w-4 h-4 text-[#facc15]" />
+                القراج · GARAGE
+              </button>
+              <button
+                onClick={() => engine?.setScreen('map')}
+                className="px-4 py-2.5 rounded-xl bg-[#091224]/92 hover:bg-[#142342] border border-white/25 text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 text-[#facc15]" />
+                الخريطة · MAP
+              </button>
+              <button
+                onClick={() => engine?.setScreen('settings')}
+                className="px-4 py-2.5 rounded-xl bg-[#091224]/92 hover:bg-[#142342] border border-white/25 text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <Settings className="w-4 h-4 text-[#facc15]" />
+                الإعدادات · SETTINGS
+              </button>
+              <button
+                onClick={() => setShowExitConfirm(true)}
+                className="px-4 py-2.5 rounded-xl bg-[#2a0a0e]/85 hover:bg-[#3f1016] border border-red-400/40 text-red-100 font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 text-red-300" />
+                خروج · EXIT
+              </button>
+            </div>
+
+            {/* Extra Existing Features */}
             <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
               {[
-                { label: 'القراج', icon: CarFront, screen: 'garage' as const },
                 { label: 'اللبس', icon: Shirt, screen: 'style' as const },
                 { label: 'المهام', icon: ClipboardList, screen: 'missions' as const },
                 { label: 'المتجر', icon: ShoppingCart, screen: 'shop' as const },
-                { label: 'الخريطة', icon: MapPin, screen: 'map' as const },
-                { label: 'الإعدادات', icon: Settings, screen: 'settings' as const },
               ].map((item) => (
                 <button
                   key={item.label}
                   onClick={() => engine?.setScreen(item.screen)}
-                  className="px-3.5 py-2 rounded-xl bg-[#091224]/88 hover:bg-[#142342] border border-white/20 text-white font-display font-semibold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl bg-[#091224]/82 hover:bg-[#142342] border border-white/15 text-white font-display font-semibold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
                 >
                   <item.icon className="w-3.5 h-3.5 text-[#facc15]" />
                   {item.label}
                 </button>
               ))}
             </div>
+
             <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
               <div className="text-[11px] font-display font-semibold text-white/70 bg-[#091224]/70 border border-white/15 rounded-full px-3 py-1">
                 {GAME_VERSION}
@@ -356,6 +441,43 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {showExitConfirm && (
+            <div dir="rtl" className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="w-full max-w-[330px] bg-[#070f1e] border border-white/25 rounded-3xl p-6 text-center shadow-2xl">
+                <h3 className="font-display text-xl font-black text-white">الخروج من الجلسة</h3>
+                <p className="text-slate-300 text-xs mt-2">تم حفظ تقدمك تلقائياً على جهازك. وش تبي تسوي؟</p>
+                <div className="flex flex-col gap-2.5 mt-5">
+                  <button
+                    onClick={() => {
+                      engine?.saveNow();
+                      setShowExitConfirm(false);
+                      engine?.startGame();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-[#facc15] text-[#070f1e] font-display font-black cursor-pointer"
+                  >
+                    رجوع للعب
+                  </button>
+                  <button
+                    onClick={() => {
+                      engine?.saveNow();
+                      setShowExitConfirm(false);
+                      setNeedsUsername(true);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-[#0e1b33] border border-white/15 text-white font-display font-bold cursor-pointer"
+                  >
+                    تغيير اسم المستخدم
+                  </button>
+                  <button
+                    onClick={() => setShowExitConfirm(false)}
+                    className="w-full py-2 rounded-xl bg-transparent border border-white/15 text-slate-300 font-display text-xs cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -366,8 +488,12 @@ export default function App() {
           {hudVisible && (
           <>
           <div className="hud-left pointer-events-none fixed top-0 left-0 z-20 p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-start gap-1.5">
-            {/* Money + level + health in ONE compact card (no title while playing) */}
-            <div className="hud-status pointer-events-auto bg-[#0a101d]/82 border border-white/15 rounded-xl px-2.5 py-1.5 shadow-lg w-[132px] sm:w-[150px]">
+            {/* Money + level + name + weather + health + fines in ONE compact card */}
+            <div className="hud-status pointer-events-auto bg-[#0a101d]/82 border border-white/15 rounded-xl px-2.5 py-1.5 shadow-lg w-[144px] sm:w-[164px]">
+              <div className="flex items-center justify-between gap-1 text-[10px] font-display font-bold text-slate-200 border-b border-white/10 pb-0.5 mb-1">
+                <span className="truncate max-w-[82px]" title={snap.playerName}>{snap.playerName}</span>
+                <span className="text-[9px] text-sky-300 shrink-0 whitespace-nowrap">{snap.weatherLabel}</span>
+              </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1 font-display font-bold text-[13px] sm:text-sm text-[#fde047] font-mono-tech">
                   <Banknote className="w-3.5 h-3.5 text-emerald-400" />
@@ -403,6 +529,12 @@ export default function App() {
                   <span className="font-mono-tech">{snap.vehicleDamage}%</span>
                 </div>
               )}
+              {snap.trafficFines > 0 && (
+                <div className="mt-1 px-1.5 py-0.5 rounded-md bg-red-950/90 border border-red-500/50 text-[10px] font-display font-bold text-red-200 flex items-center justify-between">
+                  <span>مخالفات</span>
+                  <span className="font-mono-tech">${snap.trafficFines.toLocaleString()}</span>
+                </div>
+              )}
             </div>
 
             {/* ONE menu button instead of the 8-icon column */}
@@ -418,7 +550,7 @@ export default function App() {
             </button>
 
             {showMenu && (
-              <div className="hud-menu-panel pointer-events-auto grid grid-cols-3 gap-1.5 bg-[#070f1e]/94 border border-white/20 rounded-2xl p-2 shadow-2xl w-[216px]">
+              <div className="hud-menu-panel pointer-events-auto grid grid-cols-3 gap-1.5 bg-[#070f1e]/94 border border-white/20 rounded-2xl p-2 shadow-2xl w-[228px]">
                 {[
                   { label: 'القراج', icon: CarFront, onClick: () => { setShowMenu(false); engine?.setScreen('garage'); } },
                   { label: 'اللبس', icon: Shirt, onClick: () => { setShowMenu(false); engine?.setScreen('style'); } },
@@ -429,12 +561,14 @@ export default function App() {
                   { label: 'استدعي سيارتي', icon: CarFront, onClick: () => { setShowMenu(false); engine?.summonCar(); } },
                   { label: 'بيتي 🏡', icon: MapPin, onClick: () => { setShowMenu(false); engine?.setCustomWaypoint({ id: 'home', name: snap.ownedHouse ? 'بيتك 🏡' : 'بيت حي البحيرة 🏠', x: 600, z: 436.5, kind: 'custom' }); } },
                   { label: 'المطار ✈️', icon: Plane, onClick: () => { setShowMenu(false); engine?.setWaypointToAirport(); } },
+                  { label: 'حفظ', icon: Save, onClick: () => { setShowMenu(false); engine?.saveNow(); } },
                   { label: 'ريسباون', icon: RotateCcw, onClick: () => { setShowMenu(false); engine?.respawnPlayer(); } },
                   { label: snap.timeMode === 'night' ? 'الليل' : snap.timeMode === 'sunset' ? 'الغروب' : snap.timeMode === 'day' ? 'النهار' : 'تلقائي', icon: snap.timeMode === 'night' ? Moon : snap.timeMode === 'sunset' ? Sunset : Sun, onClick: cycleTimeQuick },
                   { label: 'الكاميرا', icon: Camera, onClick: () => engine?.cycleCameraMode() },
                   { label: 'توسيط', icon: Crosshair, onClick: () => { setShowMenu(false); engine?.recenterCamera(); } },
                   { label: botVoiceMuted ? 'البوتات 🔇' : 'البوتات 🔊', icon: botVoiceMuted ? VolumeX : Volume2, onClick: () => { const n = !botVoiceMuted; setBotVoiceMuted(n); engine?.setBotVoiceMuted(n); } },
                   { label: 'إيقاف', icon: Pause, onClick: () => { setShowMenu(false); engine?.setScreen('paused'); } },
+                  { label: 'للقائمة', icon: LogOut, onClick: () => { setShowMenu(false); engine?.setScreen('menu'); } },
                 ].map((btn) => (
                   <button
                     key={btn.label}
@@ -469,13 +603,14 @@ export default function App() {
 
             {snap.activeMission && (
               <button
+                dir="rtl"
                 onClick={() => engine?.setScreen('missions')}
-                className="hud-mission pointer-events-auto max-w-[190px] sm:max-w-[220px] bg-[#0a101d]/85 border border-[#facc15]/45 rounded-full pl-3 pr-2.5 py-1.5 shadow-lg cursor-pointer flex items-center gap-1.5 text-[11px] font-display font-bold text-white"
+                className="hud-mission pointer-events-auto max-w-[186px] sm:max-w-[230px] bg-[#0a101d]/88 border border-[#facc15]/50 rounded-full px-2.5 py-1 shadow-lg cursor-pointer flex items-center gap-1.5 text-[10.5px] font-display font-bold text-white"
               >
-                <span aria-hidden="true">🎯</span>
-                <span className="truncate">{snap.activeMission.title}</span>
-                <span className="font-mono-tech text-slate-300 shrink-0">{snap.activeMissionDistance}م</span>
-                <span className="text-[#facc15] font-mono-tech shrink-0">${snap.activeMission.reward}</span>
+                <span aria-hidden="true" className="shrink-0">🎯</span>
+                <span className="min-w-0 truncate">{snap.activeMission.title}</span>
+                <span className="font-mono-tech text-slate-300 shrink-0 text-[10px]">{snap.activeMissionDistance}م</span>
+                <span className="text-[#facc15] font-mono-tech shrink-0 text-[10px]">${snap.activeMission.reward}</span>
               </button>
             )}
 
@@ -583,16 +718,31 @@ export default function App() {
             </div>
           )}
 
-          {/* Dynamic Context Prompt when near car / shop door / bank / grocery register */}
-          {snap.interactPrompt && !snap.isDriving && (
+          {/* Ride-along banner when passenger in a friend's car */}
+          {snap.ridingWithName && (
+            <div className="pointer-events-auto fixed bottom-44 sm:bottom-24 left-1/2 -translate-x-1/2 z-30">
+              <button
+                onClick={() => engine?.triggerInteract()}
+                className="flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-950/95 border-2 border-emerald-400 text-white font-display font-bold text-xs sm:text-sm shadow-2xl cursor-pointer active:scale-95"
+              >
+                <span>🚗 راكب مع {snap.ridingWithName}</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-[#070f1e] text-[11px]">E للنزول</span>
+              </button>
+            </div>
+          )}
+
+          {/* Dynamic Context Prompt when near car / shop door / bank / gas / hospital / police station / friend car */}
+          {snap.interactPrompt && (!snap.isDriving || ['fuel', 'hospital_heal', 'police_fines', 'repair', 'airport_gate', 'ride_friend', 'city_shop'].includes(snap.interactPrompt.type)) && (
             <div className="hud-interact pointer-events-auto fixed bottom-36 sm:bottom-20 left-1/2 -translate-x-1/2 z-30">
               <button
                 onClick={() => engine?.triggerInteract()}
                 className={`flex items-center gap-3 px-4 py-2 rounded-full border-2 shadow-2xl cursor-pointer active:scale-95 transition ${
                   snap.interactPrompt.type === 'rob_store'
                     ? 'bg-[#2a0c0e]/95 border-red-500 hover:bg-[#3d1115]'
-                    : snap.interactPrompt.type === 'bank_action'
+                    : snap.interactPrompt.type === 'bank_action' || snap.interactPrompt.type === 'hospital_heal' || snap.interactPrompt.type === 'ride_friend'
                     ? 'bg-[#08241d]/95 border-emerald-400 hover:bg-[#0c352a]'
+                    : snap.interactPrompt.type === 'police_fines'
+                    ? 'bg-[#0b1936]/95 border-sky-400 hover:bg-[#102652]'
                     : 'bg-[#0a101d]/94 border-[#facc15] hover:bg-[#16233d]'
                 }`}
               >
@@ -600,8 +750,10 @@ export default function App() {
                   className={`w-6 h-6 rounded-full font-display font-bold text-xs flex items-center justify-center ${
                     snap.interactPrompt.type === 'rob_store'
                       ? 'bg-red-500 text-white'
-                      : snap.interactPrompt.type === 'bank_action'
+                      : snap.interactPrompt.type === 'bank_action' || snap.interactPrompt.type === 'hospital_heal' || snap.interactPrompt.type === 'ride_friend'
                       ? 'bg-emerald-400 text-[#070f1e]'
+                      : snap.interactPrompt.type === 'police_fines'
+                      ? 'bg-sky-400 text-[#070f1e]'
                       : 'bg-[#facc15] text-[#070f1e]'
                   }`}
                 >
@@ -616,8 +768,10 @@ export default function App() {
                       className={`text-[10px] leading-tight whitespace-nowrap ${
                         snap.interactPrompt.type === 'rob_store'
                           ? 'text-red-300'
-                          : snap.interactPrompt.type === 'bank_action'
+                          : snap.interactPrompt.type === 'bank_action' || snap.interactPrompt.type === 'hospital_heal' || snap.interactPrompt.type === 'ride_friend'
                           ? 'text-emerald-300'
+                          : snap.interactPrompt.type === 'police_fines'
+                          ? 'text-sky-300'
                           : 'text-[#fde047]'
                       }`}
                     >
@@ -629,37 +783,60 @@ export default function App() {
             </div>
           )}
 
-          {/* Compact speedometer + radio icon (station name = brief toast only) */}
+          {/* Compact speedometer + fuel gauge + radio + camera angle */}
           {hudVisible && snap.isDriving && (
             <div
-              className={`hud-dashboard pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 flex items-end gap-2 ${
-                save?.settings.showTouchControls ? 'bottom-[128px] sm:bottom-5' : 'bottom-3 sm:bottom-5'
+              className={`hud-dashboard pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 ${
+                save?.settings.showTouchControls ? 'bottom-[152px] sm:bottom-5' : 'bottom-3 sm:bottom-5'
               }`}
             >
               <button
                 onClick={() => engine?.setRadioOpen(!snap.radio.isOpen)}
                 aria-label="الراديو"
-                className={`pointer-events-auto w-10 h-10 rounded-full border shadow-xl cursor-pointer flex items-center justify-center transition active:scale-90 ${
+                className={`pointer-events-auto w-9 h-9 rounded-full border shadow-xl cursor-pointer flex items-center justify-center transition active:scale-90 shrink-0 ${
                   snap.radio.isOpen
                     ? 'bg-[#facc15] text-[#070f1e] border-[#fef08a]'
-                    : 'bg-[#070f1e]/88 text-[#facc15] border-white/20'
+                    : 'bg-[#070f1e]/90 text-[#facc15] border-white/25'
                 }`}
               >
-                <Radio className="w-5 h-5" />
+                <Radio className="w-4 h-4" />
               </button>
-              <div className="bg-[#070f1e]/88 border border-white/15 rounded-2xl px-3 py-1.5 shadow-xl">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-mono-tech text-2xl font-bold text-white leading-none">{snap.speedKmh}</span>
-                  <span className="text-[9px] font-display text-[#facc15] font-semibold">كم/س</span>
-                  <span className="font-display font-bold text-[11px] px-1.5 py-0.5 rounded bg-[#14233d] text-[#fde047]">{snap.gear}</span>
+              <div className="bg-[#070f1e]/92 border border-white/20 rounded-2xl px-3 py-1.5 shadow-2xl min-w-[136px]">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="flex items-baseline gap-1">
+                    <span className="font-mono-tech text-[22px] font-bold text-white leading-none">{snap.speedKmh}</span>
+                    <span className="text-[9px] font-display text-[#facc15] font-semibold">كم/س</span>
+                  </div>
+                  <span className="font-display font-bold text-[11px] px-1.5 py-0.5 rounded bg-[#14233d] text-[#fde047] leading-none">{snap.gear}</span>
                 </div>
-                <div className="h-1 w-[92px] bg-slate-800 rounded-full overflow-hidden mt-1">
+                <div className="h-1 w-full bg-slate-800 rounded-full overflow-hidden mt-1">
                   <div
                     className="h-full transition-all duration-75"
                     style={{ width: `${Math.round(snap.rpmRatio * 100)}%`, backgroundColor: snap.rpmRatio > 0.85 ? '#ef4444' : '#facc15' }}
                   />
                 </div>
+                <div className="flex items-center gap-1 mt-1" title={`الوقود ${Math.round(snap.fuel)}%`}>
+                  <span className={`text-[9px] leading-none ${snap.fuel < 20 ? 'animate-pulse' : ''}`}>⛽</span>
+                  <div className="h-1.5 flex-1 bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-150 ${
+                        snap.fuel < 20 ? 'bg-red-500' : snap.fuel < 45 ? 'bg-amber-400' : 'bg-emerald-400'
+                      }`}
+                      style={{ width: `${Math.max(0, Math.min(100, Math.round(snap.fuel)))}%` }}
+                    />
+                  </div>
+                  <span className={`text-[9px] font-mono-tech font-bold ${snap.fuel < 20 ? 'text-red-300' : 'text-slate-300'}`}>
+                    {Math.round(snap.fuel)}%
+                  </span>
+                </div>
               </div>
+              <button
+                onClick={() => engine?.cycleCameraMode()}
+                aria-label="تغيير زاوية الكاميرا"
+                className="pointer-events-auto w-9 h-9 rounded-full bg-[#070f1e]/90 border border-sky-400/50 text-sky-300 shadow-xl cursor-pointer flex items-center justify-center transition active:scale-90 shrink-0"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
             </div>
           )}
           {radioToast && snap.isDriving && (
@@ -946,6 +1123,82 @@ export default function App() {
                     : 'ما فيه أحد غيرك الحين. سوّ غرفة وارسل الكود لأخوياك.'}
                 </div>
               )}
+
+              {/* Safe Chat Section */}
+              <div className="mt-3 pt-3 border-t border-white/10 text-right">
+                <div className="text-xs font-bold text-[#facc15] mb-1.5">المحادثة الآمنة 💬</div>
+                <div className="flex flex-wrap gap-1 mb-2 justify-end">
+                  {['سلام!', 'وينك؟', 'اركب معي!', 'سباق؟', 'كفو!'].map((phrase) => (
+                    <button
+                      key={phrase}
+                      onClick={() => engine?.sendChatMessage(phrase)}
+                      className="px-2 py-1 rounded-lg bg-[#0e1b33] hover:bg-emerald-500/30 border border-white/15 text-[10px] font-bold text-slate-100 cursor-pointer active:scale-95"
+                    >
+                      {phrase}
+                    </button>
+                  ))}
+                </div>
+                <div className="max-h-24 overflow-y-auto space-y-1 mb-2 px-1">
+                  {snap.chatMessages.slice(-8).map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`text-[11px] px-2 py-1 rounded-lg ${
+                        msg.isSelf ? 'bg-emerald-950/60 border border-emerald-500/30 text-emerald-100' : 'bg-white/5 text-slate-100'
+                      }`}
+                    >
+                      <span className="font-bold text-[#facc15] ml-1">{msg.fromName}:</span>
+                      <span>{msg.text}</span>
+                    </div>
+                  ))}
+                  {snap.chatMessages.length === 0 && (
+                    <div className="text-[10px] text-slate-500 text-center py-1">لا توجد رسائل بعد</div>
+                  )}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value.slice(0, 80))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && chatInput.trim()) {
+                        engine?.sendChatMessage(chatInput);
+                        setChatInput('');
+                      }
+                    }}
+                    maxLength={80}
+                    placeholder="رسالة قصيرة آمنة..."
+                    className="flex-1 min-w-0 bg-[#0e1b33] border border-white/20 rounded-xl px-2.5 py-1.5 text-white text-xs outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    onClick={() => {
+                      if (chatInput.trim()) {
+                        engine?.sendChatMessage(chatInput);
+                        setChatInput('');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#070f1e] font-display font-bold text-xs cursor-pointer active:scale-95"
+                  >
+                    إرسال
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Compact live chat bubble preview while playing */}
+          {!showOnline && snap.screen === 'playing' && hudVisible && snap.chatMessages.length > 0 && (
+            <div className="pointer-events-none fixed left-[max(0.65rem,env(safe-area-inset-left))] top-[148px] sm:top-[164px] z-20 flex flex-col gap-1 max-w-[210px]" dir="rtl">
+              {snap.chatMessages
+                .filter((m) => Date.now() - m.time < 12000)
+                .slice(-2)
+                .map((m) => (
+                  <div
+                    key={m.id}
+                    className="bg-[#070f1e]/82 border border-white/15 rounded-xl px-2.5 py-1 text-[11px] text-white shadow-lg"
+                  >
+                    <span className="font-bold text-[#facc15] ml-1">{m.fromName}:</span>
+                    <span className="break-words">{m.text}</span>
+                  </div>
+                ))}
             </div>
           )}
         </div>
@@ -1019,7 +1272,7 @@ export default function App() {
                 onClick={() => engine?.setScreen('menu')}
                 className="w-full py-2.5 rounded-xl bg-transparent border border-white/15 text-slate-300 font-display text-sm cursor-pointer hover:text-white mt-1"
               >
-                القائمة الرئيسية
+                خروج للقائمة الرئيسية
               </button>
             </div>
           </div>
@@ -1034,6 +1287,8 @@ export default function App() {
           onSelectOrBuy={(id) => engine.buyOrSelectVehicle(id)}
           onPaint={(id, hex) => engine.paintVehicle(id, hex)}
           onDriveNow={(id) => engine.spawnAndDriveSelected(id)}
+          onBuyUpgrade={(id, price, label, xp) => engine.buyUpgrade(id, price, label, xp)}
+          onToggleDoors={(id) => engine.toggleDoors(id)}
           onClose={() => engine.setScreen('playing')}
         />
       )}

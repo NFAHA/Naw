@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SignalPhase } from './cityBuilder';
-import { isOnRoadSurface, nearestPedestrianSafePoint } from './worldData';
+import { isOnRoadSurface, nearestPedestrianSafePoint, ROUNDABOUTS } from './worldData';
 import { buildVehicleModel, VehicleVisual } from './vehicles';
 import { getVehicleSpec } from './vehicleSpecs';
 
@@ -20,6 +20,8 @@ interface TrafficCar {
   wheelMeshes: THREE.Object3D[];
   visual?: VehicleVisual;
   spin: number;
+  baseY: number;
+  roundabout?: { cx: number; cz: number; radius: number; angle: number; speed: number };
 }
 
 interface Pedestrian {
@@ -98,6 +100,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     { id: 'riyadh_hauler', colors: ['#9e4c2a', '#1f2937', '#0e7450'] },
     { id: 'goliath_g', colors: ['#1b2029', '#0d4f3c'] },
     { id: 'regent_rover', colors: ['#0d4f3c', '#15181e', '#334155'] },
+    { id: 'family_van', colors: ['#f1efe8', '#15181e', '#334155'] },
   ];
   // Shared contact-shadow + plate textures for traffic models
   const shadowCanvas = document.createElement('canvas'); shadowCanvas.width = 128; shadowCanvas.height = 128;
@@ -228,11 +231,12 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
 
     const startPos = -440 + ((idx * 113) % 880);
     const laneOffset = rt.roadCoord + rt.laneDelta;
+    const roadTopY = 0.11;
     if (rt.axis === 'z') {
-      group.position.set(laneOffset, 0, startPos);
+      group.position.set(laneOffset, roadTopY, startPos);
       group.rotation.y = rt.dir === 1 ? 0 : Math.PI;
     } else {
-      group.position.set(startPos, 0, laneOffset);
+      group.position.set(startPos, roadTopY, laneOffset);
       group.rotation.y = rt.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
     }
     scene.add(group);
@@ -252,6 +256,37 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       wheelMeshes,
       visual,
       spin: 0,
+      baseY: roadTopY,
+    });
+  });
+
+  // Dedicated roundabout traffic: one vehicle smoothly circling each Riyadh roundabout
+  ROUNDABOUTS.forEach((rb, rIdx) => {
+    const style = fleet[(rIdx * 3 + 1) % fleet.length];
+    const spec = getVehicleSpec(style.id);
+    const color = style.colors[rIdx % style.colors.length];
+    const visual = buildVehicleModel(spec, color, contactShadowTex, true, plateTex);
+    const ringR = rb.innerRadius + (rb.outerRadius - rb.innerRadius) * 0.54;
+    const startAngle = rIdx * 1.4;
+    visual.root.position.set(rb.x + Math.cos(startAngle) * ringR, 0.11, rb.z + Math.sin(startAngle) * ringR);
+    visual.root.rotation.y = Math.atan2(-Math.sin(startAngle), Math.cos(startAngle));
+    scene.add(visual.root);
+    headlightMats.push(visual.headlightMat);
+    traffic.push({
+      mesh: visual.root,
+      axis: 'x',
+      laneOffset: 0,
+      pos: 0,
+      dir: 1,
+      speed: 9.2,
+      baseSpeed: 9.2,
+      length: spec.length,
+      width: spec.width,
+      wheelMeshes: visual.wheelMeshes,
+      visual,
+      spin: 0,
+      baseY: 0.11,
+      roundabout: { cx: rb.x, cz: rb.z, radius: ringR, angle: startAngle, speed: 9.2 / ringR },
     });
   });
 
@@ -595,19 +630,19 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   for (const gx of [-340, -160, 160, 340]) {
     for (let z = -300; z <= 300; z += 75) {
       if (Math.abs(z) < 30 || Math.abs(Math.abs(z) - 160) < 30) continue;
-      spawnPedestrian({ mode: 'line', axis: 'z', fixed: gx + 18.5, start: z, minPos: z - 34, maxPos: z + 34, dir: idx % 2 ? 1 : -1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 0, abaya: idx % 3 === 1, shemagh: idx % 5 === 0, idx: idx++ });
-      spawnPedestrian({ mode: 'line', axis: 'z', fixed: gx - 18.5, start: z + 20, minPos: z - 14, maxPos: z + 54, dir: idx % 2 ? -1 : 1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 1, abaya: idx % 3 === 2, shemagh: idx % 4 === 0, idx: idx++ });
+      spawnPedestrian({ mode: 'line', axis: 'z', fixed: gx + 18.5, start: z, minPos: Math.max(-322, z - 32), maxPos: Math.min(322, z + 32), dir: idx % 2 ? 1 : -1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 0, abaya: idx % 3 === 1, shemagh: idx % 5 === 0, idx: idx++ });
+      spawnPedestrian({ mode: 'line', axis: 'z', fixed: gx - 18.5, start: Math.min(315, z + 20), minPos: Math.max(-322, z - 14), maxPos: Math.min(322, z + 48), dir: idx % 2 ? -1 : 1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 1, abaya: idx % 3 === 2, shemagh: idx % 4 === 0, idx: idx++ });
     }
   }
   for (const gz of [-340, -160, 160, 340]) {
     for (let x = -300; x <= 300; x += 75) {
       if (Math.abs(x) < 30 || Math.abs(Math.abs(x) - 160) < 30) continue;
-      spawnPedestrian({ mode: 'line', axis: 'x', fixed: gz + 18.5, start: x, minPos: x - 34, maxPos: x + 34, dir: idx % 2 ? 1 : -1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 0, abaya: idx % 3 === 1, shemagh: idx % 5 === 0, idx: idx++ });
+      spawnPedestrian({ mode: 'line', axis: 'x', fixed: gz + 18.5, start: x, minPos: Math.max(-322, x - 32), maxPos: Math.min(322, x + 32), dir: idx % 2 ? 1 : -1, speed: 1.4 + (idx % 3) * 0.3, thobe: idx % 3 === 0, abaya: idx % 3 === 1, shemagh: idx % 5 === 0, idx: idx++ });
     }
   }
-  // Airport / train station / lake crowds
+  // Airport (south sidewalk off outer_n road!) / train station crowds
   for (let i = 0; i < 10; i++) {
-    spawnPedestrian({ mode: 'line', axis: 'x', fixed: -512, start: -600 + i * 9, minPos: -640, maxPos: -480, dir: i % 2 ? 1 : -1, speed: 1.5, thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++ });
+    spawnPedestrian({ mode: 'line', axis: 'x', fixed: -502, start: -600 + i * 9, minPos: -640, maxPos: -545, dir: i % 2 ? 1 : -1, speed: 1.5, thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++ });
     spawnPedestrian({ mode: 'line', axis: 'x', fixed: 410, start: -470 + i * 11, minPos: -490, maxPos: -350, dir: i % 2 ? -1 : 1, speed: 1.5, thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++ });
   }
   // Crosswalks at ±160 intersections (signal-timed like the main one)
@@ -677,41 +712,76 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         const cx = c.mesh.position.x;
         const cz = c.mesh.position.z;
 
+        // Circulating roundabout traffic: stay cleanly in the outer lane & yield to obstacles/player
+        if (c.roundabout) {
+          const rb = c.roundabout;
+          const fx = -Math.sin(rb.angle);
+          const fz = Math.cos(rb.angle);
+          const checkYield = (ox: number, oz: number, pad: number) => {
+            const rx = ox - cx;
+            const rz = oz - cz;
+            const ahead = rx * fx + rz * fz;
+            const lat = Math.abs(rx * fz - rz * fx);
+            if (ahead > 0 && ahead < c.length + pad && lat < c.width + 2.2) shouldStop = true;
+          };
+          checkYield(playerX, playerZ, 5.5);
+          for (const o of obstacles) checkYield(o.x, o.z, o.hl + 4.5);
+          const targetSpd = shouldStop ? 0 : c.baseSpeed;
+          c.speed = THREE.MathUtils.lerp(c.speed, targetSpd, Math.min(1, dt * 4.5));
+          rb.angle += (c.speed / rb.radius) * dt;
+          const nx = rb.cx + Math.cos(rb.angle) * rb.radius;
+          const nz = rb.cz + Math.sin(rb.angle) * rb.radius;
+          c.mesh.position.set(nx, c.baseY, nz);
+          c.mesh.rotation.y = Math.atan2(-Math.sin(rb.angle), Math.cos(rb.angle));
+          c.spin += c.speed * dt * 2.4;
+          if (c.visual) {
+            c.visual.updateWheels(0.18, c.spin);
+            c.visual.setLights(false, shouldStop && c.speed > 0.4, nightFactor);
+          }
+          continue;
+        }
+
         // Yield gently to player if directly ahead
         const distPlayer = Math.hypot(cx - playerX, cz - playerZ);
-        if (distPlayer < c.length + 5.5) {
+        if (distPlayer < c.length + 6.0) {
           const dx = playerX - cx;
           const dz = playerZ - cz;
           const ahead = c.axis === 'z' ? dz * c.dir : dx * c.dir;
-          if (ahead > 0 && ahead < c.length + 5.5) shouldStop = true;
+          const lateral = Math.abs(c.axis === 'z' ? dx : dz);
+          if (ahead > 0 && ahead < c.length + 6.0 && lateral < c.width * 0.8 + 1.8) shouldStop = true;
         }
 
-        // Obey traffic lights: stop AT the stop line on red/yellow,
-        // never creep into the intersection.
-        const stopsAt = [-160, 0, 160];
+        // Obey traffic lights at signalized crossings (skipping roundabouts!).
+        const signalCoords = [-340, -160, 0, 160, 340];
         const myPhase = c.axis === 'z' ? phase.ns : phase.ew;
         let stopLineDist = Infinity;
         if (myPhase !== 'green') {
-          for (const inter of stopsAt) {
-            const stopPos = inter - c.dir * 24; // stop line before crossing
+          for (const inter of signalCoords) {
+            const ix = c.axis === 'z' ? c.laneOffset : inter;
+            const iz = c.axis === 'z' ? inter : c.laneOffset;
+            // Don't stop at a virtual red light inside a roundabout!
+            if (ROUNDABOUTS.some((rb) => Math.hypot(ix - rb.x, iz - rb.z) < rb.outerRadius + 6)) continue;
+            const stopPos = inter - c.dir * 24;
             const diff = (stopPos - c.pos) * c.dir;
-            if (diff > 0.5 && diff < stopLineDist) stopLineDist = diff; // already past line: clear the junction
+            if (diff > 0.5 && diff < stopLineDist) stopLineDist = diff;
           }
         }
         if (stopLineDist < 34) shouldStop = true;
-        // Congestion: queue behind the car ahead in the same lane
+
+        // Congestion: queue safely behind the car ahead in the same lane
         for (const o of traffic) {
-          if (o === c || o.axis !== c.axis || Math.abs(o.laneOffset - c.laneOffset) > 0.5) continue;
+          if (o === c || o.roundabout || o.axis !== c.axis || Math.abs(o.laneOffset - c.laneOffset) > 0.8) continue;
           let gap = (o.pos - c.pos) * c.dir;
-          if (gap < -470) gap += 940; if (gap > 470) gap -= 940;
-          if (gap > 0 && gap < c.length + 7) {
+          if (gap < -470) gap += 940;
+          if (gap > 470) gap -= 940;
+          if (gap > 0 && gap < c.length + 8.5) {
             shouldStop = true;
-            stopLineDist = Math.min(stopLineDist, Math.max(0, gap - c.length - 2.5));
+            stopLineDist = Math.min(stopLineDist, Math.max(0, gap - c.length - 3.2));
           }
         }
 
-        // Solid cars: brake for police / player / parked cars and for
-        // crossing traffic already in the junction — never ghost through.
+        // Solid cars: brake for police / player / parked cars, roundabout cars,
+        // and crossing traffic already inside the junction.
         const fx = c.axis === 'x' ? c.dir : 0;
         const fz = c.axis === 'z' ? c.dir : 0;
         const checkObstacle = (ox: number, oz: number, ohl: number, ohw: number) => {
@@ -719,25 +789,37 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           const relZ = oz - cz;
           const ahead = relX * fx + relZ * fz;
           const lateral = Math.abs(relX * fz - relZ * fx);
-          if (ahead > 0 && ahead < c.length / 2 + ohl + 8 && lateral < c.width / 2 + ohw + 0.25) {
+          if (ahead > 0 && ahead < c.length / 2 + ohl + 8.5 && lateral < c.width / 2 + ohw + 0.35) {
             shouldStop = true;
-            stopLineDist = Math.min(stopLineDist, Math.max(0, ahead - c.length / 2 - ohl - 0.7));
+            stopLineDist = Math.min(stopLineDist, Math.max(0, ahead - c.length / 2 - ohl - 0.9));
           }
         };
         for (const o of obstacles) checkObstacle(o.x, o.z, o.hl, o.hw);
         for (const o of traffic) {
-          if (o === c || o.axis === c.axis) continue;
+          if (o === c) continue;
           const ox = o.mesh.position.x;
           const oz = o.mesh.position.z;
-          const inJunction = [-160, 0, 160].some((i) => Math.abs(ox - i) < 26) &&
-            [-160, 0, 160].some((i) => Math.abs(oz - i) < 26);
+          if (o.roundabout) {
+            checkObstacle(ox, oz, o.length / 2, o.width / 2);
+            continue;
+          }
+          if (o.axis === c.axis) continue;
+          const inJunction = signalCoords.some((i) => Math.abs(ox - i) < 26) &&
+            signalCoords.some((i) => Math.abs(oz - i) < 26);
           if (inJunction) checkObstacle(ox, oz, o.length / 2, o.width / 2);
         }
 
+        // Smooth speed regulation (gentle braking into stops & roundabouts)
+        const nearRoundabout = ROUNDABOUTS.find((rb) => {
+          const along = c.axis === 'z' ? rb.z : rb.x;
+          const across = c.axis === 'z' ? rb.x : rb.z;
+          return Math.abs(c.laneOffset - across) < rb.innerRadius + 8 && Math.abs(c.pos - along) < rb.outerRadius + 4;
+        });
+        const cruiseSpeed = nearRoundabout ? Math.min(c.baseSpeed, 9.5) : c.baseSpeed;
         const targetSpeed = shouldStop
-          ? Math.max(0, Math.min(c.baseSpeed, stopLineDist * 0.55))
-          : c.baseSpeed;
-        c.speed = THREE.MathUtils.lerp(c.speed, targetSpeed, Math.min(1, dt * 4.5));
+          ? Math.max(0, Math.min(cruiseSpeed, stopLineDist * 0.55))
+          : cruiseSpeed;
+        c.speed = THREE.MathUtils.lerp(c.speed, targetSpeed, Math.min(1, dt * 4.8));
         let advance = c.speed * c.dir * dt;
         if (stopLineDist !== Infinity && advance * c.dir > Math.max(0, stopLineDist)) {
           advance = Math.max(0, stopLineDist) * c.dir;
@@ -747,8 +829,33 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         if (c.pos > 470) c.pos = -470;
         if (c.pos < -470) c.pos = 470;
 
-        if (c.axis === 'z') c.mesh.position.z = c.pos;
-        else c.mesh.position.x = c.pos;
+        // Compute world position & yaw, cleanly deflecting AROUND roundabout islands!
+        let wx = c.axis === 'z' ? c.laneOffset : c.pos;
+        let wz = c.axis === 'z' ? c.pos : c.laneOffset;
+        let wyaw = c.axis === 'z' ? (c.dir === 1 ? 0 : Math.PI) : (c.dir === 1 ? Math.PI / 2 : -Math.PI / 2);
+        if (nearRoundabout) {
+          const rb = nearRoundabout;
+          const ringR = rb.innerRadius + (rb.outerRadius - rb.innerRadius) * 0.52;
+          const alongDelta = c.axis === 'z' ? wz - rb.z : wx - rb.x;
+          const enterR = Math.max(ringR + 0.5, rb.outerRadius - 2);
+          if (Math.abs(alongDelta) < enterR) {
+            const targetLat = Math.sqrt(Math.max(0, enterR * enterR - alongDelta * alongDelta));
+            const baseLat = c.axis === 'z' ? c.laneOffset - rb.x : c.laneOffset - rb.z;
+            const side = Math.sign(baseLat) || c.dir;
+            const blend = Math.sin(((enterR - Math.abs(alongDelta)) / enterR) * (Math.PI * 0.5));
+            const safeLat = THREE.MathUtils.lerp(baseLat, side * targetLat, Math.max(0, Math.min(1, blend)));
+            const slope = -side * (alongDelta / Math.max(4, targetLat)) * blend;
+            if (c.axis === 'z') {
+              wx = rb.x + safeLat;
+              wyaw = Math.atan2(slope * c.dir, c.dir);
+            } else {
+              wz = rb.z + safeLat;
+              wyaw = Math.atan2(c.dir, slope * c.dir);
+            }
+          }
+        }
+        c.mesh.position.set(wx, c.baseY, wz);
+        c.mesh.rotation.y = wyaw;
 
         c.spin += c.speed * dt * 2.4;
         if (c.visual) {

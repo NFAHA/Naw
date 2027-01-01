@@ -314,6 +314,28 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
     height: 1.52,
     isLuxuryOrSports: true,
   },
+  {
+    id: 'family_van',
+    name: 'تويوتا ألفارد عائلية',
+    subtitle: 'تويوتا · عائلية فخمة 7 مقاعد',
+    category: 'family_mpv',
+    price: 2900,
+    defaultColor: '#f1efe8',
+    secondaryColor: '#15181e',
+    topSpeed: 200,
+    acceleration: 66,
+    handling: 74,
+    physicsAccel: 19,
+    physicsBrake: 35,
+    physicsTurn: 1.95,
+    physicsGrip: 8.2,
+    engineType: 'luxury',
+    length: 5.02,
+    width: 2.02,
+    height: 1.94,
+    isLuxuryOrSports: false,
+    unlockedByDefault: true,
+  },
 ];
 
 export function getVehicleSpec(id: string): VehicleSpec {

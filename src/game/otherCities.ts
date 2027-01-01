@@ -473,7 +473,8 @@ export interface OtherCitiesSystem {
   groups: Record<'jeddah' | 'dubai' | 'kuwait', THREE.Group>;
   colliders: Record<'jeddah' | 'dubai' | 'kuwait', CityColliderBox[]>;
   shopTriggers: Record<'jeddah' | 'dubai' | 'kuwait', CityShopTrigger[]>;
-  update: (elapsed: number, activeCity: CityId, nightFactor?: number) => void;
+  update: (elapsed: number, activeCity: CityId, nightFactor?: number, playerX?: number, playerZ?: number) => void;
+  getTrafficColliders: (city: CityId) => Array<{ x: number; z: number; yaw: number; hl: number; hw: number }>;
   getNpcPositions: () => Array<{ x: number; z: number }>;
   getDistrict: (city: CityId, x: number, z: number) => string | null;
 }
@@ -511,13 +512,26 @@ export function buildOtherCities(
     dubai: [],
     kuwait: [],
   };
-  const animators: Record<'jeddah' | 'dubai' | 'kuwait', Array<(elapsed: number, night: number) => void>> = {
+  const animators: Record<'jeddah' | 'dubai' | 'kuwait', Array<(elapsed: number, night: number, px: number, pz: number) => void>> = {
+    jeddah: [],
+    dubai: [],
+    kuwait: [],
+  };
+  const trafficCars: Record<'jeddah' | 'dubai' | 'kuwait', Array<{
+    visual: VehicleVisual;
+    dir: 1 | -1;
+    hl: number;
+    hw: number;
+    ox: number;
+    oz: number;
+  }>> = {
     jeddah: [],
     dubai: [],
     kuwait: [],
   };
 
   const npcRoots: THREE.Group[] = [];
+  const _npcScratch = new THREE.Vector3();
   const fallbackShadow = contactShadowTex ?? new THREE.CanvasTexture(document.createElement('canvas'));
 
   const M = (c: string, r = 0.5, m = 0.12, e?: string, ei = 0) =>
@@ -564,7 +578,7 @@ export function buildOtherCities(
   };
 
   /** Working Red/Yellow/Green Traffic Signal gantry matching Riyadh! */
-  const addTrafficLight = (parent: THREE.Group, anims: Array<(t: number, n: number) => void>, z: number) => {
+  const addTrafficLight = (parent: THREE.Group, anims: Array<(t: number, n: number, px: number, pz: number) => void>, z: number) => {
     const redMat = M('#450a0a', 0.2, 0.1, '#ef4444', 0.1);
     const yelMat = M('#451a03', 0.2, 0.1, '#facc15', 0.1);
     const grnMat = M('#052e16', 0.2, 0.1, '#22c55e', 1.8);
@@ -595,7 +609,7 @@ export function buildOtherCities(
   /** Animated walking pedestrian NPC strolling smoothly along sidewalks! */
   const addPedestrian = (
     parent: THREE.Group,
-    anims: Array<(t: number, n: number) => void>,
+    anims: Array<(t: number, n: number, px: number, pz: number) => void>,
     x: number,
     zStart: number,
     zEnd: number,
@@ -639,7 +653,7 @@ export function buildOtherCities(
     });
   };
 
-  const addYacht = (parent: THREE.Group, anims: Array<(t: number, n: number) => void>, x: number, z: number, rot: number, accent: string) => {
+  const addYacht = (parent: THREE.Group, anims: Array<(t: number, n: number, px: number, pz: number) => void>, x: number, z: number, rot: number, accent: string) => {
     const y = new THREE.Group();
     const hull = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.5, 15.2), M('#f8fafc', 0.2, 0.28));
     hull.position.y = 0.55;
@@ -836,37 +850,81 @@ export function buildOtherCities(
     });
   };
 
-  /** REAL sculpted GTA-6–grade moving traffic cars using buildVehicleModel! */
+  /** REAL sculpted GTA-6–grade moving traffic cars using buildVehicleModel (simplified for smooth mobile FPS + solid collisions & yielding)! */
   const addRealTraffic = (
+    cityId: 'jeddah' | 'dubai' | 'kuwait',
+    ox: number,
+    oz: number,
     parent: THREE.Group,
-    anims: Array<(t: number, n: number) => void>,
+    anims: Array<(t: number, n: number, px: number, pz: number) => void>,
     laneX: number,
     dir: 1 | -1,
     fleet: Array<{ id: string; color: string }>,
     stopLightZ: number
   ) => {
-    const visuals: Array<{ visual: VehicleVisual; speed: number; offset: number; spin: number }> = [];
+    const visuals: Array<{
+      visual: VehicleVisual;
+      speed: number;
+      z: number;
+      spin: number;
+      hl: number;
+      hw: number;
+    }> = [];
+    const span = 420;
     fleet.forEach((item, idx) => {
       const spec = getVehicleSpec(item.id);
-      const visual = buildVehicleModel(spec, item.color, fallbackShadow, isSoftwareGl, plateTex);
+      const visual = buildVehicleModel(spec, item.color, fallbackShadow, true, plateTex);
       visual.root.rotation.y = dir === 1 ? 0 : Math.PI;
+      const startZ = ((idx * (span / Math.max(1, fleet.length))) % span) - span / 2;
+      visual.root.position.set(laneX, 0.04, startZ);
       parent.add(visual.root);
-      visuals.push({ visual, speed: 15 + (idx % 3) * 3.5, offset: idx * 78, spin: 0 });
+      const hl = spec.length / 2;
+      const hw = spec.width / 2;
+      visuals.push({ visual, speed: 14 + (idx % 3) * 3.0, z: startZ, spin: 0, hl, hw });
+      trafficCars[cityId].push({ visual, dir, hl, hw, ox, oz });
     });
 
-    anims.push((t, night) => {
-      const span = 440;
+    let lastT = -1;
+    anims.push((t, night, px, pz) => {
+      const dt = lastT < 0 ? 0.016 : Math.min(0.05, Math.max(0, t - lastT));
+      lastT = t;
       const isRed = (t % 18) < 6;
-      visuals.forEach((v) => {
-        const raw = ((t * v.speed + v.offset) % span) - span / 2;
-        const z = dir === 1 ? raw : -raw;
-        // Brief realistic brake light glow near red signal line
-        const nearLight = isRed && Math.abs(z - stopLightZ) < 22;
-        v.visual.root.position.set(laneX, 0, z);
-        v.visual.setLights(night > 0.35, nearLight, night);
-        v.spin += 0.14;
+      const localPx = px - ox;
+      const localPz = pz - oz;
+      for (const v of visuals) {
+        let blocked = false;
+        // Stop cleanly for red light before the stop line
+        if (isRed) {
+          const distLight = (stopLightZ - v.z) * dir;
+          if (distLight > 8 && distLight < 22) blocked = true;
+        }
+        // Yield cleanly to player (on foot or driving) directly ahead in the lane!
+        const lat = Math.abs(localPx - laneX);
+        if (lat < v.hw + 2.4) {
+          const ahead = (localPz - v.z) * dir;
+          if (ahead > 0 && ahead < v.hl + 10.5) blocked = true;
+        }
+        // Keep safe spacing behind the next car in the same lane
+        for (const o of visuals) {
+          if (o === v) continue;
+          let gap = (o.z - v.z) * dir;
+          if (gap < -span / 2) gap += span;
+          if (gap > span / 2) gap -= span;
+          if (gap > 0 && gap < v.hl + o.hl + 5.5) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) {
+          v.z += v.speed * dir * dt;
+          if (v.z > span / 2) v.z -= span;
+          if (v.z < -span / 2) v.z += span;
+          v.spin += v.speed * dt * 2.2;
+        }
+        v.visual.root.position.set(laneX, 0.04, v.z);
+        v.visual.setLights(night > 0.35, blocked, night);
         v.visual.updateWheels(0, v.spin);
-      });
+      }
     });
   };
 
@@ -957,8 +1015,11 @@ export function buildOtherCities(
     addTrafficLight(g, anims, -15);
     addTrafficLight(g, anims, -135);
 
-    // Real sculpted GTA-6–grade cars cruising BOTH lanes!
+    // Real sculpted GTA-6–grade cars cruising BOTH lanes (solid + yielding)!
     addRealTraffic(
+      id,
+      meta.centerX,
+      meta.centerZ,
       g,
       anims,
       -8.0,
@@ -974,6 +1035,9 @@ export function buildOtherCities(
       -15
     );
     addRealTraffic(
+      id,
+      meta.centerX,
+      meta.centerZ,
       g,
       anims,
       8.0,
@@ -989,7 +1053,7 @@ export function buildOtherCities(
       -15
     );
 
-    // Bustling animated walking pedestrians along BOTH sidewalks & waterfront!
+    // Bustling animated walking pedestrians strictly on sidewalks & waterfront (never crossing traffic lanes!)
     const pedColors: Array<[string, string]> = [
       ['#f8fafc', '#1e293b'],
       ['#38bdf8', '#0f172a'],
@@ -999,9 +1063,12 @@ export function buildOtherCities(
       ['#a78bfa', '#1e293b'],
     ];
     pedColors.forEach(([s, p], i) => {
-      addPedestrian(g, anims, -20.5, -160, 85, 2.2 + (i % 3) * 0.45, i * 31, s, p);
-      addPedestrian(g, anims, 20.5, -145, 92, 2.0 + (i % 2) * 0.5, i * 47 + 12, p, s);
-      addPedestrian(g, anims, -54, -180, 95, 1.9 + (i % 3) * 0.35, i * 23, s, '#334155');
+      // Split spans cleanly between the cross-roads at z=-135, z=-15, and z=100!
+      const bandMin = i % 2 === 0 ? 4 : -116;
+      const bandMax = i % 2 === 0 ? 82 : -34;
+      addPedestrian(g, anims, -20.5, bandMin, bandMax, 1.9 + (i % 3) * 0.35, i * 27, s, p);
+      addPedestrian(g, anims, 20.5, bandMin, bandMax, 1.8 + (i % 2) * 0.4, i * 41 + 9, p, s);
+      addPedestrian(g, anims, -54, bandMin, bandMax, 1.75 + (i % 3) * 0.3, i * 23, s, '#334155');
     });
 
     // Shared Airport Complex (Runway + Sleek Airliner + Terminal + Gatehouse + Parking!)
@@ -1358,17 +1425,32 @@ export function buildOtherCities(
     groups,
     colliders,
     shopTriggers,
-    update: (elapsed: number, activeCity: CityId, nightFactor = 0) => {
+    update: (elapsed: number, activeCity: CityId, nightFactor = 0, playerX = 0, playerZ = 0) => {
       groups.jeddah.visible = activeCity === 'jeddah';
       groups.dubai.visible = activeCity === 'dubai';
       groups.kuwait.visible = activeCity === 'kuwait';
       if (activeCity !== 'riyadh') {
-        for (const fn of animators[activeCity]) fn(elapsed, nightFactor);
+        for (const fn of animators[activeCity]) fn(elapsed, nightFactor, playerX, playerZ);
       }
     },
+    getTrafficColliders: (city: CityId) => {
+      if (city === 'riyadh') return [];
+      return trafficCars[city].map((c) => ({
+        x: c.ox + c.visual.root.position.x,
+        z: c.oz + c.visual.root.position.z,
+        yaw: c.dir === 1 ? 0 : Math.PI,
+        hl: c.hl,
+        hw: c.hw,
+      }));
+    },
     getNpcPositions: () => {
-      const v = new THREE.Vector3();
-      return npcRoots.filter((n) => n.parent?.visible !== false).map((n) => { n.getWorldPosition(v); return { x: v.x, z: v.z }; });
+      const out: Array<{ x: number; z: number }> = [];
+      for (const n of npcRoots) {
+        if (n.parent?.visible === false) continue;
+        n.getWorldPosition(_npcScratch);
+        out.push({ x: _npcScratch.x, z: _npcScratch.z });
+      }
+      return out;
     },
     getDistrict: (city: CityId, x: number, z: number) => {
       if (city === 'jeddah') {

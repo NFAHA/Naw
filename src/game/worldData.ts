@@ -439,6 +439,38 @@ export const BUSINESSES: BusinessDef[] = [
     hasInterior: false,
     tagline: 'تصليح الصدمات · سمكرة ودهان',
   },
+  {
+    id: 'riyadh_hospital',
+    name: 'مستشفى الرياض 🏥',
+    category: 'hospital',
+    x: 420,
+    z: 130,
+    width: 30,
+    depth: 18,
+    height: 12,
+    rotation: 0,
+    signColor: '#0f3d2e',
+    signAccent: '#ef4444',
+    wallColor: '#f1f5f9',
+    hasInterior: false,
+    tagline: 'طوارئ ٢٤ ساعة · علاج فوري',
+  },
+  {
+    id: 'riyadh_police_station',
+    name: 'مركز شرطة الرياض 🚔',
+    category: 'police_station',
+    x: 420,
+    z: -130,
+    width: 28,
+    depth: 18,
+    height: 10,
+    rotation: Math.PI,
+    signColor: '#0a4f38',
+    signAccent: '#38bdf8',
+    wallColor: '#e2e8f0',
+    hasInterior: false,
+    tagline: 'دفع المخالفات · خدمات المرور',
+  },
 ];
 
 // Green parks for visual relief, palms & walkways
@@ -480,6 +512,10 @@ export const DRIVEWAYS: Array<{
   { id: 'dw_fuelpoint', businessId: 'fuelpoint', minX: -124, maxX: -108, minZ: 121, maxZ: 151, roadX: -116, roadZ: 160, mouthX: -116, mouthZ: 150, bayX: -116, bayZ: 129 },
   // أبيكس قراج: apron from Tahlia Street
   { id: 'dw_apex_garage', businessId: 'apex_garage', minX: -61, maxX: -47, minZ: 14, maxZ: 29, roadX: -54, roadZ: 0, mouthX: -54, mouthZ: 15, bayX: -54, bayZ: 23 },
+  // مستشفى الرياض: ambulance apron from South Avenue
+  { id: 'dw_hospital', businessId: 'riyadh_hospital', minX: 410, maxX: 430, minZ: 138, maxZ: 152, roadX: 420, roadZ: 160, mouthX: 420, mouthZ: 150, bayX: 420, bayZ: 144 },
+  // مركز شرطة الرياض: patrol apron from North Avenue
+  { id: 'dw_police', businessId: 'riyadh_police_station', minX: 410, maxX: 430, minZ: -152, maxZ: -138, roadX: 420, roadZ: -160, mouthX: 420, mouthZ: -150, bayX: 420, bayZ: -144 },
 ];
 
 export const DRIVABLE_ZONES: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
@@ -509,6 +545,8 @@ export const DRIVABLE_ZONES: Array<{ minX: number; maxX: number; minZ: number; m
   // حي البحيرة street + driveway into the attached home garage
   { minX: 500, maxX: 700, minZ: 394, maxZ: 414 },
   { minX: 616, maxX: 640, minZ: 404, maxZ: 458 },
+  // Riyadh Airport entrance gatehouse & shaded parking plaza (connected to outer_n at z=-520)
+  { minX: -668, maxX: -582, minZ: -568, maxZ: -518 },
 ];
 
 // Curated company-style fleet: your FULL garage fleet is parked right at your house in حي البحيرة!

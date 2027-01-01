@@ -5,6 +5,7 @@ import { createBots, BotsSystem } from './bots';
 import { buildRiyadhCity, CityBuildResult } from './cityBuilder';
 import { MISSIONS } from './missions';
 import {
+  ChatMsg,
   MultiplayerClient,
   OnlineStatus,
   PlayerStateMsg,
@@ -21,6 +22,7 @@ import { createCityLife, CityLifeSystem } from './traffic';
 import {
   CameraMode,
   CharacterStyle,
+  ChatBubble,
   GameScreen,
   CityId,
   GameSettings,
@@ -55,6 +57,12 @@ interface LiveVehicle {
   steerAngle: number;
   wheelSpin: number;
   paintHex: string;
+  doorOpenTarget: number;
+  doorOpenCurrent: number;
+  doorAutoCloseAt: number;
+  suspPitch: number;
+  suspRoll: number;
+  prevSpeed: number;
 }
 
 const _camTarget = new THREE.Vector3();
@@ -178,6 +186,13 @@ export class GameEngine {
     speedEst: number;
   }>();
   private mpPublishAccum = 0;
+  private ridingWithId: string | null = null;
+  private chatMessages: ChatBubble[] = [];
+  private fineCooldown = 0;
+  private lowFuelWarned = false;
+  private fuelSaveAccum = 0;
+  private currentRainIntensity = 0;
+  private currentWeatherLabel = 'الجو صافي ☀️';
   private storeRobbedCooldown = 0;
   private bankWithdrawn = false;
   private missionCompleteCard: { title: string; reward: number; xp: number } | null = null;
@@ -271,6 +286,16 @@ export class GameEngine {
     this.handleContextRestoredBound = () => this.renderer.resetState();
 
     this.initScene();
+    // Clamp spawn cleanly inside the active city bounds and ground level
+    {
+      const safeSpawn = this.resolveCollisions(this.playerX, this.playerZ, 0.55, false);
+      this.playerX = safeSpawn.x;
+      this.playerZ = safeSpawn.z;
+      this.playerY = 0;
+      this.playerVy = 0;
+      this.isGrounded = true;
+      this.player.root.position.set(this.playerX, 0, this.playerZ);
+    }
     this.initMultiplayer();
     // Per-player progress (coins, cars, missions, style) lives only in this
     // device's localStorage; multiplayer never writes another player's save.
@@ -306,9 +331,13 @@ export class GameEngine {
     this.scene = new THREE.Scene();
 
     // Studio environment reflection map for rich car clearcoat & skyscraper glass
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    } catch {
+      // Fallback safely on restricted WebGL devices without failing game boot
+    }
 
     const aspect = (this.container.clientWidth || window.innerWidth) / Math.max(1, this.container.clientHeight || window.innerHeight);
     this.baseFov = GameEngine.fovForAspect(aspect);
@@ -416,7 +445,7 @@ export class GameEngine {
   private spawnVehicle(spec: VehicleSpec, x: number, z: number, yaw: number, paintHex: string, city: CityId = this.currentCity): LiveVehicle {
     const visual = buildVehicleModel(spec, paintHex, this.textures.contactShadow, this.isSoftwareGl, this.textures.riyadhPlate);
     visual.setDamage((this.save.vehicleDamage?.[spec.id] ?? 0) / 100);
-    visual.root.position.set(x, 0, z);
+    visual.root.position.set(x, city === 'riyadh' ? 0.11 : 0.04, z);
     visual.root.rotation.y = yaw;
     visual.root.visible = city === this.currentCity;
     this.scene.add(visual.root);
@@ -434,6 +463,12 @@ export class GameEngine {
       steerAngle: 0,
       wheelSpin: 0,
       paintHex,
+      doorOpenTarget: 0,
+      doorOpenCurrent: 0,
+      doorAutoCloseAt: 0,
+      suspPitch: 0,
+      suspRoll: 0,
+      prevSpeed: 0,
     };
     this.vehicles.push(v);
     return v;
@@ -523,6 +558,8 @@ export class GameEngine {
         this.setScreen('map');
       } else if (code === 'KeyG') {
         this.setScreen('garage');
+      } else if (code === 'KeyO') {
+        this.toggleDoors();
       } else if (code === 'Escape' || code === 'KeyP') {
         this.setScreen('paused');
       } else if (code === 'BracketRight' && this.activeVehicle) {
@@ -566,6 +603,13 @@ export class GameEngine {
           `${hit.fromName} ضربك`,
           'info'
         );
+        this.pushSnapshot();
+      },
+      onChat: (chat: ChatMsg) => {
+        this.chatMessages = [
+          ...this.chatMessages.slice(-24),
+          { id: chat.id, fromName: chat.fromName, text: chat.text, time: Date.now() },
+        ];
         this.pushSnapshot();
       },
     });
@@ -627,6 +671,63 @@ export class GameEngine {
     this.voice?.roomChanged();
     this.mp?.setRoom(null);
     this.showToast('رجعت للعب العام 🌍', 'كل اللي بدون كود يلعبون هنا', 'info');
+    this.pushSnapshot();
+  }
+
+  public sendChatMessage(rawText: string): boolean {
+    if (!this.mp) return false;
+    const sent = this.mp.publishChat(rawText);
+    if (!sent) return false;
+    this.chatMessages = [
+      ...this.chatMessages.slice(-24),
+      { id: sent.id, fromName: sent.fromName, text: sent.text, time: Date.now(), isSelf: true },
+    ];
+    this.audio.playButtonClick();
+    this.pushSnapshot();
+    return true;
+  }
+
+  private exitRideAlong(): void {
+    if (!this.ridingWithId) return;
+    const rp = this.remotePlayers.get(this.ridingWithId);
+    this.ridingWithId = null;
+    this.player.root.visible = true;
+    this.player.setSeatedScale(1);
+    const baseX = rp ? rp.char.root.position.x + Math.cos(rp.char.root.rotation.y) * 2.6 : this.playerX + 2.4;
+    const baseZ = rp ? rp.char.root.position.z - Math.sin(rp.char.root.rotation.y) * 2.6 : this.playerZ;
+    const safe = this.resolveCollisions(baseX, baseZ, 0.55, false);
+    this.playerX = safe.x;
+    this.playerZ = safe.z;
+    this.playerY = 0;
+    this.playerVy = 0;
+    this.isGrounded = true;
+    this.player.root.position.set(safe.x, 0, safe.z);
+    this.audio.playDoorSound(false);
+    this.showToast('نزلت من السيارة 🚪', 'تقدر تكمل مشي أو تسوق سيارتك', 'info');
+    this.pushSnapshot();
+  }
+
+  private fuelOf(id: string): number {
+    const val = this.save.vehicleFuel?.[id];
+    return typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(100, val)) : 100;
+  }
+
+  private refuelVehicle(id: string, quiet = false): void {
+    if (!this.save.vehicleFuel) this.save.vehicleFuel = {};
+    const cur = this.fuelOf(id);
+    if (cur >= 99 && !quiet) {
+      this.showToast('التانكي فل ⛽', 'سيارتك ما تحتاج بنزين الحين', 'info');
+      return;
+    }
+    const cost = Math.min(this.save.coins, Math.round((100 - cur) * 2.2));
+    if (cost > 0) this.save.coins -= cost;
+    this.save.vehicleFuel[id] = 100;
+    this.lowFuelWarned = false;
+    persistSave(this.save);
+    if (!quiet) {
+      this.audio.playMissionComplete();
+      this.showToast('عبّيت التانكي فل ⛽', cost > 0 ? `تم الخصم ${cost} عملة` : 'تعبئة مجانية للطوارئ', 'success');
+    }
     this.pushSnapshot();
   }
 
@@ -865,9 +966,59 @@ export class GameEngine {
   }
 
   // --- Public UI Controls ---
+  private resetInputs(): void {
+    this.keys = {};
+    this.touchInput.moveX = 0;
+    this.touchInput.moveY = 0;
+    this.touchInput.sprint = false;
+    this.touchInput.jump = false;
+    this.touchInput.steer = 0;
+    this.touchInput.throttle = false;
+    this.touchInput.brake = false;
+    this.touchInput.reverse = false;
+    this.touchInput.handbrake = false;
+  }
+
+  public startGame(): void {
+    this.audio.unlock();
+    this.audio.playButtonClick();
+    this.resetInputs();
+    if (!this.activeVehicle) {
+      const safe = this.resolveCollisions(this.playerX, this.playerZ, 0.55, false);
+      this.playerX = safe.x;
+      this.playerZ = safe.z;
+      this.playerY = 0;
+      this.playerVy = 0;
+      this.isGrounded = true;
+      this.player.root.position.set(this.playerX, 0, this.playerZ);
+    } else {
+      const safe = this.resolveCollisions(this.activeVehicle.x, this.activeVehicle.z, this.activeVehicle.spec.width * 0.55, true);
+      this.activeVehicle.x = safe.x;
+      this.activeVehicle.z = safe.z;
+      this.syncVehicleVisual(this.activeVehicle);
+      this.playerX = safe.x;
+      this.playerZ = safe.z;
+    }
+    this.walkCamYaw = this.playerYaw;
+    this.camYawOffset = 0;
+    this.screen = 'playing';
+    this.pushSnapshot();
+  }
+
+  public saveNow(): void {
+    persistSave(this.save);
+    this.audio.playButtonClick();
+    this.showToast('تم حفظ التقدم ✅', `عملاتك: $${this.save.coins.toLocaleString()}`, 'success');
+    this.pushSnapshot();
+  }
+
   public setScreen(screen: GameScreen): void {
     this.audio.unlock();
     this.audio.playButtonClick();
+    if (screen === 'menu' || screen === 'paused') {
+      this.resetInputs();
+      persistSave(this.save);
+    }
     this.screen = screen;
     if (screen === 'garage') {
       this.garageOrbitAngle = 0.68;
@@ -1057,6 +1208,17 @@ export class GameEngine {
     this.pushSnapshot();
   }
 
+  public toggleDoors(vehicleId?: string): void {
+    const target = vehicleId
+      ? this.vehicles.find((v) => v.spec.id === vehicleId && v.city === this.currentCity)
+      : this.activeVehicle ?? this.vehicles.find((v) => v.city === this.currentCity && Math.hypot(v.x - this.playerX, v.z - this.playerZ) < 6);
+    if (!target) return;
+    const nextOpen = target.doorOpenTarget > 0.5 ? 0 : 1;
+    target.doorOpenTarget = nextOpen;
+    target.doorAutoCloseAt = 0; // manual toggle stays open/closed
+    this.audio.playDoorSound(nextOpen > 0.5);
+  }
+
   /** Safe spot on a road right beside the player for a summoned car. */
   private findSummonSpot(v: LiveVehicle): { x: number; z: number; yaw: number } {
     const px = this.playerX;
@@ -1073,7 +1235,7 @@ export class GameEngine {
       const blocked = this.vehicleBlockedAt(v, res.x, res.z);
       v.yaw = savedYaw;
       if (blocked) return; // would land inside another car
-      const onRoad = isOnDrivableSurface(res.x, res.z, 1.6);
+      const onRoad = this.currentCity === 'riyadh' ? isOnDrivableSurface(res.x, res.z, 1.6) : true;
       // Prefer: on a road, ~7m beside the player, to his side not in his face
       const side = Math.abs(Math.sin(Math.atan2(res.x - px, res.z - pz) - facing));
       const score = (onRoad ? 0 : 100) + Math.abs(dist - 7) * 2 - side * 3;
@@ -1091,7 +1253,11 @@ export class GameEngine {
       if (best && (best as { score: number }).score < 20) break;
     }
     if (best) return best;
-    // Fallback: nearest road point, nudged along the road until free
+    // Fallback: city-safe point nudged away from colliders
+    if (this.currentCity !== 'riyadh') {
+      const safe = this.resolveCollisions(px + 6, pz, v.spec.width * 0.62, true);
+      return { x: safe.x, z: safe.z, yaw: facing };
+    }
     const road = this.nearestRoadPoint(px, pz);
     for (const off of [8, -8, 14, -14, 20, -20, 0]) {
       const x = road.x + Math.sin(road.yaw) * off;
@@ -1116,7 +1282,9 @@ export class GameEngine {
     opts: { enter?: boolean; quiet?: boolean; stayPut?: boolean } = {}
   ): boolean {
     this.audio.unlock();
-    const live = this.vehicles.find((v) => v.spec.id === vehicleId);
+    const live =
+      this.vehicles.find((v) => v.spec.id === vehicleId && v.city === this.currentCity) ??
+      this.vehicles.find((v) => v.spec.id === vehicleId);
     if (!live || !this.save.unlockedVehicles.includes(vehicleId)) {
       if (!opts.quiet) this.showToast('هذي السيارة مو لك بعد', 'اشتريها من القراج أول', 'info');
       return false;
@@ -1130,6 +1298,10 @@ export class GameEngine {
     }
     const wasDriving = !!this.activeVehicle && !opts.stayPut;
     if (wasDriving) this.exitVehicle(); // old car stays parked, player steps out
+    if (live.city !== this.currentCity) {
+      live.city = this.currentCity;
+      live.visual.root.visible = true;
+    }
     const spot = this.findSummonSpot(live);
     live.x = spot.x;
     live.z = spot.z;
@@ -1172,19 +1344,23 @@ export class GameEngine {
 
   public fastTravelTo(x: number, z: number, name: string): void {
     this.audio.playButtonClick();
+    const safe = this.resolveCollisions(x, z, this.activeVehicle ? 1.9 : 0.55, !!this.activeVehicle);
     if (this.activeVehicle) {
-      this.activeVehicle.x = x;
-      this.activeVehicle.z = z;
+      this.activeVehicle.x = safe.x;
+      this.activeVehicle.z = safe.z;
       this.activeVehicle.speed = 0;
       this.activeVehicle.vx = 0;
       this.activeVehicle.vz = 0;
-      this.activeVehicle.visual.root.position.set(x, 0, z);
-      this.playerX = x;
-      this.playerZ = z;
+      this.activeVehicle.visual.root.position.set(safe.x, this.currentCity === 'riyadh' ? 0.11 : 0.04, safe.z);
+      this.playerX = safe.x;
+      this.playerZ = safe.z;
     } else {
-      this.playerX = x;
-      this.playerZ = z;
-      this.player.root.position.set(x, 0, z);
+      this.playerX = safe.x;
+      this.playerZ = safe.z;
+      this.playerY = 0;
+      this.playerVy = 0;
+      this.isGrounded = true;
+      this.player.root.position.set(safe.x, 0, safe.z);
     }
     this.screen = 'playing';
     this.showToast('وصلت 🏁', name, 'info');
@@ -1503,6 +1679,62 @@ export class GameEngine {
       this.openFlightMenu();
       return;
     }
+    if (this.ridingWithId) {
+      this.exitRideAlong();
+      return;
+    }
+    if (this.interactPrompt?.type === 'ride_friend') {
+      const rp = this.remotePlayers.get(this.interactPrompt.targetId);
+      if (rp && rp.state.driving) {
+        this.ridingWithId = this.interactPrompt.targetId;
+        this.player.root.visible = false;
+        this.audio.playDoorSound(true);
+        this.showToast(`ركبت مع ${rp.state.name} 🚗`, 'اضغط تفاعل (E) للنزول بأي وقت', 'success');
+        this.pushSnapshot();
+        return;
+      }
+    }
+    if (this.interactPrompt?.type === 'hospital_heal') {
+      if (this.playerHp >= 100) {
+        this.showToast('صحتك ممتازة 🏥', 'ما تحتاج علاج الحين', 'info');
+      } else {
+        this.playerHp = 100;
+        const fee = Math.min(this.save.coins, 120);
+        this.save.coins -= fee;
+        persistSave(this.save);
+        this.audio.playMissionComplete();
+        this.showToast('تم علاجك بالكامل 🏥✨', fee > 0 ? `رسوم المستشفى: ${fee} عملة` : 'علاج مجاني', 'success');
+      }
+      this.pushSnapshot();
+      return;
+    }
+    if (this.interactPrompt?.type === 'police_fines') {
+      const fines = Math.round(this.save.trafficFines ?? 0);
+      if (fines <= 0 && this.wantedLevel <= 0) {
+        this.showToast('سجلك نظيف 👮', 'ما عليك أي مخالفات مرورية', 'success');
+      } else {
+        const pay = Math.min(this.save.coins, Math.max(0, fines));
+        this.save.coins -= pay;
+        this.save.trafficFines = Math.max(0, fines - pay);
+        if (this.wantedLevel > 0 && this.save.trafficFines === 0) {
+          this.clearWanted('bail');
+        }
+        persistSave(this.save);
+        this.audio.playMissionComplete();
+        this.showToast(
+          this.save.trafficFines === 0 ? 'تم سداد المخالفات ✅' : 'دفعت جزء من المخالفات',
+          pay > 0 ? `دفعت ${pay.toLocaleString()} عملة` : 'رصيدك ما يكفي للسداد الكامل',
+          'success'
+        );
+      }
+      this.pushSnapshot();
+      return;
+    }
+    if (this.interactPrompt?.type === 'fuel') {
+      const carId = this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId;
+      this.refuelVehicle(carId);
+      return;
+    }
     if (this.interactPrompt?.type === 'city_shop' && this.currentCity !== 'riyadh') {
       const shop = this.otherCities.shopTriggers[this.currentCity].find((s) => s.id === this.interactPrompt!.targetId);
       if (shop) {
@@ -1524,6 +1756,7 @@ export class GameEngine {
           this.setScreen('style');
         } else if (shop.category === 'gas') {
           this.repairCurrentVehicle();
+          this.refuelVehicle(this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId, true);
           this.showToast(shop.name, 'عبّيت التانكي وتمت الصيانة الكاملة! ⛽', 'success');
           this.audio.playMissionComplete();
         } else {
@@ -1576,9 +1809,6 @@ export class GameEngine {
           this.showToast(door.business.name, door.business.hasInterior ? 'انفتح الباب — ادخل!' : door.business.tagline, 'info');
         }
       }
-    } else if (this.interactPrompt.type === 'fuel') {
-      this.showToast('محطة البنزين ⛽', 'عبّيت التانكي! جاهز تمشي.', 'success');
-      this.audio.playMissionComplete();
     } else if (this.interactPrompt.type === 'take_milk') {
       this.takeMilk();
     } else if (this.interactPrompt.type === 'buy_house') {
@@ -1853,6 +2083,8 @@ export class GameEngine {
     this.player.updateAnimation(0.016, 0, false, true, true);
     this.camYawOffset = 0;
     this.camDistance = 11.2;
+    v.doorOpenTarget = 1;
+    v.doorAutoCloseAt = this.elapsed + 0.85;
     this.audio.playDoorSound(true);
     this.insideBusinessName = null;
   }
@@ -1861,17 +2093,46 @@ export class GameEngine {
     if (!this.activeVehicle) return;
     const v = this.activeVehicle;
     const sideOffset = v.spec.width * 0.5 + 1.45;
-    const ex = v.x - Math.cos(v.yaw) * sideOffset;
-    const ez = v.z + Math.sin(v.yaw) * sideOffset;
+    const endOffset = v.spec.length * 0.5 + 1.35;
+    const cosY = Math.cos(v.yaw);
+    const sinY = Math.sin(v.yaw);
+    const candidates: Array<[number, number]> = [
+      [v.x - cosY * sideOffset, v.z + sinY * sideOffset], // left door
+      [v.x + cosY * sideOffset, v.z - sinY * sideOffset], // right door
+      [v.x - sinY * endOffset, v.z - cosY * endOffset],   // rear
+      [v.x + sinY * endOffset, v.z + cosY * endOffset],   // front
+    ];
     this.activeVehicle = null;
+    let ex = candidates[0][0];
+    let ez = candidates[0][1];
+    let foundClear = false;
+    for (const [cx, cz] of candidates) {
+      const res = this.resolveCollisions(cx, cz, 0.55, false);
+      if (Math.hypot(res.x - cx, res.z - cz) < 0.25) {
+        ex = res.x;
+        ez = res.z;
+        foundClear = true;
+        break;
+      }
+    }
+    if (!foundClear) {
+      const fallback = this.resolveCollisions(candidates[0][0], candidates[0][1], 0.55, false);
+      ex = fallback.x;
+      ez = fallback.z;
+    }
     this.player.setWeapon(this.save.settings.showWeapon ? this.weapon : null);
     this.scene.add(this.player.root);
+    v.doorOpenTarget = 1;
+    v.doorAutoCloseAt = this.elapsed + 1.15;
     this.player.root.visible = true;
     this.player.setSeatedScale(1);
     this.playerX = ex;
     this.playerZ = ez;
     this.playerY = 0;
+    this.playerVy = 0;
+    this.isGrounded = true;
     this.playerYaw = v.yaw;
+    this.walkCamYaw = v.yaw;
     this.player.root.position.set(ex, 0, ez);
     this.player.root.rotation.y = v.yaw;
     this.player.updateAnimation(0.016, 0, false, true, false);
@@ -1984,7 +2245,7 @@ export class GameEngine {
     this.ensurePoliceForStars();
   }
 
-  private clearWanted(reason: 'escaped' | 'respawn' | 'sleep'): void {
+  private clearWanted(reason: 'escaped' | 'respawn' | 'sleep' | 'bail'): void {
     this.crimePoints = 0;
     this.wantedLevel = 0;
     this.wantedTimer = 0;
@@ -2162,7 +2423,7 @@ export class GameEngine {
       v.speed = 0;
       v.vx = 0;
       v.vz = 0;
-      v.visual.root.position.set(v.x, 0, v.z);
+      v.visual.root.position.set(v.x, this.currentCity === 'riyadh' ? 0.11 : 0.04, v.z);
       v.visual.root.rotation.y = v.yaw;
       this.playerX = v.x;
       this.playerZ = v.z;
@@ -2223,7 +2484,7 @@ export class GameEngine {
       v.speed = 0;
       v.vx = 0;
       v.vz = 0;
-      v.visual.root.position.set(v.x, 0, v.z);
+      v.visual.root.position.set(v.x, this.currentCity === 'riyadh' ? 0.11 : 0.04, v.z);
       v.visual.root.rotation.y = v.yaw;
       this.playerX = v.x;
       this.playerZ = v.z;
@@ -2368,7 +2629,7 @@ export class GameEngine {
         cop.z = r.z;
       }
       cop.wheelSpin += cop.speed * dt * 2.2;
-      cop.visual.root.position.set(cop.x, 0, cop.z);
+      cop.visual.root.position.set(cop.x, 0.11, cop.z);
       cop.visual.root.rotation.y = cop.yaw;
       cop.visual.updateWheels(THREE.MathUtils.clamp(diff, -0.45, 0.45), cop.wheelSpin);
     }
@@ -2421,17 +2682,19 @@ export class GameEngine {
       }
     }
 
-    for (const c of this.city.collidersCircle) {
-      const dx = rx - c.x;
-      const dz = rz - c.z;
-      const minDist = c.r + radius;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minDist * minDist && dSq > 0.0001) {
-        hit = true;
-        const d = Math.sqrt(dSq);
-        const push = minDist - d;
-        rx += (dx / d) * push;
-        rz += (dz / d) * push;
+    if (this.currentCity === 'riyadh') {
+      for (const c of this.city.collidersCircle) {
+        const dx = rx - c.x;
+        const dz = rz - c.z;
+        const minDist = c.r + radius;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDist * minDist && dSq > 0.0001) {
+          hit = true;
+          const d = Math.sqrt(dSq);
+          const push = minDist - d;
+          rx += (dx / d) * push;
+          rz += (dz / d) * push;
+        }
       }
     }
 
@@ -2479,11 +2742,14 @@ export class GameEngine {
         }
       };
       for (const v of this.vehicles) {
-        if (v === this.activeVehicle) continue;
+        if (v === this.activeVehicle || v.city !== this.currentCity) continue;
         const h = this.vehicleHalf(v);
         pushOutOfCar(v.x, v.z, v.yaw, h.hl, h.hw);
       }
-      for (const tc of this.cityLife?.getTrafficColliders() ?? []) {
+      const trafficCols = this.currentCity === 'riyadh'
+        ? this.cityLife?.getTrafficColliders() ?? []
+        : this.otherCities?.getTrafficColliders(this.currentCity) ?? [];
+      for (const tc of trafficCols) {
         pushOutOfCar(tc.x, tc.z, tc.yaw, tc.hl, tc.hw);
       }
     }
@@ -2537,36 +2803,44 @@ export class GameEngine {
   private vehicleBlockedAt(v: LiveVehicle, x: number, z: number): boolean {
     const h = this.vehicleHalf(v);
     for (const o of this.vehicles) {
-      if (o === v) continue;
+      if (o === v || o.city !== this.currentCity) continue;
       const oh = this.vehicleHalf(o);
       if (this.obbHit(x, z, v.yaw, h.hl, h.hw, o.x, o.z, o.yaw, oh.hl, oh.hw)) return true;
     }
-    for (const tc of this.cityLife.getTrafficColliders()) {
+    const trafficCols = this.currentCity === 'riyadh'
+      ? this.cityLife.getTrafficColliders()
+      : this.otherCities.getTrafficColliders(this.currentCity);
+    for (const tc of trafficCols) {
       if (this.obbHit(x, z, v.yaw, h.hl, h.hw, tc.x, tc.z, tc.yaw, tc.hl, tc.hw)) return true;
     }
     return false;
   }
 
   private syncVehicleVisual(v: LiveVehicle): void {
-    v.visual.root.position.set(v.x, 0, v.z);
+    v.visual.root.position.set(v.x, v.city === 'riyadh' ? 0.11 : 0.04, v.z);
     v.visual.root.rotation.y = v.yaw;
   }
 
   /** Separate all overlapping cars near the player; bounce + damage. */
   private separateVehicles(): void {
-    const isPolice = (v: LiveVehicle) => this.policeVehicles.includes(v);
+    const isPolice = (v: LiveVehicle) => this.currentCity === 'riyadh' && this.policeVehicles.includes(v);
+    const cityTraffic = this.currentCity === 'riyadh'
+      ? this.cityLife.getTrafficColliders()
+      : this.otherCities.getTrafficColliders(this.currentCity);
     let activeImpact = 0;
     let activeHitX = 0;
     let activeHitZ = 0;
     let activeHitPolice = false;
 
     for (let iter = 0; iter < 3; iter++) {
-      // Live vehicles (player / police / parked) pairwise
+      // Live vehicles (player / police / parked) pairwise in active city
       for (let i = 0; i < this.vehicles.length; i++) {
         const a = this.vehicles[i];
+        if (a.city !== this.currentCity) continue;
         if (!isPolice(a) && a !== this.activeVehicle && Math.hypot(a.x - this.playerX, a.z - this.playerZ) > 80) continue;
         for (let j = i + 1; j < this.vehicles.length; j++) {
           const b = this.vehicles[j];
+          if (b.city !== this.currentCity) continue;
           const aMoves = a === this.activeVehicle || isPolice(a);
           const bMoves = b === this.activeVehicle || isPolice(b);
           if (!aMoves && !bMoves) continue; // parked vs parked: leave as placed
@@ -2603,28 +2877,30 @@ export class GameEngine {
                   activeHitZ = other.z;
                   activeHitPolice = isPolice(other);
                 }
-                // Bounce: kill velocity into the other car, keep sliding
+                // Bounce cleanly without violent rubber-banding, keep sliding
                 const vn = v.vx * nx + v.vz * nz;
                 if (vn < 0) {
-                  v.vx -= vn * nx * 1.35;
-                  v.vz -= vn * nz * 1.35;
+                  v.vx -= vn * nx * 1.12;
+                  v.vz -= vn * nz * 1.12;
                 }
-                v.speed *= 0.55;
+                v.speed *= 0.58;
               } else if (isPolice(v)) {
-                v.speed *= 0.5; // ramming pushes, never merges
+                v.speed *= 0.55; // ramming pushes, never merges
               }
             }
           }
         }
       }
 
-      // Player + police vs moving traffic cars (solid OBB, not a small circle)
-      const movers = [this.activeVehicle, ...this.policeVehicles].filter(
-        (v): v is LiveVehicle => !!v
-      );
+      // Player + police vs moving traffic cars (solid OBB in active city)
+      const movers: LiveVehicle[] = [];
+      if (this.activeVehicle && this.activeVehicle.city === this.currentCity) movers.push(this.activeVehicle);
+      if (this.currentCity === 'riyadh') {
+        for (const p of this.policeVehicles) movers.push(p);
+      }
       for (const v of movers) {
         const h = this.vehicleHalf(v);
-        for (const tc of this.cityLife.getTrafficColliders()) {
+        for (const tc of cityTraffic) {
           const hit = this.obbHit(v.x, v.z, v.yaw, h.hl, h.hw, tc.x, tc.z, tc.yaw, tc.hl, tc.hw);
           if (!hit) continue;
           const r = this.resolveCollisions(v.x + hit.nx * (hit.depth + 0.01), v.z + hit.nz * (hit.depth + 0.01), v.spec.width * 0.55, true);
@@ -2640,12 +2916,12 @@ export class GameEngine {
               }
               const vn = v.vx * hit.nx + v.vz * hit.nz;
               if (vn < 0) {
-                v.vx -= vn * hit.nx * 1.35;
-                v.vz -= vn * hit.nz * 1.35;
+                v.vx -= vn * hit.nx * 1.12;
+                v.vz -= vn * hit.nz * 1.12;
               }
-              v.speed *= 0.55;
+              v.speed *= 0.58;
             } else {
-              v.speed *= 0.5;
+              v.speed *= 0.55;
             }
           }
         }
@@ -2655,7 +2931,7 @@ export class GameEngine {
     if (this.activeVehicle) {
       this.playerX = this.activeVehicle.x;
       this.playerZ = this.activeVehicle.z;
-      if (activeImpact > 0) {
+      if (activeImpact > 1.2) {
         this.applyCrashDamage(this.activeVehicle, activeImpact, activeHitX, activeHitZ);
         if (activeImpact > 7 && this.ramCrimeCooldown <= 0) {
           this.ramCrimeCooldown = 6;
@@ -2663,10 +2939,20 @@ export class GameEngine {
         }
       }
     } else {
-      // On foot: never stand inside a car body
+      // On foot: never stand inside a parked or moving traffic car body
       for (const o of this.vehicles) {
+        if (o.city !== this.currentCity) continue;
         const oh = this.vehicleHalf(o);
         const hit = this.obbHit(this.playerX, this.playerZ, this.playerYaw, 0.42, 0.42, o.x, o.z, o.yaw, oh.hl, oh.hw);
+        if (hit) {
+          const r = this.resolveCollisions(this.playerX + hit.nx * (hit.depth + 0.01), this.playerZ + hit.nz * (hit.depth + 0.01), 0.45);
+          this.playerX = r.x;
+          this.playerZ = r.z;
+          this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
+        }
+      }
+      for (const tc of cityTraffic) {
+        const hit = this.obbHit(this.playerX, this.playerZ, this.playerYaw, 0.42, 0.42, tc.x, tc.z, tc.yaw, tc.hl, tc.hw);
         if (hit) {
           const r = this.resolveCollisions(this.playerX + hit.nx * (hit.depth + 0.01), this.playerZ + hit.nz * (hit.depth + 0.01), 0.45);
           this.playerX = r.x;
@@ -2729,13 +3015,15 @@ export class GameEngine {
       const focusZ = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
       this.nightFactor = this.sky.update(this.hourOfDay, focusX, focusZ, this.currentCity);
       if (this.cityBankCooldown > 0) this.cityBankCooldown = Math.max(0, this.cityBankCooldown - dt);
-      // RoomEnvironment IBL is constant-bright: fade it at night or the
-      // ground blows out to white. Day keeps rich car/glass reflections.
-      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.38, 0.06, this.nightFactor);
+      // RoomEnvironment IBL tuned so metallic clearcoat paint, chrome & glass gleam crisply
+      // while asphalt/desert ground stays rich and grounded.
+      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.56, 0.16, this.nightFactor);
       this.updateHeadlightSpot();
       this.updateInteriorLight();
       this.city.setNightFactor(this.nightFactor, this.elapsed);
       const w = this.weather.update(dt, focusX, focusZ, this.scene, this.sky.sunLight, this.sky.hemiLight);
+      this.currentRainIntensity = w.kind === 'rain' ? w.intensity : 0;
+      this.currentWeatherLabel = WEATHER_LABELS[w.kind];
       if (w.changed && this.screen === 'playing') {
         this.showToast(WEATHER_LABELS[w.changed], w.changed === 'rain' ? 'الشوارع صارت مبللة وتلمع' : w.changed === 'sandstorm' ? 'انتبه، الرؤية ضعيفة' : '', 'info');
       }
@@ -2781,6 +3069,7 @@ export class GameEngine {
           this.player.root.position.set(this.playerX, 0, this.playerZ);
           this.player.root.rotation.y = this.playerYaw;
           this.audio.playMissionComplete();
+          persistSave(this.save);
           this.showToast(`أهلاً بك في ${dm.name} ${dm.emoji}`, `${dm.airportName} — سياراتك تنتظرك بالمواقف!`, 'gold');
           this.pushSnapshot();
         }
@@ -2788,7 +3077,7 @@ export class GameEngine {
         this.updateGameplay(dt);
       }
 
-      this.otherCities.update(this.elapsed, this.currentCity, this.nightFactor);
+      this.otherCities.update(this.elapsed, this.currentCity, this.nightFactor, focusX, focusZ);
 
       // Animate traffic & pedestrians when in Riyadh
       if (this.currentCity === 'riyadh' && !this.flightState?.active) {
@@ -2806,11 +3095,34 @@ export class GameEngine {
         d.pivot.rotation.y = -d.openAmount * 1.45;
       }
 
-      // Update vehicle lights & police siren flashers
+      // Update vehicle lights, police siren flashers, openable doors & realistic suspension
       for (const v of this.vehicles) {
         const isBraking = v === this.activeVehicle && (this.keys['KeyS'] || this.keys['ArrowDown'] || this.keys['Space'] || this.touchInput.brake);
         v.visual.setLights(this.headlightsManual && v === this.activeVehicle, isBraking, this.nightFactor);
         v.visual.updateSpecial(this.elapsed);
+
+        if (v.doorAutoCloseAt > 0 && this.elapsed >= v.doorAutoCloseAt) {
+          v.doorOpenTarget = 0;
+          v.doorAutoCloseAt = 0;
+        }
+        if (Math.abs(v.doorOpenCurrent - v.doorOpenTarget) > 0.004) {
+          v.doorOpenCurrent = THREE.MathUtils.damp(v.doorOpenCurrent, v.doorOpenTarget, 8, dt);
+          v.visual.setDoorsOpen?.(v.doorOpenCurrent, v.doorOpenCurrent * 0.9);
+        }
+
+        // Real sprung chassis suspension: nose dive on braking, squat on accel, body roll on turns, road heave
+        const accelG = dt > 0.001 ? THREE.MathUtils.clamp((v.speed - v.prevSpeed) / dt / 18, -1.2, 1.2) : 0;
+        v.prevSpeed = v.speed;
+        const speedAbs = Math.abs(v.speed);
+        const isSoft = v.spec.category === 'luxury_suv_box' || v.spec.category === 'luxury_suv_sleek' || v.spec.category === 'expedition_suv' || v.spec.category === 'patrol_suv' || v.spec.category === 'family_mpv' || v.spec.category === 'pickup';
+        const rollScale = isSoft ? 0.075 : v.spec.category === 'wedge_verde' || v.spec.category === 'hyper_azraq' ? 0.022 : 0.042;
+        const pitchScale = isSoft ? 0.048 : 0.026;
+        const targetPitch = -accelG * pitchScale; // +speed accel => rear squat (-X), brake => nose dive (+X)
+        const targetRoll = -THREE.MathUtils.clamp(v.steerAngle * (speedAbs / 14), -1, 1) * rollScale;
+        v.suspPitch = THREE.MathUtils.damp(v.suspPitch, targetPitch, 9, dt);
+        v.suspRoll = THREE.MathUtils.damp(v.suspRoll, targetRoll, 8, dt);
+        const heave = speedAbs > 0.6 ? Math.sin(this.elapsed * (8 + speedAbs * 0.35) + v.uid) * Math.min(0.02, speedAbs * 0.0009) : 0;
+        v.visual.updateSuspension?.(v.suspPitch, v.suspRoll, heave);
       }
 
       // Update mission / waypoint 3D beacon
@@ -2889,6 +3201,30 @@ export class GameEngine {
     let isSprinting = false;
     let slipAmount = 0;
 
+    if (this.fineCooldown > 0) this.fineCooldown = Math.max(0, this.fineCooldown - dt);
+
+    if (this.ridingWithId) {
+      const rp = this.remotePlayers.get(this.ridingWithId);
+      if (!rp || !rp.state.driving) {
+        this.exitRideAlong();
+      } else {
+        this.playerX = rp.char.root.position.x;
+        this.playerZ = rp.char.root.position.z;
+        this.playerY = rp.char.root.position.y;
+        this.playerYaw = rp.char.root.rotation.y;
+        this.player.root.position.set(this.playerX, this.playerY, this.playerZ);
+        this.player.root.rotation.y = this.playerYaw;
+        this.interactPrompt = {
+          type: 'ride_friend',
+          label: `انزل من سيارة ${rp.state.name}`,
+          sublabel: 'راكب حالياً',
+          targetId: this.ridingWithId,
+        };
+      }
+      this.audio.update(dt, false, null, 0, 0, false, false, false, false, this.currentRainIntensity);
+      return;
+    }
+
     if (this.activeVehicle) {
       const v = this.activeVehicle;
       const spec = v.spec;
@@ -2901,53 +3237,117 @@ export class GameEngine {
       if (this.keys['KeyD'] || this.keys['ArrowRight']) steerInput += 1;
       steerInput = THREE.MathUtils.clamp(steerInput, -1, 1);
 
-      const damage01 = this.vehicleDamageOf(spec.id) / 100;
-      // Damage must never trap the car at ~50 km/h in 2nd gear («ما تعشق
-      // غير الثاني»): even at 100% damage it keeps 55% of top speed and
-      // keeps shifting up through all gears; repair restores the rest.
-      const maxSpeedMs = (spec.topSpeed / 3.6) * (1 - damage01 * 0.6); // 100% damage crawls at 40% — repair at workshop
+      // Real tuning upgrades from Garage/Shop
+      const upgrades = this.save.ownedUpgrades;
+      const speedBoost = (upgrades.includes('turbo_kit') ? 1.14 : 1) * (upgrades.includes('upgrade_engine') ? 1.12 : 1);
+      const brakeBoost = upgrades.includes('upgrade_brakes') ? 1.25 : 1;
+      const fuelEcon = upgrades.includes('upgrade_tank') ? 0.58 : 1;
 
-      if (throttle) {
-        // Acceleration tapers near top speed but never stops before it.
-        const taper = 1 - Math.pow(Math.min(1, Math.max(0, v.speed) / Math.max(1, maxSpeedMs)), 2) * 0.55;
-        v.speed += spec.physicsAccel * (1 - damage01 * 0.4) * taper * dt * (this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] ? 0.35 + this.padThrottle * 0.65 : 1);
-      } else if (brakeOrRev) {
-        if (v.speed > 1.2) {
-          v.speed -= spec.physicsBrake * dt;
-        } else {
-          v.speed -= spec.physicsAccel * 0.55 * dt; // Reverse
+      const damage01 = this.vehicleDamageOf(spec.id) / 100;
+      const maxSpeedMs = ((spec.topSpeed * speedBoost) / 3.6) * (1 - damage01 * 0.6); // 100% damage crawls at 40%
+
+      // Real fuel consumption per vehicle (0..100)
+      if (!this.save.vehicleFuel) this.save.vehicleFuel = {};
+      let curFuel = this.fuelOf(spec.id);
+      if (throttle && curFuel > 0) {
+        const burnRate = (spec.engineType === 'v12' ? 0.55 : spec.engineType === 'v8' ? 0.45 : 0.34) * fuelEcon;
+        curFuel = Math.max(0, curFuel - burnRate * dt * (0.4 + Math.min(1, Math.abs(v.speed) / 35)));
+        this.save.vehicleFuel[spec.id] = curFuel;
+        this.fuelSaveAccum += dt;
+        if (this.fuelSaveAccum >= 4) {
+          this.fuelSaveAccum = 0;
+          persistSave(this.save);
+        }
+        if (curFuel < 15 && !this.lowFuelWarned) {
+          this.lowFuelWarned = true;
+          this.showToast('البنزين قرب يخلص ⛽', 'توجّه لأقرب محطة بنزين لتعبئة التانكي', 'gold');
+        }
+      }
+
+      const hasFuel = curFuel > 0.2;
+      if (throttle && hasFuel) {
+        // Gradual natural acceleration tapering smoothly toward top speed.
+        const speedRatio = Math.min(1, Math.max(0, v.speed) / Math.max(1, maxSpeedMs));
+        const taper = 1 - Math.pow(speedRatio, 1.8) * 0.58;
+        const pedalScale = this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] && !this.keys['ArrowUp']
+          ? 0.35 + this.padThrottle * 0.65
+          : 1;
+        // If reversing while pressing gas, brake smoothly to forward first.
+        const accelMul = v.speed < -0.4 ? 1.55 : 1;
+        v.speed += spec.physicsAccel * accelMul * speedBoost * (1 - damage01 * 0.4) * taper * dt * pedalScale;
+      } else if (brakeOrRev && (hasFuel || v.speed > 0.8)) {
+        if (v.speed > 0.8) {
+          // Firm progressive braking to bring the car to a crisp halt.
+          v.speed = Math.max(0, v.speed - spec.physicsBrake * 1.15 * brakeBoost * dt);
+        } else if (hasFuel) {
+          v.speed -= spec.physicsAccel * 0.52 * dt; // Smooth reverse gear
         }
       } else {
-        // Natural rolling resistance
-        v.speed *= Math.exp(-0.85 * dt);
+        // Natural engine braking & rolling resistance that brings the car to a FULL stop!
+        v.speed *= Math.exp(-2.3 * dt);
+        if (Math.abs(v.speed) < 0.35) {
+          v.speed = 0;
+          v.vx = 0;
+          v.vz = 0;
+        }
+      }
+      if (!hasFuel && throttle && this.fineCooldown <= 0) {
+        this.fineCooldown = 5;
+        this.showToast('خلص البنزين! ⛽', 'انزل أو روح محطة البنزين لتعبئة السيارة', 'gold');
+      }
+
+      // Speeding traffic fine when blazing > 145 km/h near a patrol car in Riyadh
+      const speedNowKmh = Math.abs(v.speed) * 3.6;
+      if (this.currentCity === 'riyadh' && speedNowKmh > 145 && this.fineCooldown <= 0) {
+        for (const pc of this.policeVehicles) {
+          if (pc === v) continue;
+          if (Math.hypot(pc.x - v.x, pc.z - v.z) < 42) {
+            this.fineCooldown = 14;
+            const fine = 350;
+            this.save.trafficFines = (this.save.trafficFines ?? 0) + fine;
+            persistSave(this.save);
+            this.addCrime(1);
+            this.showToast('مخالفة سرعة 🚔', `سُجلت مخالفة ${fine} عملة — ادفعها بمركز الشرطة`, 'gold');
+            break;
+          }
+        }
       }
 
       if (handbrake) {
-        v.speed *= Math.exp(-2.8 * dt);
+        v.speed *= Math.exp(-4.2 * dt);
+        if (Math.abs(v.speed) < 0.3) {
+          v.speed = 0;
+          v.vx = 0;
+          v.vz = 0;
+        }
       }
 
       v.speed = THREE.MathUtils.clamp(v.speed, -8.3, maxSpeedMs); // reverse capped ~30 km/h
 
-      // Steering visual & yaw rate scaled smoothly by velocity.
-      // Wheel eases back to center gently; turning calms down at high
-      // speed so the stick never feels twitchy/overstrong («اللف قوي»).
+      // Frame-rate independent smooth steering with crisp cornering and zero reverse-flip jitter.
       const targetSteer = -steerInput * 0.48;
-      const steerEase = steerInput === 0 ? 6 : 9;
-      v.steerAngle = THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * steerEase));
-      const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 8, throttle || brakeOrRev ? 0.32 : 0, 1);
-      const highSpeedCalm = 1 / (1 + Math.abs(v.speed) / 30); // ~1 slow, ~0.5 at 108 km/h
-      const turnDir = v.speed >= -0.1 ? 1 : -1;
-      const yawRate = -steerInput * spec.physicsTurn * (1 - damage01 * 0.3) * speedFactor * highSpeedCalm * turnDir * (handbrake ? 1.38 : 1);
+      v.steerAngle = THREE.MathUtils.damp(v.steerAngle, targetSteer, steerInput === 0 ? 7.5 : 10.5, dt);
+      const absSpeed = Math.abs(v.speed);
+      const speedFactor = absSpeed < 0.08 && !throttle && !brakeOrRev
+        ? 0
+        : THREE.MathUtils.clamp(absSpeed / 5.5, 0, 1);
+      const highSpeedCalm = 1 / (1 + absSpeed / 38); // responsive in corners, calm on highways
+      const turnDir = THREE.MathUtils.clamp(v.speed / 1.4, -1, 1);
+      const yawRate = -steerInput * spec.physicsTurn * (1 - damage01 * 0.3) * speedFactor * highSpeedCalm * turnDir * (handbrake ? 1.32 : 1);
       v.yaw += yawRate * dt;
 
-      // Subtle lateral drift grip physics
+      // Smooth frame-rate independent lateral grip physics (no jitter/drifting on stop)
       const forwardX = Math.sin(v.yaw);
       const forwardZ = Math.cos(v.yaw);
       const targetVx = forwardX * v.speed;
       const targetVz = forwardZ * v.speed;
-      const grip = handbrake ? 2.4 : spec.physicsGrip;
-      v.vx = THREE.MathUtils.lerp(v.vx, targetVx, Math.min(1, grip * dt));
-      v.vz = THREE.MathUtils.lerp(v.vz, targetVz, Math.min(1, grip * dt));
+      const grip = handbrake ? 2.8 : spec.physicsGrip;
+      v.vx = THREE.MathUtils.damp(v.vx, targetVx, grip, dt);
+      v.vz = THREE.MathUtils.damp(v.vz, targetVz, grip, dt);
+      if (v.speed === 0 && Math.hypot(v.vx, v.vz) < 0.15) {
+        v.vx = 0;
+        v.vz = 0;
+      }
 
       slipAmount = Math.hypot(v.vx - targetVx, v.vz - targetVz) / 9;
 
@@ -3018,16 +3418,20 @@ export class GameEngine {
       }
 
       if (res.hit) {
-        this.applyCrashDamage(v, Math.abs(v.speed), res.x, res.z);
-        v.speed *= 0.72;
-        v.vx *= 0.72;
-        v.vz *= 0.72;
+        if (Math.abs(v.speed) > 1.5) {
+          this.applyCrashDamage(v, Math.abs(v.speed), res.x, res.z);
+        }
+        v.speed *= 0.68;
+        v.vx *= 0.68;
+        v.vz *= 0.68;
       }
 
-      v.x = res.x;
-      v.z = res.z;
+      const cityMeta = CITIES[this.currentCity];
+      const pad = 20;
+      v.x = THREE.MathUtils.clamp(res.x, cityMeta.centerX - cityMeta.halfSize + pad, cityMeta.centerX + cityMeta.halfSize - pad);
+      v.z = THREE.MathUtils.clamp(res.z, cityMeta.centerZ - cityMeta.halfSize + pad, cityMeta.centerZ + cityMeta.halfSize - pad);
       v.wheelSpin += v.speed * dt * 2.2;
-      v.visual.root.position.set(v.x, 0, v.z);
+      v.visual.root.position.set(v.x, v.city === 'riyadh' ? 0.11 : 0.04, v.z);
       v.visual.root.rotation.y = v.yaw;
       v.visual.updateWheels(v.steerAngle, v.wheelSpin);
 
@@ -3113,15 +3517,16 @@ export class GameEngine {
         this.isGrounded = true;
       }
 
-      // Solid bodies for ALL characters: player cannot walk through anyone
+      // Solid bodies for ALL characters in the active city: player cannot walk through anyone
       {
-        const npcs = [
-          ...this.neighbors.map((n) => ({ x: n.x, z: n.z })),
-          ...this.officers.map((o) => ({ x: o.x, z: o.z })),
-          ...this.bots.getPositions(),
-          ...this.cityLife.getPedestrianPositions(),
-          ...(this.currentCity !== 'riyadh' ? this.otherCities.getNpcPositions() : []),
-        ];
+        const npcs = this.currentCity === 'riyadh'
+          ? [
+              ...this.neighbors.map((n) => ({ x: n.x, z: n.z })),
+              ...this.officers.map((o) => ({ x: o.x, z: o.z })),
+              ...this.bots.getPositions(),
+              ...this.cityLife.getPedestrianPositions(),
+            ]
+          : this.otherCities.getNpcPositions();
         for (const n of npcs) {
           const dx = this.playerX - n.x;
           const dz = this.playerZ - n.z;
@@ -3217,7 +3622,8 @@ export class GameEngine {
       isMovingOnFoot,
       isSprinting,
       !!this.insideBusinessName,
-      false
+      false,
+      this.currentRainIntensity
     );
   }
 
@@ -3267,9 +3673,57 @@ export class GameEngine {
         }
       }
     }
+    // Gas station, Hospital & Police Station (accessible both driving & on foot!)
+    if (this.currentCity === 'riyadh') {
+      for (const b of BUSINESSES) {
+        const d = Math.hypot(this.playerX - b.x, this.playerZ - b.z);
+        if (b.category === 'gas_station' && d < 24) {
+          this.interactPrompt = {
+            type: 'fuel',
+            label: 'عبّي بنزين ⛽',
+            sublabel: `مستوى الوقود الحالي: ${Math.round(this.fuelOf(this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId))}%`,
+            targetId: b.id,
+          };
+          return;
+        }
+        if (b.category === 'hospital' && d < 24) {
+          this.interactPrompt = {
+            type: 'hospital_heal',
+            label: 'مستشفى الرياض 🏥',
+            sublabel: this.playerHp < 100 ? 'علاج فوري وإعادة الصحة ١٠٠٪' : 'صحتك ممتازة',
+            targetId: b.id,
+          };
+          return;
+        }
+        if (b.category === 'police_station' && d < 24) {
+          const fines = Math.round(this.save.trafficFines ?? 0);
+          this.interactPrompt = {
+            type: 'police_fines',
+            label: 'مركز شرطة الرياض 🚔',
+            sublabel: fines > 0 ? `سداد المخالفات: ${fines.toLocaleString()} عملة` : 'سجلك المروري نظيف',
+            targetId: b.id,
+          };
+          return;
+        }
+      }
+    }
     if (this.activeVehicle) {
       this.interactPrompt = null;
       return;
+    }
+
+    // Ride along as passenger with a driving friend nearby!
+    for (const [peerId, rp] of this.remotePlayers) {
+      if (!rp.state.driving) continue;
+      if (Math.hypot(this.playerX - rp.char.root.position.x, this.playerZ - rp.char.root.position.z) < 6.8) {
+        this.interactPrompt = {
+          type: 'ride_friend',
+          label: `اركب مع ${rp.state.name} 🚗`,
+          sublabel: 'الركوب المشترك مع صديقك',
+          targetId: peerId,
+        };
+        return;
+      }
     }
 
     // Interior mission task: must be INSIDE the building on foot.
@@ -3467,7 +3921,10 @@ export class GameEngine {
     }
 
     if (this.screen === 'garage') {
-      const targetCar = this.vehicles.find((v) => v.spec.id === this.save.selectedVehicleId) ?? this.vehicles[0];
+      const targetCar =
+        this.vehicles.find((v) => v.spec.id === this.save.selectedVehicleId && v.city === this.currentCity) ??
+        this.vehicles.find((v) => v.city === this.currentCity) ??
+        this.vehicles[0];
       if (!this.isDraggingLook) this.garageOrbitAngle += dt * 0.35;
       const dist = Math.max(7.2, targetCar.spec.length * 1.55);
       _camDesired.set(
@@ -3511,17 +3968,21 @@ export class GameEngine {
       this.player.root.visible = this.cameraMode !== 'hood';
     }
 
+    // Compute shake offset cleanly so it never fights the camera damping lerp!
+    let shakeX = 0;
+    let shakeY = 0;
     if (this.camShake > 0.01) {
-      this.camera.position.x += (Math.random() - 0.5) * this.camShake * 0.9;
-      this.camera.position.y += (Math.random() - 0.5) * this.camShake * 0.6;
-      this.camShake *= Math.exp(-6 * dt);
+      shakeX = (Math.random() - 0.5) * this.camShake * 0.7;
+      shakeY = (Math.random() - 0.5) * this.camShake * 0.45;
+      this.camShake *= Math.exp(-7.5 * dt);
     }
+
     let targetFov = this.baseFov;
     if (this.activeVehicle && this.cameraMode === 'hood') {
       const hx = fx + Math.sin(baseYaw) * (this.activeVehicle.spec.length * 0.28);
       const hz = fz + Math.cos(baseYaw) * (this.activeVehicle.spec.length * 0.28);
       const hy = this.activeVehicle.spec.height * 0.88 + 0.14;
-      this.camera.position.set(hx, hy, hz);
+      this.camera.position.set(hx + shakeX * 0.25, hy + shakeY * 0.25, hz);
       _camTarget.set(hx + Math.sin(baseYaw) * 28, hy - 0.18, hz + Math.cos(baseYaw) * 28);
       this.camera.lookAt(_camTarget);
       targetFov = this.baseFov + 6 + Math.min(12, Math.abs(this.activeVehicle.speed) * 0.18);
@@ -3531,8 +3992,8 @@ export class GameEngine {
       const ceil = this.interiorCeilingY();
       if (ceil !== null) desiredY = Math.min(desiredY, ceil);
       _camDesired.set(fx, desiredY, fz + (this.activeVehicle ? 10 : 6));
-      this.camera.position.lerp(_camDesired, Math.min(1, dt * 6));
-      _camTarget.set(fx, fy, fz);
+      this.camera.position.lerp(_camDesired, 1 - Math.exp(-6.5 * dt));
+      _camTarget.set(fx + shakeX * 0.3, fy + shakeY * 0.3, fz);
       this.camera.lookAt(_camTarget);
     } else if (this.cameraMode === 'cinematic') {
       const ang = this.elapsed * 0.38;
@@ -3545,13 +4006,11 @@ export class GameEngine {
         fx + Math.sin(ang) * dist, desiredY, fz + Math.cos(ang) * dist
       );
       _camDesired.set(safe.x, safe.y, safe.z);
-      this.camera.position.lerp(_camDesired, Math.min(1, dt * 3.5));
+      this.camera.position.lerp(_camDesired, 1 - Math.exp(-4.0 * dt));
       _camTarget.set(fx, fy, fz);
       this.camera.lookAt(_camTarget);
     } else {
-      // Same camera inside shops as outside: entering an interior must NOT
-      // change the distance/angle. Wall avoidance below only shortens the
-      // boom smoothly when a wall is actually in the way.
+      // Smooth rear exterior chase camera with active-city building avoidance.
       const dist = this.activeVehicle
         ? this.cameraMode === 'far'
           ? 14.5
@@ -3560,15 +4019,20 @@ export class GameEngine {
       const yaw = this.activeVehicle ? baseYaw + this.camYawOffset : this.walkCamYaw;
       const camX = fx - Math.sin(yaw) * Math.cos(this.camPitch) * dist;
       const camZ = fz - Math.cos(yaw) * Math.cos(this.camPitch) * dist;
-      let camY = Math.max(1.8, fy + Math.sin(this.camPitch) * dist + (this.activeVehicle ? 1.0 : 0.4));
-      // Inside a shop keep the same camera, just never poke through the ceiling.
+      let camY = Math.max(2.0, fy + Math.sin(this.camPitch) * dist + (this.activeVehicle ? 1.15 : 0.4));
       const ceil = this.interiorCeilingY();
       if (ceil !== null) camY = Math.min(camY, ceil);
 
       const safe = this.pullCameraFromBuildings(fx, fy, fz, camX, camY, camZ);
       _camDesired.set(safe.x, safe.y, safe.z);
-      this.camera.position.lerp(_camDesired, Math.min(1, dt * 7.5));
-      _camTarget.set(fx, fy, fz);
+      // Frame-rate independent smooth follow that stays steady during sharp turns
+      const followRate = this.activeVehicle ? 8.2 : 9.5;
+      this.camera.position.lerp(_camDesired, 1 - Math.exp(-followRate * dt));
+      _camTarget.set(
+        fx + (this.activeVehicle ? Math.sin(baseYaw) * 1.4 : 0) + shakeX * 0.45,
+        fy + shakeY * 0.35,
+        fz + (this.activeVehicle ? Math.cos(baseYaw) * 1.4 : 0)
+      );
       this.camera.lookAt(_camTarget);
 
       if (this.activeVehicle) {
@@ -3577,7 +4041,7 @@ export class GameEngine {
     }
 
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 6));
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6, dt);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -3609,7 +4073,12 @@ export class GameEngine {
     const dz = cz - oz;
     let bestT = 1;
     let hitMaxY = 0;
-    for (const b of this.city.collidersBox) {
+    // Check the active city's buildings so the camera never clips inside towers
+    // in Riyadh, Jeddah, Dubai, or Kuwait.
+    const activeBoxes = this.currentCity === 'riyadh'
+      ? this.city.collidersBox
+      : this.otherCities.colliders[this.currentCity];
+    for (const b of activeBoxes) {
       if (!b.isBuilding || b.vehicleOnly) continue;
       // Segment vs AABB (slab test), box padded slightly, top at maxY.
       const pad = 0.35;
@@ -3737,6 +4206,11 @@ export class GameEngine {
       arrestProgress: Math.min(1, this.arrestTimer / 2.5),
       playerHp: Math.round(this.playerHp),
       vehicleDamage: this.vehicleDamageOf(this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId),
+      fuel: Math.round(this.fuelOf(this.activeVehicle ? this.activeVehicle.spec.id : this.save.selectedVehicleId)),
+      trafficFines: Math.round(this.save.trafficFines ?? 0),
+      weatherLabel: this.currentWeatherLabel,
+      ridingWithName: this.ridingWithId ? this.remotePlayers.get(this.ridingWithId)?.state.name ?? null : null,
+      chatMessages: this.chatMessages.slice(-20),
       weapon: this.weapon,
       weaponVisible: this.save.settings.showWeapon,
       ownedHouse: !!this.save.ownedHouse,

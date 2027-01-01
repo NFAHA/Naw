@@ -25,10 +25,19 @@ interface GarageModalProps {
   onSelectOrBuy: (vehicleId: string) => void;
   onPaint: (vehicleId: string, hex: string) => void;
   onDriveNow: (vehicleId: string) => void;
+  onBuyUpgrade?: (id: string, price: number, label: string, xp: number) => void;
+  onToggleDoors?: (vehicleId: string) => void;
   onClose: () => void;
 }
 
-export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, onClose }: GarageModalProps) {
+const GARAGE_TUNING = [
+  { id: 'upgrade_engine', label: 'محرك +12%', price: 3500, xp: 600 },
+  { id: 'turbo_kit', label: 'تيربو +14%', price: 3200, xp: 520 },
+  { id: 'upgrade_brakes', label: 'فرامل +25%', price: 2200, xp: 400 },
+  { id: 'upgrade_tank', label: 'تانكي موفّر', price: 1800, xp: 350 },
+];
+
+export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, onBuyUpgrade, onToggleDoors, onClose }: GarageModalProps) {
   const selected = VEHICLE_SPECS.find((v) => v.id === save.selectedVehicleId) ?? VEHICLE_SPECS[0];
   const isUnlocked = save.unlockedVehicles.includes(selected.id);
   const currentHex = save.vehicleColors[selected.id] ?? selected.defaultColor;
@@ -118,29 +127,60 @@ export function GarageModal({ save, coins, onSelectOrBuy, onPaint, onDriveNow, o
           </div>
         </div>
 
-        {/* Compact Paint & Performance Bar */}
-        <div className="bg-[#070f1e]/92 border border-[#facc15]/40 rounded-2xl p-2.5 sm:p-3 shadow-2xl flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 max-w-[680px]">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 ml-1 shrink-0">اللون</span>
-            {PAINT_SWATCHES.map((sw) => (
-              <button
-                key={sw.id}
-                onClick={() => onPaint(selected.id, sw.hex)}
-                title={sw.name}
-                className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full shrink-0 border-2 transition-transform cursor-pointer ${
-                  currentHex.toLowerCase() === sw.hex.toLowerCase()
-                    ? 'border-[#facc15] scale-110'
-                    : 'border-white/25 hover:scale-105'
-                }`}
-                style={{ backgroundColor: sw.hex }}
-              />
-            ))}
+        {/* Compact Paint, Performance & Tuning Bar */}
+        <div className="bg-[#070f1e]/92 border border-[#facc15]/40 rounded-2xl p-2.5 sm:p-3 shadow-2xl flex flex-col gap-2 max-w-[680px]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 ml-1 shrink-0">اللون</span>
+              {PAINT_SWATCHES.map((sw) => (
+                <button
+                  key={sw.id}
+                  onClick={() => onPaint(selected.id, sw.hex)}
+                  title={sw.name}
+                  className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full shrink-0 border-2 transition-transform cursor-pointer ${
+                    currentHex.toLowerCase() === sw.hex.toLowerCase()
+                      ? 'border-[#facc15] scale-110'
+                      : 'border-white/25 hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: sw.hex }}
+                />
+              ))}
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <StatBar label="السرعة" value={Math.min(100, Math.round((selected.topSpeed / 360) * 100))} text={`${selected.topSpeed}`} />
+              <StatBar label="التسارع" value={selected.acceleration} />
+              <StatBar label="الثبات" value={selected.handling} />
+              {onToggleDoors && (
+                <button
+                  onClick={() => onToggleDoors(selected.id)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#14233d] hover:bg-[#1e3358] border border-sky-400/50 text-sky-200 text-[10px] font-display font-bold whitespace-nowrap cursor-pointer active:scale-95"
+                >
+                  الأبواب 🚪
+                </button>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <StatBar label="السرعة" value={Math.min(100, Math.round((selected.topSpeed / 360) * 100))} text={`${selected.topSpeed}`} />
-            <StatBar label="التسارع" value={selected.acceleration} />
-            <StatBar label="الثبات" value={selected.handling} />
-          </div>
+          {onBuyUpgrade && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pt-1.5 border-t border-white/10">
+              <span className="text-[10px] font-bold text-[#facc15] ml-1 shrink-0">التعديل:</span>
+              {GARAGE_TUNING.map((u) => {
+                const owned = save.ownedUpgrades.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    onClick={() => onBuyUpgrade(u.id, u.price, u.label, u.xp)}
+                    className={`px-2.5 py-1 rounded-lg border text-[10px] font-display font-bold whitespace-nowrap shrink-0 cursor-pointer transition ${
+                      owned
+                        ? 'bg-emerald-600/30 border-emerald-400/60 text-emerald-200'
+                        : 'bg-[#0e1b33] hover:bg-[#facc15] hover:text-[#070f1e] border-[#facc15]/40 text-white'
+                    }`}
+                  >
+                    {owned ? `✓ ${u.label}` : `${u.label} · $${u.price.toLocaleString()}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -1142,8 +1182,11 @@ export function SettingsModal({
 
 /* ==================== SHOP ==================== */
 const SHOP_ITEMS = [
+  { id: 'upgrade_engine', name: 'ترقية المحرك والتيربو', desc: 'تزيد السرعة القصوى والتسارع بنسبة 12% فعلياً في كل السيارات.', price: 3500, xp: 600 },
+  { id: 'turbo_kit', name: 'طقم تيربو مزدوج', desc: 'قوة دفع إضافية +14% على السرعة والتسارع في طريق الملك فهد.', price: 3200, xp: 520 },
+  { id: 'upgrade_brakes', name: 'فرامل رياضية عالية', desc: 'تقوّي التوقف والتحكم بنسبة 25% للفرملة الآمنة داخل المدينة.', price: 2200, xp: 400 },
+  { id: 'upgrade_tank', name: 'تانكي بنزين موفّر', desc: 'يقلل استهلاك الوقود بنسبة 42% لرحلات أطول بين المحطات.', price: 1800, xp: 350 },
   { id: 'shawarma_combo', name: 'كومبو شاورما بيج الملكي', desc: 'صاج مقرمش زيادة + ثوم + كرك نعناع يعطيك طاقة.', price: 150, xp: 180 },
-  { id: 'turbo_kit', name: 'طقم تيربو مزدوج', desc: 'قوّي حضورك في الشارع على طريق الملك فهد.', price: 3200, xp: 520 },
   { id: 'gold_rims', name: 'جنوط ذهبية صحراوية', desc: 'جنوط فاخرة مصممة خصيصاً لشوارع الرياض.', price: 4500, xp: 650 },
   { id: 'vip_boulevard', name: 'بطاقة كبار الشخصيات لبوليفارد الرياض', desc: 'دخول فوري لأهم فعاليات المدينة.', price: 6000, xp: 900 },
   { id: 'najd_coffee', name: 'قهوة الدرعية الفاخرة', desc: 'علبة قهوة سعودية فاخرة لسواقة آخر الليل.', price: 350, xp: 240 },

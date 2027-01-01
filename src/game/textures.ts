@@ -339,13 +339,13 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   }
   const bladeGreens = ['#57a64b', '#3f8f42', '#6fbf57', '#2f7a38', '#86cc68', '#4c9a4a'];
   gctx.lineCap = 'round';
-  for (let i = 0; i < 15000; i++) {
+  for (let i = 0; i < 5500; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const h = 7 + Math.random() * 13;
-    const lean = (Math.random() - 0.5) * 7;
+    const h = 8 + Math.random() * 14;
+    const lean = (Math.random() - 0.5) * 8;
     gctx.strokeStyle = bladeGreens[(Math.random() * bladeGreens.length) | 0];
-    gctx.lineWidth = 1.4 + Math.random() * 1.3;
+    gctx.lineWidth = 1.9 + Math.random() * 1.6;
     gctx.beginPath();
     gctx.moveTo(x, y);
     gctx.quadraticCurveTo(x + lean * 0.4, y - h * 0.6, x + lean, y - h);
