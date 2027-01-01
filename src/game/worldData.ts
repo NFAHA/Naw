@@ -505,9 +505,9 @@ export const DRIVEWAYS: Array<{
   roadX: number; roadZ: number; mouthX: number; mouthZ: number; bayX: number; bayZ: number;
 }> = [
   // ورشة التصليح: east-side driveway from King Fahd Road
-  { id: 'dw_workshop_west', businessId: 'workshop_west', minX: -41, maxX: -15, minZ: 59.5, maxZ: 72.5, roadX: 0, roadZ: 66, mouthX: -16, mouthZ: 66, bayX: -34, bayZ: 66 },
+  { id: 'dw_workshop_west', businessId: 'workshop_west', minX: -41, maxX: -14, minZ: 56.5, maxZ: 75.5, roadX: 0, roadZ: 66, mouthX: -15, mouthZ: 66, bayX: -35, bayZ: 66 },
   // ورشة الشرق: front driveway from South Avenue
-  { id: 'dw_workshop_east', businessId: 'workshop_east', minX: 109.5, maxX: 122.5, minZ: 120, maxZ: 151, roadX: 116, roadZ: 160, mouthX: 116, mouthZ: 150, bayX: 116, bayZ: 128 },
+  { id: 'dw_workshop_east', businessId: 'workshop_east', minX: 106.5, maxX: 125.5, minZ: 120, maxZ: 151, roadX: 116, roadZ: 160, mouthX: 116, mouthZ: 150, bayX: 116, bayZ: 128 },
   // محطة البنزين: front forecourt from South Avenue
   { id: 'dw_fuelpoint', businessId: 'fuelpoint', minX: -124, maxX: -108, minZ: 121, maxZ: 151, roadX: -116, roadZ: 160, mouthX: -116, mouthZ: 150, bayX: -116, bayZ: 129 },
   // أبيكس قراج: apron from Tahlia Street

@@ -610,7 +610,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     spawnPedestrian({
       mode: 'cross', axis: 'x', fixed: i % 2 === 0 ? 20.2 : -20.2,
       start: i % 2 === 0 ? -19.6 : 19.6, minPos: -19.6, maxPos: 19.6,
-      dir: i % 2 === 0 ? 1 : -1, speed: 4.3 + (i % 3) * 0.25,
+      dir: i % 2 === 0 ? 1 : -1, speed: 1.9 + (i % 3) * 0.15,
       thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++,
     });
   }
@@ -619,7 +619,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     spawnPedestrian({
       mode: 'cross', axis: 'z', fixed: i % 2 === 0 ? 20.2 : -20.2,
       start: i % 2 === 0 ? 19.6 : -19.6, minPos: -19.6, maxPos: 19.6,
-      dir: i % 2 === 0 ? -1 : 1, speed: 4.3 + (i % 3) * 0.25,
+      dir: i % 2 === 0 ? -1 : 1, speed: 1.9 + (i % 3) * 0.15,
       thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++,
     });
   }
@@ -648,8 +648,8 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   // Crosswalks at ±160 intersections (signal-timed like the main one)
   for (const inter of [[160, 0], [-160, 0], [0, 160], [0, -160], [160, 160], [-160, -160]] as const) {
     for (let i = 0; i < 3; i++) {
-      spawnPedestrian({ mode: 'cross', axis: 'x', fixed: inter[1] + (i % 2 ? 20.2 : -20.2), start: inter[0] + (i % 2 ? -19.6 : 19.6), minPos: inter[0] - 19.6, maxPos: inter[0] + 19.6, dir: i % 2 ? 1 : -1, speed: 4.3, thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++ });
-      spawnPedestrian({ mode: 'cross', axis: 'z', fixed: inter[0] + (i % 2 ? -20.2 : 20.2), start: inter[1] + (i % 2 ? 19.6 : -19.6), minPos: inter[1] - 19.6, maxPos: inter[1] + 19.6, dir: i % 2 ? -1 : 1, speed: 4.3, thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++ });
+      spawnPedestrian({ mode: 'cross', axis: 'x', fixed: inter[1] + (i % 2 ? 20.2 : -20.2), start: inter[0] + (i % 2 ? -19.6 : 19.6), minPos: inter[0] - 19.6, maxPos: inter[0] + 19.6, dir: i % 2 ? 1 : -1, speed: 1.95, thobe: i % 3 === 0, abaya: i % 3 === 1, shemagh: i % 4 === 0, idx: idx++ });
+      spawnPedestrian({ mode: 'cross', axis: 'z', fixed: inter[0] + (i % 2 ? -20.2 : 20.2), start: inter[1] + (i % 2 ? 19.6 : -19.6), minPos: inter[1] - 19.6, maxPos: inter[1] + 19.6, dir: i % 2 ? -1 : 1, speed: 1.95, thobe: i % 3 === 1, abaya: i % 3 === 2, shemagh: i % 5 === 0, idx: idx++ });
     }
   }
 

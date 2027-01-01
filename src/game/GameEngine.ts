@@ -3268,7 +3268,7 @@ export class GameEngine {
       if (throttle && hasFuel) {
         // Gradual natural acceleration tapering smoothly toward top speed.
         const speedRatio = Math.min(1, Math.max(0, v.speed) / Math.max(1, maxSpeedMs));
-        const taper = 1 - Math.pow(speedRatio, 1.8) * 0.58;
+        const taper = 1 - Math.pow(speedRatio, 1.6) * 0.78; // strong taper: fast launch, slow climb to top speed
         const pedalScale = this.padThrottle > 0.12 && !this.touchInput.throttle && !this.keys['KeyW'] && !this.keys['ArrowUp']
           ? 0.35 + this.padThrottle * 0.65
           : 1;
@@ -3278,13 +3278,13 @@ export class GameEngine {
       } else if (brakeOrRev && (hasFuel || v.speed > 0.8)) {
         if (v.speed > 0.8) {
           // Firm progressive braking to bring the car to a crisp halt.
-          v.speed = Math.max(0, v.speed - spec.physicsBrake * 1.15 * brakeBoost * dt);
+          v.speed = Math.max(0, v.speed - spec.physicsBrake * brakeBoost * dt);
         } else if (hasFuel) {
           v.speed -= spec.physicsAccel * 0.52 * dt; // Smooth reverse gear
         }
       } else {
         // Natural engine braking & rolling resistance that brings the car to a FULL stop!
-        v.speed *= Math.exp(-2.3 * dt);
+        v.speed *= Math.exp(-0.45 * dt); if (Math.abs(v.speed)>0) v.speed -= Math.sign(v.speed)*Math.min(Math.abs(v.speed), 0.7*dt); // gentle coast
         if (Math.abs(v.speed) < 0.35) {
           v.speed = 0;
           v.vx = 0;
@@ -3314,7 +3314,7 @@ export class GameEngine {
       }
 
       if (handbrake) {
-        v.speed *= Math.exp(-4.2 * dt);
+        v.speed *= Math.exp(-1.9 * dt);
         if (Math.abs(v.speed) < 0.3) {
           v.speed = 0;
           v.vx = 0;

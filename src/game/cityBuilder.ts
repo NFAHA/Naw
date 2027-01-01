@@ -577,42 +577,61 @@ export function buildRiyadhCity(
       scene.add(mesh);
     }
 
-    // Raised sidewalks + Saudi black/yellow curbs, segmented at junctions
+    // Raised sidewalks + curbs, CUT at every driveway mouth (v29.28):
+    // workshops/gas/garage entrances are flush drive-in aprons straight
+    // from the street — no sidewalk tiles or curb across the entrance.
     const walkW = r.isHighway ? 4.2 : 3.4;
     for (const [a0, a1] of segments) {
-      const segLen = a1 - a0;
-      const mid = (a0 + a1) / 2;
       for (const side of [-1, 1]) {
-        const walkMat = sidewalkMat.clone();
-        if (walkMat.map) {
-          walkMat.map = walkMat.map.clone();
-          walkMat.map.repeat.set(1, Math.max(2, Math.round(segLen / 7)));
-          walkMat.map.needsUpdate = true;
-        }
-        const walk = new THREE.Mesh(
-          r.axis === 'z' ? new THREE.BoxGeometry(walkW, 0.18, segLen) : new THREE.BoxGeometry(segLen, 0.18, walkW),
-          walkMat
-        );
         const off = r.width / 2 + walkW / 2 + 0.28;
-        if (r.axis === 'z') walk.position.set(r.x + side * off, 0.14, r.z + mid);
-        else walk.position.set(r.x + mid, 0.14, r.z + side * off);
-        walk.receiveShadow = true;
-        scene.add(walk);
-
-        const curbMat = new THREE.MeshStandardMaterial({ map: textures.curbStripe.clone(), roughness: 0.65 });
-        if (curbMat.map) {
-          curbMat.map.repeat.set(Math.max(2, Math.round(segLen / 3.2)), 1);
-          curbMat.map.needsUpdate = true;
+        const bandC = (r.axis === 'z' ? r.x : r.z) + side * off;
+        // Driveway cuts overlapping this sidewalk band
+        const cuts: Array<[number, number]> = [];
+        for (const d of DRIVEWAYS) {
+          const dMin = r.axis === 'z' ? d.minX : d.minZ;
+          const dMax = r.axis === 'z' ? d.maxX : d.maxZ;
+          if (bandC < dMin - 1 || bandC > dMax + 1) continue;
+          const along0 = (r.axis === 'z' ? d.minZ : d.minX) - (r.axis === 'z' ? r.z : r.x);
+          const along1 = (r.axis === 'z' ? d.maxZ : d.maxX) - (r.axis === 'z' ? r.z : r.x);
+          if (along1 > a0 && along0 < a1) cuts.push([Math.max(a0, along0), Math.min(a1, along1)]);
         }
-        const curb = new THREE.Mesh(
-          r.axis === 'z' ? new THREE.BoxGeometry(0.55, 0.3, segLen) : new THREE.BoxGeometry(segLen, 0.3, 0.55),
-          curbMat
-        );
-        const coff = r.width / 2 + 0.28;
-        if (r.axis === 'z') curb.position.set(r.x + side * coff, 0.2, r.z + mid);
-        else curb.position.set(r.x + mid, 0.2, r.z + side * coff);
-        curb.receiveShadow = true;
-        scene.add(curb);
+        cuts.sort((x, y) => x[0] - y[0]);
+        const subs: Array<[number, number]> = [];
+        let cur = a0;
+        for (const [c0, c1] of cuts) { if (c0 > cur + 1) subs.push([cur, c0]); cur = Math.max(cur, c1); }
+        if (cur < a1 - 1) subs.push([cur, a1]);
+        for (const [s0, s1] of subs) {
+          const segLen = s1 - s0;
+          const mid = (s0 + s1) / 2;
+          const walkMat = sidewalkMat.clone();
+          if (walkMat.map) {
+            walkMat.map = walkMat.map.clone();
+            walkMat.map.repeat.set(1, Math.max(2, Math.round(segLen / 7)));
+            walkMat.map.needsUpdate = true;
+          }
+          const walk = new THREE.Mesh(
+            r.axis === 'z' ? new THREE.BoxGeometry(walkW, 0.18, segLen) : new THREE.BoxGeometry(segLen, 0.18, walkW),
+            walkMat
+          );
+          if (r.axis === 'z') walk.position.set(r.x + side * off, 0.14, r.z + mid);
+          else walk.position.set(r.x + mid, 0.14, r.z + side * off);
+          walk.receiveShadow = true;
+          scene.add(walk);
+          const curbMat = new THREE.MeshStandardMaterial({ map: textures.curbStripe.clone(), roughness: 0.65 });
+          if (curbMat.map) {
+            curbMat.map.repeat.set(Math.max(2, Math.round(segLen / 3.2)), 1);
+            curbMat.map.needsUpdate = true;
+          }
+          const curb = new THREE.Mesh(
+            r.axis === 'z' ? new THREE.BoxGeometry(0.55, 0.3, segLen) : new THREE.BoxGeometry(segLen, 0.3, 0.55),
+            curbMat
+          );
+          const coff = r.width / 2 + 0.28;
+          if (r.axis === 'z') curb.position.set(r.x + side * coff, 0.2, r.z + mid);
+          else curb.position.set(r.x + mid, 0.2, r.z + side * coff);
+          curb.receiveShadow = true;
+          scene.add(curb);
+        }
       }
     }
   }
@@ -912,7 +931,7 @@ export function buildRiyadhCity(
     const cx = (d.minX + d.maxX) / 2;
     const cz = (d.minZ + d.maxZ) / 2;
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, dep), asphaltPlainMat);
-    slab.position.set(cx, 0.13, cz);
+    slab.position.set(cx, 0.17, cz);
     slab.receiveShadow = true;
     scene.add(slab);
     // Flush ramp wedge where the driveway meets the road (over the curb)
@@ -924,11 +943,11 @@ export function buildRiyadhCity(
     );
     if (horiz) {
       const edgeX = d.roadX > cx ? d.maxX - 1.2 : d.minX + 1.2;
-      ramp.position.set(edgeX, 0.16, cz);
+      ramp.position.set(edgeX, 0.18, cz);
       ramp.rotation.z = d.roadX > cx ? 0.09 : -0.09;
     } else {
       const edgeZ = d.roadZ > cz ? d.maxZ - 1.2 : d.minZ + 1.2;
-      ramp.position.set(cx, 0.16, edgeZ);
+      ramp.position.set(cx, 0.18, edgeZ);
       ramp.rotation.x = d.roadZ > cz ? -0.09 : 0.09;
     }
     scene.add(ramp);
