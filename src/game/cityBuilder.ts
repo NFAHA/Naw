@@ -503,18 +503,8 @@ export function buildRiyadhCity(
   cityBase.receiveShadow = true;
   scene.add(cityBase);
 
-  // Outer desert dunes/ridges (Tuwaiq escarpment inspired natural horizon perimeter!)
-  const duneMat = new THREE.MeshStandardMaterial({ color: '#c4986a', roughness: 0.96, metalness: 0.01 });
-  const duneGeo = new THREE.ConeGeometry(90, 48, 7);
-  for (let i = 0; i < 42; i++) {
-    const angle = (i / 42) * Math.PI * 2;
-    const dist = WORLD_HALF_SIZE + 220 + (i % 3) * 140;
-    const dune = new THREE.Mesh(duneGeo, duneMat);
-    dune.position.set(Math.cos(angle) * dist, 18 + (i % 4) * 6, Math.sin(angle) * dist);
-    dune.scale.set(1.4 + (i % 3) * 0.45, 0.7 + (i % 4) * 0.35, 1.1 + (i % 2) * 0.4);
-    dune.rotation.y = angle + i;
-    scene.add(dune);
-  }
+  // NOTE: outer dune cones were removed (v29.26) — from far away the fog
+  // turned them into a flat light-blue polygon shape behind the buildings.
 
   // 2. Road Network — intersections derived from the actual road grid so
   // EVERY crossing is treated: lane markings stop before the junction,

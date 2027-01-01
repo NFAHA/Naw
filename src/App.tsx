@@ -41,7 +41,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫٢٥ — زهور وورود 🌹';
+export const GAME_VERSION = 'الإصدار ٢٩٫٢٦ — أفق نظيف بدون الشكل الأزرق';
 import {
   CityMapModal,
   GarageModal,
