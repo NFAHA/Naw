@@ -248,12 +248,21 @@ export function MissionsModal({ completed, onTrack, onFastTravel, onClose }: Mis
                     <span>{m.targetName}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono-tech text-[#f3cf7a]">+{m.reward.toLocaleString()} عملة</span>
+                    {m.chapter && (
+                      <span className="rounded-full bg-[#facc15]/15 border border-[#facc15]/40 px-2 py-0.5 text-[10px] font-bold text-[#fde047]">{m.chapter}</span>
+                    )}
+                    {m.jobType && (
+                      <span className="rounded-full bg-sky-400/15 border border-sky-400/40 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                        {m.jobType === 'delivery' ? '📦 توصيل' : m.jobType === 'taxi' ? '🚕 تاكسي' : m.jobType === 'job' ? '💼 شغل' : '🎬 قصة'}
+                      </span>
+                    )}
                   </div>
                   <h3 className="font-display text-base font-bold text-white mt-0.5 flex items-center gap-2">
                     {m.title}
                     {done && <Check className="w-4 h-4 text-emerald-400" />}
                   </h3>
                   <p className="text-xs text-slate-300/85 mt-0.5">{m.description}</p>
+                  {m.storyText && <p className="text-xs text-amber-200/90 mt-1 italic">«{m.storyText}»</p>}
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">

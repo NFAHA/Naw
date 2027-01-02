@@ -402,7 +402,7 @@ export class GameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
     // v29.33 strong grade: visibly richer colour/contrast like the new game
-    this.renderer.domElement.style.filter = 'saturate(1.28) contrast(1.16) brightness(1.02)';
+    this.renderer.domElement.style.filter = 'saturate(1.18) contrast(1.12) brightness(1.01)';
     this.applyQualityPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -427,7 +427,7 @@ export class GameEngine {
 
     const aspect = (this.container.clientWidth || window.innerWidth) / Math.max(1, this.container.clientHeight || window.innerHeight);
     this.baseFov = GameEngine.fovForAspect(aspect);
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.6, 2600);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.6, 3600);
 
     // Zero-404 procedural texture library
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -2868,6 +2868,77 @@ export class GameEngine {
   }
 
 
+  // --- Vehicle body vs buildings (v30): the WHOLE car is solid ---
+  // The old circle test (radius = half width) let the nose/tail visually
+  // sink ~1.2m into walls and slip through shop doorways. Now every corner
+  // and edge midpoint of the oriented car body is pushed out of every
+  // building box / pole circle, iterated so corners settle cleanly.
+  // Cars can still use driveways, parking lots and the home garage door
+  // (those openings have no vehicle-only footprint across them).
+  private resolveVehicleBody(
+    x: number, z: number, yaw: number, hl: number, hw: number
+  ): { x: number; z: number; hit: boolean } {
+    let rx = x;
+    let rz = z;
+    let hit = false;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const sx = Math.cos(yaw);
+    const sz = -Math.sin(yaw);
+    // local sample points: 4 corners, front/rear/side midpoints, centre
+    const samples: Array<[number, number]> = [
+      [hw, hl], [-hw, hl], [hw, -hl], [-hw, -hl],
+      [0, hl], [0, -hl], [hw, 0], [-hw, 0], [0, 0],
+    ];
+    const activeBoxes = this.currentCity === 'riyadh'
+      ? this.city.collidersBox
+      : this.otherCities.colliders[this.currentCity];
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      for (const [lx, lz] of samples) {
+        const px = rx + lx * sx + lz * fx;
+        const pz = rz + lx * sz + lz * fz;
+        for (const b of activeBoxes) {
+          if (b.maxX < rx - hl - 2 || b.minX > rx + hl + 2 || b.maxZ < rz - hl - 2 || b.minZ > rz + hl + 2) continue;
+          if (px <= b.minX || px >= b.maxX || pz <= b.minZ || pz >= b.maxZ) continue;
+          // sample point inside a solid: exit through the nearest face
+          const dl = px - b.minX;
+          const dr = b.maxX - px;
+          const dn = pz - b.minZ;
+          const ds = b.maxZ - pz;
+          const m = Math.min(dl, dr, dn, ds);
+          if (m === dl) rx -= dl + 0.02;
+          else if (m === dr) rx += dr + 0.02;
+          else if (m === dn) rz -= dn + 0.02;
+          else rz += ds + 0.02;
+          hit = true;
+          moved = true;
+        }
+        if (this.currentCity === 'riyadh') {
+          for (const c of this.city.collidersCircle) {
+            if (Math.abs(c.x - rx) > hl + c.r + 2 || Math.abs(c.z - rz) > hl + c.r + 2) continue;
+            const dx = px - c.x;
+            const dz = pz - c.z;
+            const dSq = dx * dx + dz * dz;
+            if (dSq >= c.r * c.r || dSq < 0.0001) continue;
+            const d = Math.sqrt(dSq);
+            rx += (dx / d) * (c.r - d + 0.02);
+            rz += (dz / d) * (c.r - d + 0.02);
+            hit = true;
+            moved = true;
+          }
+        }
+      }
+      if (!moved) break;
+    }
+    const meta = CITIES[this.currentCity];
+    const margin = 20;
+    const cx = THREE.MathUtils.clamp(rx, meta.centerX - meta.halfSize + margin, meta.centerX + meta.halfSize - margin);
+    const cz = THREE.MathUtils.clamp(rz, meta.centerZ - meta.halfSize + margin, meta.centerZ + meta.halfSize - margin);
+    if (cx !== rx || cz !== rz) hit = true;
+    return { x: cx, z: cz, hit };
+  }
+
   // --- Vehicle-vs-vehicle collision (OBB / SAT) ---
   // Cars used to interpenetrate: the player car had NO collision against
   // parked/police cars (this.vehicles), so «سيارة داخلة سيارة الشرطة».
@@ -3466,12 +3537,13 @@ export class GameEngine {
       // tunnel through thin walls into buildings. Steps of <=0.45m + the
       // vehicle-only doorway blockers make buildings fully solid for cars.
       const stepDist = Math.hypot(v.vx, v.vz) * dt;
-      const steps = Math.max(1, Math.ceil(stepDist / 0.45));
+      const steps = Math.max(1, Math.ceil(stepDist / 0.35));
       let res = { x: v.x, z: v.z, hit: false };
       for (let i = 0; i < steps; i++) {
         const sx = res.x + (v.vx * dt) / steps;
         const sz = res.z + (v.vz * dt) / steps;
-        const r = this.resolveCollisions(sx, sz, spec.width * 0.62, true);
+        const half = this.vehicleHalf(v);
+        const r = this.resolveVehicleBody(sx, sz, v.yaw, half.hl, half.hw);
         // Solid cars: never step inside another vehicle, at any speed
         if (this.vehicleBlockedAt(v, r.x, r.z)) {
           res = { x: res.x, z: res.z, hit: true };
@@ -3994,6 +4066,7 @@ export class GameEngine {
       if (mission.requireNight && this.nightFactor < 0.45) return;
       if (mission.requireOnFoot && this.activeVehicle) return;
       if (mission.requireVehicleLuxury && (!this.activeVehicle || !this.activeVehicle.spec.isLuxuryOrSports)) return;
+      if (mission.requireVehicle && !this.activeVehicle) return;
 
       if (mission.requireAction === 'escape_heat') {
         this.clearWanted('respawn');

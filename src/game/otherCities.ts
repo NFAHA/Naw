@@ -69,7 +69,7 @@ export const CITIES: Record<CityId, CityMeta> = {
     accent: '#facc15',
     centerX: 0,
     centerZ: 0,
-    halfSize: 720,
+    halfSize: 900,
     // Riyadh airport main entrance gatehouse & terminal parking plaza (south of terminal)
     gateX: -625,
     gateZ: -559,
@@ -832,6 +832,15 @@ export function buildOtherCities(
       pushLocalBox(0, -d / 2 + wallT / 2, w, wallT);
       pushLocalBox(-w / 2 + wallT / 2, 0, wallT, d);
       pushLocalBox(w / 2 - wallT / 2, 0, wallT, d);
+      // v30: vehicle-only full footprint — walk in on foot, never drive in.
+      const turnedV = Math.abs(Math.sin(rotY)) > 0.7;
+      const vhw = (turnedV ? d : w) / 2;
+      const vhd = (turnedV ? w : d) / 2;
+      cols.push({
+        minX: ox + x - vhw, maxX: ox + x + vhw,
+        minZ: oz + z - vhd, maxZ: oz + z + vhd,
+        maxY: h, isBuilding: true, vehicleOnly: true,
+      });
     }
 
     parent.add(sg);

@@ -41,7 +41,7 @@ import { MiniMap } from './components/MiniMap';
 
 // Version stamp shown in the menu footer so Le can confirm he is on the
 // latest build (Safari sometimes serves a cached older copy).
-export const GAME_VERSION = 'الإصدار ٢٩٫٣٣ — واقعية قوية: شمس وظلال وألوان';
+export const GAME_VERSION = 'الإصدار ٣٠٫٠ — مدينة أكبر: قصة وشغل وتوصيل';
 import {
   CityMapModal,
   GarageModal,
@@ -600,9 +600,12 @@ export default function App() {
               <button
                 dir="rtl"
                 onClick={() => engine?.setScreen('missions')}
-                className="hud-mission pointer-events-auto max-w-[210px] sm:max-w-[260px] bg-[#0a101d]/88 border border-[#facc15]/50 rounded-2xl px-2.5 py-1.5 shadow-lg cursor-pointer flex flex-wrap items-center gap-1.5 text-[10.5px] font-display font-bold text-white text-right"
+                className="hud-mission pointer-events-auto max-w-[220px] sm:max-w-[280px] bg-gradient-to-l from-[#1a1405]/92 via-[#0a101d]/90 to-[#0a101d]/85 backdrop-blur-md border border-[#facc15]/60 rounded-2xl px-3 py-2 shadow-[0_10px_30px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(250,204,21,0.35)] cursor-pointer flex flex-wrap items-center gap-1.5 text-[10.5px] font-display font-bold text-white text-right"
               >
                 <span aria-hidden="true" className="shrink-0">🎯</span>
+                {snap.activeMission.chapter && (
+                  <span className="w-full text-[9px] font-bold tracking-wide text-[#facc15]/90">{snap.activeMission.chapter}</span>
+                )}
                 <span className="min-w-0 leading-tight">{snap.activeMission.title}</span>
                 <span className="font-mono-tech text-slate-300 shrink-0 text-[10px]">{snap.activeMissionDistance}م</span>
                 <span className="text-[#facc15] font-mono-tech shrink-0 text-[10px]">${snap.activeMission.reward}</span>

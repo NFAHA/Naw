@@ -754,11 +754,13 @@ export function buildVehicleModel(
   // --- SHOWROOM PBR MATERIALS (vivid clearcoat reflections on every car!) ---
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(paintHex),
-    metalness: 0.72,
-    roughness: 0.16,
+    metalness: 0.12,
+    roughness: 0.22,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.85,
+    clearcoatRoughness: 0.05,
+    iridescence: 0.22,
+    iridescenceIOR: 1.3,
+    envMapIntensity: 1.55,
   });
   const bodyMaterials: THREE.MeshPhysicalMaterial[] = [paintMat];
 
@@ -814,8 +816,9 @@ export function buildVehicleModel(
   });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: '#0c1f33',
-    metalness: 0.28,
-    roughness: 0.03,
+    metalness: 0.0,
+    roughness: 0.04,
+    ior: 1.52,
     transparent: true,
     opacity: isSimplified ? 0.84 : 0.36,
     clearcoat: 1.0,

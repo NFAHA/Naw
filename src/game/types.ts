@@ -192,6 +192,10 @@ export interface MissionDef {
   targetRadius: number;
   reward: number;
   requireVehicleLuxury?: boolean;
+  requireVehicle?: boolean;
+  chapter?: string;
+  jobType?: 'story' | 'delivery' | 'taxi' | 'job';
+  storyText?: string;
   requireNight?: boolean;
   requireOnFoot?: boolean;
   requireInsideBusiness?: string;

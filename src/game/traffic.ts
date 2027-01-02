@@ -21,6 +21,7 @@ interface TrafficCar {
   visual?: VehicleVisual;
   spin: number;
   baseY: number;
+  range?: number;
   roundabout?: { cx: number; cz: number; radius: number; angle: number; speed: number };
 }
 
@@ -119,7 +120,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   plateTex.colorSpace = THREE.SRGBColorSpace;
 
   // Moving traffic staying strictly inside road lanes (never climbing sidewalks!)
-  const routes: Array<{ axis: 'x' | 'z'; roadCoord: number; laneDelta: number; dir: 1 | -1; isBus?: boolean; isTaxi?: boolean }> = [
+  const routes: Array<{ axis: 'x' | 'z'; roadCoord: number; laneDelta: number; dir: 1 | -1; isBus?: boolean; isTaxi?: boolean; range?: number }> = [
     { axis: 'z', roadCoord: 0, laneDelta: 5.4, dir: -1 },
     { axis: 'z', roadCoord: 0, laneDelta: -5.4, dir: 1 },
     { axis: 'z', roadCoord: 0, laneDelta: 10.6, dir: -1, isBus: true },
@@ -153,6 +154,11 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     { axis: 'z', roadCoord: 0, laneDelta: -5.4, dir: 1 },
     { axis: 'x', roadCoord: 0, laneDelta: 5.2, dir: 1 },
     { axis: 'x', roadCoord: 0, laneDelta: -5.2, dir: -1 },
+    // v30 grand ring traffic
+    { axis: 'z', roadCoord: -760, laneDelta: 5.6, dir: -1, range: 850 },
+    { axis: 'z', roadCoord: 760, laneDelta: -5.6, dir: 1, isTaxi: true, range: 850 },
+    { axis: 'x', roadCoord: -760, laneDelta: 5.6, dir: 1, isBus: true, range: 850 },
+    { axis: 'x', roadCoord: 760, laneDelta: -5.6, dir: -1, range: 850 },
   ];
 
   routes.forEach((rt, idx) => {
@@ -229,7 +235,8 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       headlightMats.push(visual.headlightMat);
     }
 
-    const startPos = -440 + ((idx * 113) % 880);
+    const range0 = rt.range ?? 470;
+    const startPos = -range0 + 30 + ((idx * 173) % Math.max(60, range0 * 2 - 60));
     const laneOffset = rt.roadCoord + rt.laneDelta;
     const roadTopY = 0.11;
     if (rt.axis === 'z') {
@@ -257,6 +264,7 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
       visual,
       spin: 0,
       baseY: roadTopY,
+      range: rt.range ?? 470,
     });
   });
 
@@ -829,8 +837,9 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
           c.speed = 0;
         }
         c.pos += advance;
-        if (c.pos > 470) c.pos = -470;
-        if (c.pos < -470) c.pos = 470;
+        const wrap = c.range ?? 470;
+        if (c.pos > wrap) c.pos = -wrap;
+        if (c.pos < -wrap) c.pos = wrap;
 
         // Compute world position & yaw, cleanly deflecting AROUND roundabout islands!
         let wx = c.axis === 'z' ? c.laneOffset : c.pos;

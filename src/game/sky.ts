@@ -39,7 +39,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   const group = new THREE.Group();
 
   // Gradient sky dome shader with crisp procedural drifting clouds!
-  const skyGeo = new THREE.SphereGeometry(1450, 32, 20);
+  const skyGeo = new THREE.SphereGeometry(2300, 32, 20);
   const skyUniforms = {
     topColor: { value: CITY_DAY_TOP.riyadh.clone() },
     horizonColor: { value: CITY_DAY_HOR.riyadh.clone() },
@@ -108,7 +108,8 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
           float n = fbm(uv * 1.15);
           float detail = fbm(uv * 3.1 + 7.3);
           float c = smoothstep(0.47, 0.8, n * 0.78 + detail * 0.34) * smoothstep(0.03, 0.22, dir.y);
-          vec3 shaded = cloudColor * (0.62 + detail * 0.48);
+          float billow = fbm(uv * 6.5 - time * 0.008);
+          vec3 shaded = cloudColor * (0.55 + detail * 0.42 + billow * 0.28);
           col = mix(col, shaded, c * cloudAlpha);
         }
 
@@ -129,7 +130,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   for (let i = 0; i < starCount; i++) {
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.random() * Math.PI * 0.45;
-    const r = 1320;
+    const r = 2100;
     starPositions[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
     starPositions[i * 3 + 1] = Math.cos(phi) * r;
     starPositions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
@@ -159,7 +160,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 420;
-    const d = 110;
+    const d = 135;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
@@ -176,7 +177,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   rimLight.position.set(-90, 80, -110);
   scene.add(rimLight);
 
-  scene.fog = new THREE.FogExp2('#c4e6f7', 0.00026);
+  scene.fog = new THREE.FogExp2('#c4e6f7', 0.00019);
 
   const startMs = performance.now();
 
@@ -229,7 +230,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(_fogCur);
       // Clean light haze so distant skyline & cars remain razor-sharp!
-      scene.fog.density = 0.00026 + nightFactor * 0.0003;
+      scene.fog.density = 0.00019 + nightFactor * 0.00026;
     }
     scene.background = _fogCur;
 

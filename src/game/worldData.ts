@@ -1,32 +1,37 @@
 import { BusinessDef, LandmarkDef, RoadSegment, RoundaboutDef } from './types';
 
-export const WORLD_HALF_SIZE = 720; // Playable city area: -720..720 (enlarged map)
-export const TERRAIN_SIZE = 2400; // Distant desert dunes out to horizon
+export const WORLD_HALF_SIZE = 900; // Playable city area: -900..900 (v30 grand map, was ±720)
+export const TERRAIN_SIZE = 3400; // Distant desert dunes out to horizon
 
 // Major roads: right-hand drive grid inspired by King Fahd Road, Olaya Street, Tahlia Street & Ring Roads
 export const ROADS: RoadSegment[] = [
   // North-South King Fahd Highway (central spine)
-  { id: 'king_fahd_hw', x: 0, z: 0, width: 34, length: 1440, axis: 'z', isHighway: true, lanes: 4 },
+  { id: 'king_fahd_hw', x: 0, z: 0, width: 34, length: 1800, axis: 'z', isHighway: true, lanes: 4 },
   // Parallel Olaya avenues
-  { id: 'olaya_w', x: -160, z: 0, width: 22, length: 1400, axis: 'z', lanes: 2 },
-  { id: 'olaya_e', x: 160, z: 0, width: 22, length: 1400, axis: 'z', lanes: 2 },
+  { id: 'olaya_w', x: -160, z: 0, width: 22, length: 1760, axis: 'z', lanes: 2 },
+  { id: 'olaya_e', x: 160, z: 0, width: 22, length: 1760, axis: 'z', lanes: 2 },
   // Outer N-S boulevards
-  { id: 'ring_w', x: -340, z: 0, width: 24, length: 1400, axis: 'z', isHighway: true, lanes: 2 },
-  { id: 'ring_e', x: 340, z: 0, width: 24, length: 1400, axis: 'z', isHighway: true, lanes: 2 },
+  { id: 'ring_w', x: -340, z: 0, width: 24, length: 1760, axis: 'z', isHighway: true, lanes: 2 },
+  { id: 'ring_e', x: 340, z: 0, width: 24, length: 1760, axis: 'z', isHighway: true, lanes: 2 },
 
   // East-West Tahlia / Boulevard Axis (central spine)
-  { id: 'tahlia_st', x: 0, z: 0, width: 30, length: 1440, axis: 'x', isHighway: true, lanes: 4 },
+  { id: 'tahlia_st', x: 0, z: 0, width: 30, length: 1800, axis: 'x', isHighway: true, lanes: 4 },
   // Parallel E-W avenues
-  { id: 'north_ave', x: 0, z: -160, width: 22, length: 1400, axis: 'x', lanes: 2 },
-  { id: 'south_ave', x: 0, z: 160, width: 22, length: 1400, axis: 'x', lanes: 2 },
+  { id: 'north_ave', x: 0, z: -160, width: 22, length: 1760, axis: 'x', lanes: 2 },
+  { id: 'south_ave', x: 0, z: 160, width: 22, length: 1760, axis: 'x', lanes: 2 },
   // Outer E-W ring roads
-  { id: 'ring_n', x: 0, z: -340, width: 24, length: 1400, axis: 'x', isHighway: true, lanes: 2 },
-  { id: 'ring_s', x: 0, z: 340, width: 24, length: 1400, axis: 'x', isHighway: true, lanes: 2 },
+  { id: 'ring_n', x: 0, z: -340, width: 24, length: 1760, axis: 'x', isHighway: true, lanes: 2 },
+  { id: 'ring_s', x: 0, z: 340, width: 24, length: 1760, axis: 'x', isHighway: true, lanes: 2 },
   // New outer luxury boulevards (enlarged map ring)
-  { id: 'outer_w', x: -520, z: 0, width: 26, length: 1400, axis: 'z', isHighway: true, lanes: 3 },
-  { id: 'outer_e', x: 520, z: 0, width: 26, length: 1400, axis: 'z', isHighway: true, lanes: 3 },
-  { id: 'outer_n', x: 0, z: -520, width: 26, length: 1400, axis: 'x', isHighway: true, lanes: 3 },
-  { id: 'outer_s', x: 0, z: 520, width: 26, length: 1400, axis: 'x', isHighway: true, lanes: 3 },
+  { id: 'outer_w', x: -520, z: 0, width: 26, length: 1760, axis: 'z', isHighway: true, lanes: 3 },
+  { id: 'outer_e', x: 520, z: 0, width: 26, length: 1760, axis: 'z', isHighway: true, lanes: 3 },
+  { id: 'outer_n', x: 0, z: -520, width: 26, length: 1760, axis: 'x', isHighway: true, lanes: 3 },
+  { id: 'outer_s', x: 0, z: 520, width: 26, length: 1760, axis: 'x', isHighway: true, lanes: 3 },
+  // v30 grand ring: the new city edge, with fresh districts beyond it
+  { id: 'grand_w', x: -760, z: 0, width: 28, length: 1760, axis: 'z', isHighway: true, lanes: 3 },
+  { id: 'grand_e', x: 760, z: 0, width: 28, length: 1760, axis: 'z', isHighway: true, lanes: 3 },
+  { id: 'grand_n', x: 0, z: -760, width: 28, length: 1760, axis: 'x', isHighway: true, lanes: 3 },
+  { id: 'grand_s', x: 0, z: 760, width: 28, length: 1760, axis: 'x', isHighway: true, lanes: 3 },
 ];
 
 export const ROUNDABOUTS: RoundaboutDef[] = [
@@ -34,6 +39,10 @@ export const ROUNDABOUTS: RoundaboutDef[] = [
   { id: 'rb_heritage', name: 'دوار الدرعية', x: 0, z: 340, outerRadius: 34, innerRadius: 14 },
   { id: 'rb_boulevard', name: 'دوار البوليفارد', x: -340, z: 0, outerRadius: 32, innerRadius: 13 },
   { id: 'rb_arena', name: 'دوار الأرينا', x: 340, z: 0, outerRadius: 32, innerRadius: 13 },
+  { id: 'rb_grand_e', name: 'دوار الشرق الكبير', x: 760, z: 0, outerRadius: 36, innerRadius: 15 },
+  { id: 'rb_grand_w', name: 'دوار الغرب الكبير', x: -760, z: 0, outerRadius: 36, innerRadius: 15 },
+  { id: 'rb_grand_n', name: 'دوار الشمال الكبير', x: 0, z: -760, outerRadius: 36, innerRadius: 15 },
+  { id: 'rb_grand_s', name: 'دوار الجنوب الكبير', x: 0, z: 760, outerRadius: 36, innerRadius: 15 },
 ];
 
 export const INTERSECTIONS: Array<{ x: number; z: number; size: number; hasSignals: boolean }> = [
@@ -71,6 +80,35 @@ export const INTERSECTIONS: Array<{ x: number; z: number; size: number; hasSigna
   { x: 520, z: -520, size: 30, hasSignals: true },
   { x: -520, z: 520, size: 30, hasSignals: true },
   { x: 520, z: 520, size: 30, hasSignals: true },
+  // v30 grand-ring crossings
+  { x: -760, z: -760, size: 30, hasSignals: true },
+  { x: -760, z: 760, size: 30, hasSignals: true },
+  { x: 760, z: -760, size: 30, hasSignals: true },
+  { x: -520, z: -760, size: 30, hasSignals: true },
+  { x: -520, z: 760, size: 30, hasSignals: true },
+  { x: -760, z: -520, size: 30, hasSignals: true },
+  { x: 760, z: -520, size: 30, hasSignals: true },
+  { x: -340, z: -760, size: 30, hasSignals: true },
+  { x: -340, z: 760, size: 30, hasSignals: true },
+  { x: -760, z: -340, size: 30, hasSignals: true },
+  { x: 760, z: -340, size: 30, hasSignals: true },
+  { x: -160, z: -760, size: 30, hasSignals: true },
+  { x: -160, z: 760, size: 30, hasSignals: true },
+  { x: -760, z: -160, size: 30, hasSignals: true },
+  { x: 760, z: -160, size: 30, hasSignals: true },
+  { x: 160, z: -760, size: 30, hasSignals: true },
+  { x: 160, z: 760, size: 30, hasSignals: true },
+  { x: -760, z: 160, size: 30, hasSignals: true },
+  { x: 760, z: 160, size: 30, hasSignals: true },
+  { x: 340, z: -760, size: 30, hasSignals: true },
+  { x: 340, z: 760, size: 30, hasSignals: true },
+  { x: -760, z: 340, size: 30, hasSignals: true },
+  { x: 760, z: 340, size: 30, hasSignals: true },
+  { x: 520, z: -760, size: 30, hasSignals: true },
+  { x: 520, z: 760, size: 30, hasSignals: true },
+  { x: -760, z: 520, size: 30, hasSignals: true },
+  { x: 760, z: 520, size: 30, hasSignals: true },
+  { x: 760, z: 760, size: 30, hasSignals: true },
 ];
 
 export const LANDMARKS: LandmarkDef[] = [
@@ -479,6 +517,10 @@ export const PARKS: Array<{ x: number; z: number; w: number; d: number; name: st
   { x: 96, z: 102, w: 44, d: 38, name: 'حدائق الفيصلية' },
   { x: -250, z: 245, w: 92, d: 88, name: 'واحة الملك عبدالله' },
   { x: 245, z: 245, w: 92, d: 88, name: 'حديقة السلام التراثية' },
+  { x: 640, z: -640, w: 96, d: 84, name: 'حديقة الشمال الشرقي' },
+  { x: -640, z: 640, w: 96, d: 84, name: 'حديقة الجنوب الغربي' },
+  { x: 640, z: 640, w: 88, d: 76, name: 'واحة حي البحيرة الكبيرة' },
+  { x: -430, z: 640, w: 96, d: 84, name: 'حديقة الجنوب الغربي الكبيرة' },
 ];
 
 // Small paved vehicle drop-off/service zones connected to roads (cars cannot leave roads/zones onto sidewalks!)
@@ -493,6 +535,10 @@ export const PARKING_LOTS: Array<{ x: number; z: number; w: number; d: number; n
   { x: -612, z: -84, w: 72, d: 42, name: 'مواقف الحي الغربي الجديد' },
   { x: 84, z: 612, w: 72, d: 42, name: 'مواقف الحي الجنوبي الجديد' },
   { x: -84, z: -612, w: 72, d: 42, name: 'مواقف الحي الشمالي الجديد' },
+  { x: 832, z: -84, w: 72, d: 44, name: 'مواقف مستودع التوصيل الشرقي' },
+  { x: -832, z: 84, w: 72, d: 44, name: 'مواقف الحي الغربي الكبير' },
+  { x: 84, z: -832, w: 72, d: 44, name: 'مواقف حي الشمال الكبير' },
+  { x: -84, z: 832, w: 72, d: 44, name: 'مواقف حي الجنوب الكبير' },
 ];
 
 
@@ -545,6 +591,15 @@ export const DRIVABLE_ZONES: Array<{ minX: number; maxX: number; minZ: number; m
   // حي البحيرة street + driveway into the attached home garage
   { minX: 500, maxX: 700, minZ: 394, maxZ: 414 },
   { minX: 616, maxX: 640, minZ: 404, maxZ: 458 },
+  // v30 grand-ring parking lots + entrance aprons
+  { minX: 796, maxX: 868, minZ: -106, maxZ: -62 },
+  { minX: 760, maxX: 796, minZ: -90, maxZ: -78 },
+  { minX: -868, maxX: -796, minZ: 62, maxZ: 106 },
+  { minX: -796, maxX: -760, minZ: 78, maxZ: 90 },
+  { minX: 48, maxX: 120, minZ: -854, maxZ: -810 },
+  { minX: 78, maxX: 90, minZ: -810, maxZ: -760 },
+  { minX: -120, maxX: -48, minZ: 810, maxZ: 854 },
+  { minX: -90, maxX: -78, minZ: 760, maxZ: 810 },
   // Riyadh Airport entrance gatehouse & shaded parking plaza (connected to outer_n at z=-520)
   { minX: -668, maxX: -582, minZ: -568, maxZ: -518 },
 ];
@@ -669,8 +724,8 @@ export function nearestPedestrianSafePoint(
   z: number,
   clearance = 2.4
 ): { x: number; z: number } {
-  let px = Math.max(-695, Math.min(695, x));
-  let pz = Math.max(-695, Math.min(695, z));
+  let px = Math.max(-(WORLD_HALF_SIZE - 25), Math.min(WORLD_HALF_SIZE - 25, x));
+  let pz = Math.max(-(WORLD_HALF_SIZE - 25), Math.min(WORLD_HALF_SIZE - 25, z));
   // Iteratively push out of each road band through its nearest edge;
   // at intersections this lands on the sidewalk corner.
   for (let iter = 0; iter < 6; iter++) {
@@ -703,8 +758,8 @@ export function nearestPedestrianSafePoint(
     if (!moved) break;
   }
   return {
-    x: Math.max(-695, Math.min(695, px)),
-    z: Math.max(-695, Math.min(695, pz)),
+    x: Math.max(-(WORLD_HALF_SIZE - 25), Math.min(WORLD_HALF_SIZE - 25, px)),
+    z: Math.max(-(WORLD_HALF_SIZE - 25), Math.min(WORLD_HALF_SIZE - 25, pz)),
   };
 }
 
@@ -715,6 +770,10 @@ export function getDistrictName(x: number, z: number): string {
   if (Math.hypot(x - 88, z - 250) < 105) return 'حي المصمك القديم';
   if (Math.hypot(x - -88, z - 250) < 115) return 'حي المربع التراثي';
   if (Math.hypot(x - 252, z - 82) < 110) return 'حي قصر الحكم';
+  if (x > 760) return 'حي الشرق الكبير 📦';
+  if (x < -760) return 'حي الغرب الكبير';
+  if (z < -760) return 'حي الشمال الكبير';
+  if (z > 760) return 'حي الجنوب الكبير';
   if (x > 520 && z > 320 && z < 520) return 'حي البحيرة 🏡';
   if (Math.hypot(x + 560, z + 560) < 170) return 'مطار الرياض ✈️';
   if (Math.hypot(x + 420, z - 420) < 120) return 'محطة القطار 🚆';

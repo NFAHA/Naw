@@ -3185,6 +3185,19 @@ function populateDistrictBuildings(
     { x: 612, z: 0, hMin: 18, hMax: 42, modern: true },
     { x: 0, z: -612, hMin: 20, hMax: 46, modern: true },
     { x: 0, z: 612, hMin: 16, hMax: 36, modern: false },
+    // v30 grand-ring districts (beyond the ±760 ring road)
+    { x: 832, z: -250, hMin: 26, hMax: 64, modern: true },
+    { x: 832, z: 250, hMin: 16, hMax: 36, modern: true },
+    { x: -832, z: -250, hMin: 24, hMax: 56, modern: true },
+    { x: -832, z: 250, hMin: 14, hMax: 32, modern: false },
+    { x: -250, z: -832, hMin: 26, hMax: 62, modern: true },
+    { x: 250, z: -832, hMin: 28, hMax: 66, modern: true },
+    { x: -250, z: 832, hMin: 14, hMax: 30, modern: false },
+    { x: 250, z: 832, hMin: 16, hMax: 34, modern: true },
+    { x: 832, z: 612, hMin: 18, hMax: 42, modern: true },
+    { x: -832, z: -612, hMin: 20, hMax: 48, modern: true },
+    { x: 612, z: -832, hMin: 24, hMax: 58, modern: true },
+    { x: -612, z: 832, hMin: 14, hMax: 30, modern: false },
   ];
 
   // Deterministic pseudo-random helper so skyline stays balanced every load
@@ -3196,16 +3209,30 @@ function populateDistrictBuildings(
 
   // Shared lit-window facade texture (some windows warm-lit, Saudi towers)
   const winCanvas = document.createElement('canvas');
-  winCanvas.width = 128; winCanvas.height = 256;
+  winCanvas.width = 256; winCanvas.height = 512;
   const wctx = winCanvas.getContext('2d')!;
-  wctx.fillStyle = '#101c2c'; wctx.fillRect(0, 0, 128, 256);
+  const facadeGrad = wctx.createLinearGradient(0, 0, 256, 512);
+  facadeGrad.addColorStop(0, '#22364e'); facadeGrad.addColorStop(0.45, '#101c2c'); facadeGrad.addColorStop(1, '#0a141f');
+  wctx.fillStyle = facadeGrad; wctx.fillRect(0, 0, 256, 512);
+  // diagonal sky reflection sheen, like real curtain-wall glass
+  wctx.fillStyle = 'rgba(160,210,255,0.13)';
+  wctx.beginPath(); wctx.moveTo(0, 512); wctx.lineTo(150, 0); wctx.lineTo(256, 0); wctx.lineTo(110, 512); wctx.closePath(); wctx.fill();
   let wseed = 4242;
   const wrand = () => { wseed = (wseed * 16807) % 2147483647; return (wseed - 1) / 2147483646; };
-  for (let fy = 0; fy < 16; fy++) {
-    for (let fx = 0; fx < 6; fx++) {
-      const lit = wrand() > 0.45;
-      wctx.fillStyle = lit ? (wrand() > 0.5 ? '#ffd98a' : '#bfe3ff') : '#1d2f47';
-      wctx.fillRect(8 + fx * 20, 8 + fy * 15, 13, 9);
+  for (let fy = 0; fy < 24; fy++) {
+    // floor slab shadow line
+    wctx.fillStyle = 'rgba(0,0,0,0.45)'; wctx.fillRect(0, fy * 21 + 18, 256, 3);
+    for (let fx = 0; fx < 8; fx++) {
+      const lit = wrand() > 0.5;
+      const wx = 8 + fx * 31; const wy = 5 + fy * 21;
+      // mullion frame + glass pane with top-light gradient + sill
+      wctx.fillStyle = '#05090f'; wctx.fillRect(wx - 2, wy - 2, 26, 17);
+      const pane = wctx.createLinearGradient(wx, wy, wx, wy + 13);
+      if (lit) { pane.addColorStop(0, wrand() > 0.5 ? '#ffe6a8' : '#d8f1ff'); pane.addColorStop(1, wrand() > 0.5 ? '#c98f2e' : '#5d8fb8'); }
+      else { pane.addColorStop(0, '#3d5a78'); pane.addColorStop(0.5, '#1d2f47'); pane.addColorStop(1, '#0e1a29'); }
+      wctx.fillStyle = pane; wctx.fillRect(wx, wy, 22, 13);
+      wctx.fillStyle = 'rgba(255,255,255,0.35)'; wctx.fillRect(wx, wy, 22, 2);
+      if (wrand() > 0.72) { wctx.fillStyle = 'rgba(10,14,20,0.55)'; wctx.fillRect(wx + 11, wy, 11, 13); } // blind half-down
     }
   }
   const winTex = new THREE.CanvasTexture(winCanvas);
@@ -3247,6 +3274,28 @@ function populateDistrictBuildings(
       crown.position.set(px, h + 1.1, pz);
       scene.add(crown);
 
+      // v30 realism: stone podium, entrance canopy and warm lobby glow so
+      // towers meet the sidewalk like real buildings, not floating boxes.
+      const podium = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 2.4, 3.2, d + 2.4),
+        new THREE.MeshStandardMaterial({ color: blk.modern ? '#2b3442' : '#a9855e', roughness: 0.55, metalness: blk.modern ? 0.35 : 0.05 })
+      );
+      podium.position.set(px, 1.6, pz);
+      podium.receiveShadow = true;
+      scene.add(podium);
+      const canopy = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.min(w * 0.55, 12), 0.35, 3.4),
+        new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.3, metalness: 0.7, emissive: '#f5b921', emissiveIntensity: 0.18 })
+      );
+      canopy.position.set(px, 3.6, pz + d / 2 + 1.7);
+      scene.add(canopy);
+      const lobby = new THREE.Mesh(
+        new THREE.PlaneGeometry(Math.min(w * 0.5, 10), 2.9),
+        new THREE.MeshStandardMaterial({ color: '#ffd98a', emissive: '#ffb84d', emissiveIntensity: 0.85, roughness: 0.2 })
+      );
+      lobby.position.set(px, 1.55, pz + d / 2 + 1.22);
+      scene.add(lobby);
+
       // Lit window facades on all four sides
       const faces: Array<[number, number, number, number]> = [
         [px, pz + d * 0.5 + 0.06, 0, w], [px, pz - d * 0.5 - 0.06, Math.PI, w],
@@ -3269,7 +3318,7 @@ function populateDistrictBuildings(
       tank.position.set(px + (rand() - 0.5) * w * 0.4, h + 1.2, pz + (rand() - 0.5) * d * 0.4);
       scene.add(tank);
 
-      collidersBox.push({ minX: px - w * 0.5, maxX: px + w * 0.5, minZ: pz - d * 0.5, maxZ: pz + d * 0.5, maxY: h + 2, isBuilding: true });
+      collidersBox.push({ minX: px - (w + 2.4) * 0.5, maxX: px + (w + 2.4) * 0.5, minZ: pz - (d + 2.4) * 0.5, maxZ: pz + (d + 2.4) * 0.5, maxY: h + 2, isBuilding: true });
     }
   }
 }
@@ -3282,12 +3331,12 @@ function populatePalms(
   const palmSpots: Array<{ x: number; z: number; s: number }> = [];
 
   // Line King Fahd Highway & Tahlia Street with iconic Riyadh date palms!
-  for (let z = -680; z <= 680; z += 36) {
+  for (let z = -860; z <= 860; z += 36) {
     if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 160) < 22 || Math.abs(Math.abs(z) - 340) < 38 || Math.abs(Math.abs(z) - 520) < 38) continue;
     palmSpots.push({ x: -20.5, z, s: 0.9 + (Math.abs(z) % 5) * 0.05 });
     palmSpots.push({ x: 20.5, z, s: 0.95 + (Math.abs(z) % 4) * 0.05 });
   }
-  for (let x = -680; x <= 680; x += 42) {
+  for (let x = -860; x <= 860; x += 42) {
     if (Math.abs(x) < 32 || Math.abs(Math.abs(x) - 160) < 22 || Math.abs(Math.abs(x) - 340) < 38 || Math.abs(Math.abs(x) - 520) < 38) continue;
     palmSpots.push({ x, z: -18.5, s: 0.92 });
     palmSpots.push({ x, z: 18.5, s: 0.98 });
@@ -3346,12 +3395,12 @@ function populatePalms(
 
 function populateStreetlights(scene: THREE.Scene, bulbMat: THREE.MeshStandardMaterial): void {
   const lampPositions: Array<{ x: number; z: number; rotY: number }> = [];
-  for (let z = -680; z <= 680; z += 48) {
+  for (let z = -860; z <= 860; z += 48) {
     if (Math.abs(z) < 28 || Math.abs(Math.abs(z) - 340) < 38 || Math.abs(Math.abs(z) - 520) < 38) continue;
     lampPositions.push({ x: -18.5, z, rotY: 0 });
     lampPositions.push({ x: 18.5, z, rotY: Math.PI });
   }
-  for (let x = -680; x <= 680; x += 56) {
+  for (let x = -860; x <= 860; x += 56) {
     if (Math.abs(x) < 28 || Math.abs(Math.abs(x) - 340) < 38 || Math.abs(Math.abs(x) - 520) < 38) continue;
     lampPositions.push({ x, z: -16.2, rotY: -Math.PI / 2 });
     lampPositions.push({ x, z: 16.2, rotY: Math.PI / 2 });
