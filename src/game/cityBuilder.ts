@@ -89,8 +89,8 @@ export function buildRiyadhCity(
   // polygon offsets, so road colours/markings never flicker while moving.
   const roadMat = new THREE.MeshStandardMaterial({
     map: textures.roadNS,
-    bumpMap: textures.roadBump, bumpScale: 0.15,
-    roughness: 0.82, // real asphalt is rough, not polished metal
+    bumpMap: textures.roadBump, bumpScale: 0.35,
+    roughness: 0.68, // real asphalt is rough, not polished metal
     metalness: 0.0,
     envMapIntensity: 0.35,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -451,9 +451,9 @@ export function buildRiyadhCity(
     emissive: '#ffffff',
     emissiveMap: textures.skyscraperEmissive,
     emissiveIntensity: 0.15,
-    roughness: 0.22, // reflective curtain-wall glass
-    metalness: 0.55,
-    envMapIntensity: 1.15,
+    roughness: 0.12, // reflective curtain-wall glass
+    metalness: 0.75,
+    envMapIntensity: 1.7,
   });
   registerNightMat(glassTowerMat, 0.1, 1.6);
 

@@ -71,7 +71,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 1. Standard multi-lane city road (asphalt runs along V)
   const [rc, rctx] = makeCanvas(512, 512);
-  rctx.fillStyle = '#252931';
+  rctx.fillStyle = '#171a20';
   rctx.fillRect(0, 0, 512, 512);
   // Asphalt aggregate speckle
   for (let i = 0; i < 6500; i++) {
@@ -135,7 +135,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 2. Wide Highway (King Fahd Road)
   const [hc, hctx] = makeCanvas(512, 512);
-  hctx.fillStyle = '#20242c';
+  hctx.fillStyle = '#14171d';
   hctx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 6500; i++) {
     const x = Math.random() * 512;
@@ -177,7 +177,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 2b. Plain asphalt (intersections / roundabouts) with aggregate noise
   const [ac, actx] = makeCanvas(256, 256);
-  actx.fillStyle = '#262a31';
+  actx.fillStyle = '#191c22';
   actx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 5200; i++) {
     const v = 26 + Math.floor(Math.random() * 34);
@@ -227,7 +227,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   for (let y = 0; y < 256; y += 32) {
     for (let x = 0; x < 256; x += 32) {
       const shade = Math.floor(Math.random() * 14) - 7;
-      sctx.fillStyle = `rgb(${148 + shade},${134 + shade},${110 + shade})`;
+      sctx.fillStyle = `rgb(${172 + shade},${154 + shade},${122 + shade})`;
       sctx.fillRect(x + 1, y + 1, 30, 30);
       sctx.fillStyle = 'rgba(255,246,225,0.20)';
       sctx.fillRect(x + 1, y + 1, 30, 2); sctx.fillRect(x + 1, y + 1, 2, 30);
@@ -262,7 +262,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
 
   // 4. Desert Sand Ground
   const [dc, dctx] = makeCanvas(512, 512);
-  dctx.fillStyle = '#b98f5c';
+  dctx.fillStyle = '#c99a5e';
   dctx.fillRect(0, 0, 512, 512);
   // Subtle wind ripples
   for (let y = 0; y < 512; y += 8) {
@@ -282,7 +282,7 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
   // 5. Skyscraper curtain-wall (day & emissive night with electric blue/gold edge strips!)
   const [bc, bctx] = makeCanvas(512, 512);
   const [bec, bectx] = makeCanvas(512, 512);
-  bctx.fillStyle = '#253c59';
+  bctx.fillStyle = '#12263f';
   bctx.fillRect(0, 0, 512, 512);
   bectx.fillStyle = '#040914';
   bectx.fillRect(0, 0, 512, 512);
@@ -299,13 +299,13 @@ export function createProceduralTextures(maxAniso: number): TextureBundle {
       const gh = rh - 8;
       const tint = Math.random();
       const glassGrad = bctx.createLinearGradient(gx, gy, gx + gw * 0.4, gy + gh);
-      if (tint < 0.35) { glassGrad.addColorStop(0, '#5b84ad'); glassGrad.addColorStop(0.55, '#33597e'); glassGrad.addColorStop(1, '#223e5c'); }
-      else if (tint < 0.7) { glassGrad.addColorStop(0, '#476f96'); glassGrad.addColorStop(0.55, '#2a4a6c'); glassGrad.addColorStop(1, '#1b3350'); }
-      else { glassGrad.addColorStop(0, '#7ba3c4'); glassGrad.addColorStop(0.5, '#4e7aa6'); glassGrad.addColorStop(1, '#2c4f73'); }
+      if (tint < 0.35) { glassGrad.addColorStop(0, '#8fc3e8'); glassGrad.addColorStop(0.55, '#2c5a86'); glassGrad.addColorStop(1, '#102a44'); }
+      else if (tint < 0.7) { glassGrad.addColorStop(0, '#6fa8d4'); glassGrad.addColorStop(0.55, '#1f4a73'); glassGrad.addColorStop(1, '#0d243d'); }
+      else { glassGrad.addColorStop(0, '#b7dcf5'); glassGrad.addColorStop(0.5, '#4a86b8'); glassGrad.addColorStop(1, '#173d61'); }
       bctx.fillStyle = glassGrad;
       bctx.fillRect(gx, gy, gw, gh);
       // Diagonal sky sheen across the pane
-      bctx.fillStyle = 'rgba(220,238,255,0.13)';
+      bctx.fillStyle = 'rgba(225,242,255,0.30)';
       bctx.beginPath();
       bctx.moveTo(gx + gw * 0.15, gy + gh); bctx.lineTo(gx + gw * 0.55, gy);
       bctx.lineTo(gx + gw * 0.8, gy); bctx.lineTo(gx + gw * 0.4, gy + gh);

@@ -400,7 +400,9 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = 1.14;
+    // v29.33 strong grade: visibly richer colour/contrast like the new game
+    this.renderer.domElement.style.filter = 'saturate(1.28) contrast(1.16) brightness(1.02)';
     this.applyQualityPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.save.settings.graphicsQuality !== 'mobile';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -417,7 +419,7 @@ export class GameEngine {
       this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       // Keep IBL as reflection fill only — strong sun + sky do the lighting,
       // so facades keep depth instead of flattening to a washed-out white.
-      this.scene.environmentIntensity = 0.5;
+      this.scene.environmentIntensity = 0.9;
       pmrem.dispose();
     } catch {
       // Fallback safely on restricted WebGL devices without failing game boot
