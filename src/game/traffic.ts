@@ -298,8 +298,11 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
   const igalGeo = new THREE.TorusGeometry(0.15, 0.028, 6, 10);
   igalGeo.rotateX(Math.PI / 2);
   const legGeo = new THREE.BoxGeometry(0.16, 0.72, 0.18);
+  legGeo.translate(0, -0.36, 0); // pivot at the hip
   const thobeLegGeo = new THREE.BoxGeometry(0.17, 0.52, 0.18);
+  thobeLegGeo.translate(0, -0.26, 0);
   const armGeo = new THREE.BoxGeometry(0.14, 0.54, 0.16);
+  armGeo.translate(0, -0.27, 0); // pivot at the shoulder
 
   const skinMats = [
     new THREE.MeshStandardMaterial({ color: '#d7a982', roughness: 0.7 }),
@@ -410,13 +413,13 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
     }
 
     const leftLeg = new THREE.Mesh(isAbaya || isThobe ? thobeLegGeo : legGeo, legMat);
-    leftLeg.position.set(-0.11, isAbaya || isThobe ? 0.24 : 0.36, 0);
+    leftLeg.position.set(-0.11, isAbaya || isThobe ? 0.5 : 0.74, 0);
     const rightLeg = new THREE.Mesh(isAbaya || isThobe ? thobeLegGeo : legGeo, legMat);
-    rightLeg.position.set(0.11, isAbaya || isThobe ? 0.24 : 0.36, 0);
+    rightLeg.position.set(0.11, isAbaya || isThobe ? 0.5 : 0.74, 0);
     const leftArm = new THREE.Mesh(armGeo, mat);
-    leftArm.position.set(-0.31, 1.08, 0);
+    leftArm.position.set(-0.31, 1.36, 0);
     const rightArm = new THREE.Mesh(armGeo, mat);
-    rightArm.position.set(0.31, 1.08, 0);
+    rightArm.position.set(0.31, 1.36, 0);
     g.add(leftLeg, rightLeg, leftArm, rightArm);
 
     const axis = opts.axis ?? 'z';
@@ -892,17 +895,19 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
               p.mesh.position.z = safe.z;
             }
           }
-          p.mesh.position.y = Math.abs(Math.sin(p.phase)) * 0.32;
+          p.mesh.position.y = Math.abs(Math.cos(p.phase)) * 0.16;
+          p.mesh.rotation.z = Math.sin(p.phase) * 0.07;
           p.mesh.rotation.y = Math.atan2(p.fleeVx, p.fleeVz);
           const runSwing = Math.sin(p.phase) * 0.85;
           p.leftLeg.rotation.x = runSwing;
           p.rightLeg.rotation.x = -runSwing;
           if (p.leftArm && p.rightArm) {
-            p.leftArm.rotation.x = -2.7 + Math.sin(p.phase) * 0.3;
-            p.rightArm.rotation.x = -2.7 - Math.sin(p.phase) * 0.3;
+            p.leftArm.rotation.x = -runSwing * 1.1 - 0.5;
+            p.rightArm.rotation.x = runSwing * 1.1 - 0.5;
           }
           if (p.fleeTimer <= 0) {
             p.mesh.position.y = 0;
+            p.mesh.rotation.z = 0;
             if (p.leftArm) p.leftArm.rotation.x = 0;
             if (p.rightArm) p.rightArm.rotation.x = 0;
             if (p.mode === 'cross') {
@@ -995,7 +1000,9 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
             p.heading += THREE.MathUtils.clamp(diff, -3.2 * dt, 3.2 * dt);
             p.mesh.rotation.y = p.heading;
             p.phase += dt * (4.2 + speed * 2.1);
-            const swing = Math.sin(p.phase) * 0.45;
+            p.mesh.position.y = Math.abs(Math.cos(p.phase)) * 0.045;
+            p.mesh.rotation.z = Math.sin(p.phase) * 0.04;
+            const swing = Math.sin(p.phase) * 0.5;
             p.leftLeg.rotation.x = swing;
             p.rightLeg.rotation.x = -swing;
             if (p.leftArm && p.rightArm) {
@@ -1045,7 +1052,11 @@ export function createCityLife(scene: THREE.Scene, isSoftwareGl: boolean): CityL
         }
 
         p.phase += dt * 6.5;
-        const swing = Math.sin(p.phase) * 0.45;
+        if (p.mode === 'cross') {
+          p.mesh.position.y = Math.abs(Math.cos(p.phase)) * 0.045;
+          p.mesh.rotation.z = Math.sin(p.phase) * 0.04;
+        }
+        const swing = Math.sin(p.phase) * 0.5;
         p.leftLeg.rotation.x = swing;
         p.rightLeg.rotation.x = -swing;
         if (p.leftArm && p.rightArm) {

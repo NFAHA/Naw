@@ -89,38 +89,50 @@ export function buildRiyadhCity(
   // polygon offsets, so road colours/markings never flicker while moving.
   const roadMat = new THREE.MeshStandardMaterial({
     map: textures.roadNS,
-    roughness: 0.58, // polished luxury asphalt
-    metalness: 0.14,
+    bumpMap: textures.roadBump, bumpScale: 0.15,
+    roughness: 0.82, // real asphalt is rough, not polished metal
+    metalness: 0.0,
+    envMapIntensity: 0.35,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
   const highwayMat = new THREE.MeshStandardMaterial({
     map: textures.roadHighway,
-    roughness: 0.5,
-    metalness: 0.18,
+    bumpMap: textures.roadBump, bumpScale: 0.15,
+    roughness: 0.8,
+    metalness: 0.0,
+    envMapIntensity: 0.35,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
   const asphaltPlainMat = new THREE.MeshStandardMaterial({
     map: textures.asphaltPlain,
-    roughness: 0.9,
-    metalness: 0.04,
+    bumpMap: textures.roadBump, bumpScale: 0.12,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.3,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
   });
   const sidewalkMat = new THREE.MeshStandardMaterial({
     map: textures.sidewalk,
-    roughness: 0.82,
-    metalness: 0.04,
+    bumpMap: textures.sidewalkBump, bumpScale: 0.25,
+    roughness: 0.88,
+    metalness: 0.0,
+    envMapIntensity: 0.3,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   const desertMat = new THREE.MeshStandardMaterial({
     map: textures.desertSand,
-    roughness: 0.94,
-    metalness: 0.02,
+    bumpMap: textures.sandBump, bumpScale: 0.4,
+    roughness: 0.97,
+    metalness: 0.0,
+    envMapIntensity: 0.22,
     polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4,
   });
   const grassMat = new THREE.MeshStandardMaterial({
     map: textures.grass,
-    roughness: 0.92,
+    bumpMap: textures.grassBump, bumpScale: 0.2,
+    roughness: 0.95,
     metalness: 0.0,
+    envMapIntensity: 0.25,
   });
   // Real grass: instanced tufts of thin tapered blades (never cones),
   // scattered ONLY on actual lawns — rejected on roads, sidewalks, paths,
@@ -435,18 +447,22 @@ export function buildRiyadhCity(
   }
   const glassTowerMat = new THREE.MeshStandardMaterial({
     map: textures.skyscraperDay,
+    bumpMap: textures.facadeBump, bumpScale: 0.1,
     emissive: '#ffffff',
     emissiveMap: textures.skyscraperEmissive,
     emissiveIntensity: 0.15,
-    roughness: 0.16, // dark mirror glass
-    metalness: 0.88,
+    roughness: 0.22, // reflective curtain-wall glass
+    metalness: 0.55,
+    envMapIntensity: 1.15,
   });
   registerNightMat(glassTowerMat, 0.1, 1.6);
 
   const najdiMat = new THREE.MeshStandardMaterial({
     map: textures.najdiWall,
-    roughness: 0.86,
-    metalness: 0.02,
+    bumpMap: textures.najdiBump, bumpScale: 0.3,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.28,
   });
   const goldAccentMat = new THREE.MeshStandardMaterial({
     color: '#e8b85c',
@@ -2292,10 +2308,47 @@ function buildBusiness(
   } else if (biz.hasInterior) {
     // WALK-IN BUILDING with real interior walls, doorway gap, glowing interior lighting, and props!
     const t = 0.55;
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.16, D), new THREE.MeshStandardMaterial({ map: textures.tileFloor, roughness: 0.55 }));
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.16, D), new THREE.MeshStandardMaterial({ map: textures.tileFloor, bumpMap: textures.tileBump, bumpScale: 0.1, roughness: 0.42, metalness: 0.05, envMapIntensity: 0.55 }));
     floor.position.y = 0.08;
     floor.receiveShadow = true;
     g.add(floor);
+    // Entrance corridor: worn runner rug from the doorway into the shop,
+    // skirting boards and wall panelling so walking in reads like a real
+    // interior passage, not a flat box. All visual-only (no new colliders).
+    const runner = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.035, D * 0.62),
+      new THREE.MeshStandardMaterial({ color: biz.signAccent, roughness: 0.96 })
+    );
+    runner.position.set(0, 0.175, D * 0.5 - D * 0.31);
+    runner.receiveShadow = true;
+    const runnerTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(3.5, 0.03, D * 0.62),
+      new THREE.MeshStandardMaterial({ color: '#2a2118', roughness: 0.9 })
+    );
+    runnerTrim.position.set(0, 0.165, D * 0.5 - D * 0.31);
+    g.add(runnerTrim, runner);
+    const skirtMat = new THREE.MeshStandardMaterial({ color: '#3a2e22', roughness: 0.6 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: '#e8dcc4', roughness: 0.82 });
+    for (const sx of [-1, 1]) {
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.32, D - 1), skirtMat);
+      skirt.position.set(sx * (W * 0.5 - 0.62), 0.32, 0);
+      g.add(skirt);
+      for (let pz = -D * 0.36; pz <= D * 0.37; pz += D * 0.24) {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.1, D * 0.17), panelMat);
+        panel.position.set(sx * (W * 0.5 - 0.6), 1.55, pz);
+        g.add(panel);
+      }
+    }
+    const backSkirt = new THREE.Mesh(new THREE.BoxGeometry(W - 1, 0.32, 0.1), skirtMat);
+    backSkirt.position.set(0, 0.32, -D * 0.5 + 0.62);
+    g.add(backSkirt);
+    // Ceiling beams across the corridor for depth overhead
+    const beamMat = new THREE.MeshStandardMaterial({ color: '#4a3a28', roughness: 0.7 });
+    for (let bz = -D * 0.36; bz <= D * 0.37; bz += D * 0.24) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(W - 1.1, 0.3, 0.42), beamMat);
+      beam.position.set(0, H - 0.72, bz);
+      g.add(beam);
+    }
 
     // Roof
     const roof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.6, 0.6, D + 0.6), wallMat);

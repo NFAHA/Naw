@@ -146,7 +146,9 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
   const headGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34);
   const capGeo = new THREE.BoxGeometry(0.4, 0.14, 0.4);
   const legGeo = new THREE.BoxGeometry(0.18, 0.74, 0.2);
+  legGeo.translate(0, -0.37, 0); // pivot at the hip
   const armGeo = new THREE.BoxGeometry(0.15, 0.56, 0.17);
+  armGeo.translate(0, -0.28, 0); // pivot at the shoulder
   const skinMat = new THREE.MeshStandardMaterial({ color: '#d7a982', roughness: 0.7 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.82 });
   const capMat = new THREE.MeshStandardMaterial({ color: '#111317', roughness: 0.5 });
@@ -257,17 +259,17 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
     }
 
     const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-    leftLeg.position.set(-0.13, 0.37, 0);
+    leftLeg.position.set(-0.13, 0.76, 0);
     const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-    rightLeg.position.set(0.13, 0.37, 0);
+    rightLeg.position.set(0.13, 0.76, 0);
     const leftArm = new THREE.Mesh(armGeo, torsoMat);
-    leftArm.position.set(-0.35, 1.12, 0);
+    leftArm.position.set(-0.35, 1.4, 0);
     root.add(leftLeg, rightLeg, leftArm);
 
     const rightArmPivot = new THREE.Group();
     rightArmPivot.position.set(0.35, 1.4, 0);
     const rightArm = new THREE.Mesh(armGeo, torsoMat);
-    rightArm.position.y = -0.28;
+    rightArm.position.y = 0;
     rightArmPivot.add(rightArm);
     const weaponMesh = new THREE.Mesh(
       weapon === 'cane' ? caneGeo : slipperGeo,
@@ -723,9 +725,11 @@ export function createBots(scene: THREE.Scene, isSoftwareGl: boolean): BotsSyste
           bot.x = safe.x;
           bot.z = safe.z;
         }
-        const bob = moving ? Math.abs(Math.sin(bot.phase)) * 0.09 : 0;
+        const bob = moving ? Math.abs(Math.cos(bot.phase)) * 0.07 : Math.sin(bot.phase) * 0.012;
         bot.root.position.set(bot.x, bob, bot.z);
         bot.root.rotation.y = bot.yaw;
+        bot.root.rotation.z = moving ? Math.sin(bot.phase) * 0.045 : 0;
+        bot.root.rotation.x = moving ? Math.min(0.14, moveSpeed * 0.03) : 0;
       }
     },
 

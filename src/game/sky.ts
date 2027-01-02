@@ -106,8 +106,10 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
           vec2 uv = dir.xz / (dir.y + 0.22) * 1.45;
           uv.x += time * 0.012;
           float n = fbm(uv * 1.15);
-          float c = smoothstep(0.49, 0.78, n) * smoothstep(0.03, 0.22, dir.y);
-          col = mix(col, cloudColor, c * cloudAlpha);
+          float detail = fbm(uv * 3.1 + 7.3);
+          float c = smoothstep(0.47, 0.8, n * 0.78 + detail * 0.34) * smoothstep(0.03, 0.22, dir.y);
+          vec3 shaded = cloudColor * (0.78 + detail * 0.3);
+          col = mix(col, shaded, c * cloudAlpha);
         }
 
         // Crisp sun disc + clean warm halo
@@ -148,22 +150,23 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   scene.add(group);
 
   // Crisp balanced outdoor lighting rig (GTA-6 vivid sunlight & cool sky bounce!)
-  const hemiLight = new THREE.HemisphereLight('#bfe4ff', '#b08f64', 0.85);
+  const hemiLight = new THREE.HemisphereLight('#bfe4ff', '#8a6f4d', 0.62);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#fff8e6', 2.05);
+  const sunLight = new THREE.DirectionalLight('#fff3dc', 2.7);
   sunLight.castShadow = !isSoftwareGl;
   if (!isSoftwareGl) {
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 420;
-    const d = 100;
+    const d = 135;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0005;
-    sunLight.shadow.normalBias = 0.03;
+    sunLight.shadow.bias = -0.00035;
+    sunLight.shadow.normalBias = 0.025;
+    sunLight.shadow.radius = 2.2;
   }
   scene.add(sunLight);
   scene.add(sunLight.target);
@@ -173,7 +176,7 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
   rimLight.position.set(-90, 80, -110);
   scene.add(rimLight);
 
-  scene.fog = new THREE.FogExp2('#a6d8f5', 0.00058);
+  scene.fog = new THREE.FogExp2('#a6d8f5', 0.00042);
 
   const startMs = performance.now();
 
@@ -226,14 +229,14 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(_fogCur);
       // Clean light haze so distant skyline & cars remain razor-sharp!
-      scene.fog.density = 0.00052 + nightFactor * 0.00028;
+      scene.fog.density = 0.0004 + nightFactor * 0.0003;
     }
     scene.background = _fogCur;
 
     if (sy > 4) {
       sunLight.position.set(targetX + sx, sy + 24, targetZ + sz);
       sunLight.color.copy(_sunColorDay).lerp(_sunColorSet, sunsetFactor * 0.7);
-      sunLight.intensity = THREE.MathUtils.lerp(2.0, 0.45, nightFactor);
+      sunLight.intensity = THREE.MathUtils.lerp(2.7, 0.5, nightFactor);
     } else {
       sunLight.position.set(targetX - 75, 120, targetZ + 65);
       sunLight.color.copy(_sunColorNight);
@@ -241,11 +244,11 @@ export function createSkySystem(scene: THREE.Scene, isSoftwareGl: boolean): SkyS
     }
     sunLight.target.position.set(targetX, 0, targetZ);
 
-    hemiLight.intensity = THREE.MathUtils.lerp(0.82, 0.38, nightFactor);
+    hemiLight.intensity = THREE.MathUtils.lerp(0.6, 0.34, nightFactor);
     hemiLight.color.set(nightFactor > 0.5 ? '#6ea8fe' : sunsetFactor > 0.35 ? '#ffd4a8' : '#cce8ff');
     hemiLight.groundColor.set(nightFactor > 0.5 ? '#22314d' : city === 'dubai' ? '#64748b' : '#b3956e');
 
-    rimLight.intensity = THREE.MathUtils.lerp(0.42, 0.32, nightFactor);
+    rimLight.intensity = THREE.MathUtils.lerp(0.55, 0.36, nightFactor);
 
     return nightFactor;
   };

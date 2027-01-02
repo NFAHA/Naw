@@ -243,16 +243,20 @@ export function buildPlayerCharacter(
     const top = new THREE.Mesh(armTopGeo, sweaterMat);
     top.position.y = -0.14;
     top.castShadow = true;
+    // Forearm pivots at the elbow so arms bend naturally while running
+    const forearm = new THREE.Group();
+    forearm.position.y = -0.3;
     const mid = new THREE.Mesh(armWhiteGeo, sleeveMidMat);
-    mid.position.y = -0.4;
+    mid.position.y = -0.11;
     const hand = new THREE.Mesh(handGeo, skinMat);
-    hand.position.y = -0.58;
+    hand.position.y = -0.3;
+    forearm.add(mid, hand);
     armUpperMeshes.push(top);
-    arm.add(top, mid, hand);
-    return arm;
+    arm.add(top, forearm);
+    return { arm, forearm };
   };
-  const leftArm = makeArm(-0.44);
-  const rightArm = makeArm(0.44);
+  const { arm: leftArm, forearm: leftForearm } = makeArm(-0.44);
+  const { arm: rightArm, forearm: rightForearm } = makeArm(0.44);
   rig.add(leftArm, rightArm);
 
   // --- خيزرانة (bamboo cane) & شبشب (slipper) held in the right hand ---
@@ -308,23 +312,30 @@ export function buildPlayerCharacter(
   rig.add(policeExtras);
   const SWING_DURATION = 0.38;
 
-  // Legs: pants + sneakers
-  const legGeo = new THREE.BoxGeometry(0.26, 0.68, 0.28);
-  const shoeGeo = new THREE.BoxGeometry(0.28, 0.18, 0.38);
+  // Legs: thigh + shin (knee pivot) + sneakers, so strides bend like real legs
+  const thighGeo = new THREE.BoxGeometry(0.26, 0.42, 0.28);
+  const shinGeo = new THREE.BoxGeometry(0.22, 0.4, 0.24);
+  const shoeGeo = new THREE.BoxGeometry(0.28, 0.16, 0.4);
 
   const makeLeg = (x: number) => {
     const leg = new THREE.Group();
-    leg.position.set(x, 0.84, 0);
-    const lMesh = new THREE.Mesh(legGeo, pantsMat);
-    lMesh.position.y = -0.34;
-    lMesh.castShadow = true;
+    leg.position.set(x, 0.86, 0);
+    const thigh = new THREE.Mesh(thighGeo, pantsMat);
+    thigh.position.y = -0.2;
+    thigh.castShadow = true;
+    const shin = new THREE.Group();
+    shin.position.y = -0.42;
+    const shinMesh = new THREE.Mesh(shinGeo, pantsMat);
+    shinMesh.position.y = -0.18;
+    shinMesh.castShadow = true;
     const shoe = new THREE.Mesh(shoeGeo, shoeMat);
-    shoe.position.set(0, -0.74, 0.04);
-    leg.add(lMesh, shoe);
-    return leg;
+    shoe.position.set(0, -0.38, 0.05);
+    shin.add(shinMesh, shoe);
+    leg.add(thigh, shin);
+    return { leg, shin };
   };
-  const leftLeg = makeLeg(-0.16);
-  const rightLeg = makeLeg(0.16);
+  const { leg: leftLeg, shin: leftShin } = makeLeg(-0.16);
+  const { leg: rightLeg, shin: rightShin } = makeLeg(0.16);
   rig.add(leftLeg, rightLeg);
 
   const applyStyle = (style: CharacterStyle) => {
@@ -373,6 +384,7 @@ export function buildPlayerCharacter(
 
   let animPhase = 0;
   let seatedScale = 0.44;
+  let moveBlend = 0; // 0 idle -> 1 moving, eased so starts/stops never snap
 
   const updateAnimation = (
     dt: number,
@@ -387,11 +399,16 @@ export function buildPlayerCharacter(
       shadow.visible = false;
       rig.scale.setScalar(seatedScale);
       rig.position.set(0, -0.82, 0.08);
-      rig.rotation.x = 0.08;
+      rig.rotation.set(0.08, 0, 0);
       leftLeg.rotation.x = -1.42;
       rightLeg.rotation.x = -1.42;
+      leftShin.rotation.x = 1.25;
+      rightShin.rotation.x = 1.25;
       leftArm.rotation.x = -1.05;
       rightArm.rotation.x = -1.05;
+      leftForearm.rotation.x = -0.35;
+      rightForearm.rotation.x = -0.35;
+      headGroup.rotation.set(0, 0, 0);
       return;
     }
 
@@ -402,34 +419,79 @@ export function buildPlayerCharacter(
     rig.position.z = 0;
     shadow.visible = true;
     const moving = speed > 0.3;
-    const freq = isSprinting ? 13.5 : 8.5;
+    moveBlend = THREE.MathUtils.clamp(moveBlend + (moving ? dt * 5.5 : -dt * 6.5), 0, 1);
+    // Stride rate follows real speed (walk ~1.6 m/s, sprint ~6 m/s)
+    const freq = THREE.MathUtils.clamp(3.4 + speed * 1.55, 4.5, isSprinting ? 13.5 : 10.5);
 
     if (!isGrounded) {
-      leftLeg.rotation.x = -0.45;
-      rightLeg.rotation.x = 0.35;
-      leftArm.rotation.x = -0.75;
-      rightArm.rotation.x = -0.75;
-      rig.position.y = THREE.MathUtils.lerp(rig.position.y, 0.08, Math.min(1, dt * 10));
+      // Air pose: front leg tucked, back leg trailing, arms up for balance
+      const k = Math.min(1, dt * 9);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, -0.55, k);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0.4, k);
+      leftShin.rotation.x = THREE.MathUtils.lerp(leftShin.rotation.x, 0.85, k);
+      rightShin.rotation.x = THREE.MathUtils.lerp(rightShin.rotation.x, 0.25, k);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.85, k);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.85, k);
+      leftForearm.rotation.x = THREE.MathUtils.lerp(leftForearm.rotation.x, -0.5, k);
+      rightForearm.rotation.x = THREE.MathUtils.lerp(rightForearm.rotation.x, -0.5, k);
+      rig.position.y = THREE.MathUtils.lerp(rig.position.y, 0.06, k);
+      rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, 0.1, k);
+      rig.rotation.z = THREE.MathUtils.lerp(rig.rotation.z, 0, k);
+      rig.rotation.y = THREE.MathUtils.lerp(rig.rotation.y, 0, k);
       return;
     }
 
-    if (moving) {
+    if (moveBlend > 0.001) {
       animPhase += dt * freq;
-      const swing = isSprinting ? 0.85 : 0.54;
-      rig.position.y = Math.abs(Math.sin(animPhase)) * (isSprinting ? 0.1 : 0.05);
-      leftLeg.rotation.x = Math.sin(animPhase) * swing;
-      rightLeg.rotation.x = -Math.sin(animPhase) * swing;
-      leftArm.rotation.x = -Math.sin(animPhase) * swing * 0.78;
-      rightArm.rotation.x = Math.sin(animPhase) * swing * 0.78;
-      rig.rotation.x = isSprinting ? 0.14 : 0.04;
+      const ph = animPhase;
+      const swing = (isSprinting ? 0.92 : 0.55) * moveBlend;
+      const s = Math.sin(ph);
+      const c = Math.cos(ph);
+      // Vertical bounce twice per stride + slight side sway and shoulder roll
+      rig.position.y = Math.abs(c) * (isSprinting ? 0.11 : 0.05) * moveBlend;
+      rig.position.x = s * 0.035 * moveBlend;
+      rig.rotation.z = s * (isSprinting ? 0.055 : 0.035) * moveBlend;
+      // Torso counter-rotates against the hips; lean grows with speed
+      rig.rotation.y = s * 0.09 * moveBlend;
+      rig.rotation.x = THREE.MathUtils.clamp(speed * 0.028, 0.03, isSprinting ? 0.2 : 0.09) * moveBlend;
+      headGroup.rotation.y = -s * 0.05 * moveBlend;
+      headGroup.rotation.x = -rig.rotation.x * 0.55; // eyes stay level
+      // Hips: opposite swing; knees bend hardest while the leg recovers forward
+      leftLeg.rotation.x = s * swing;
+      rightLeg.rotation.x = -s * swing;
+      const kneeL = Math.pow(Math.max(0, c), 1.6) * (isSprinting ? 1.5 : 0.85);
+      const kneeR = Math.pow(Math.max(0, -c), 1.6) * (isSprinting ? 1.5 : 0.85);
+      leftShin.rotation.x = (0.08 + kneeL) * moveBlend;
+      rightShin.rotation.x = (0.08 + kneeR) * moveBlend;
+      // Arms swing opposite the same-side leg, elbows bent (more when sprinting)
+      leftArm.rotation.x = -s * swing * 0.85;
+      rightArm.rotation.x = s * swing * 0.85;
+      leftArm.rotation.z = 0.07 + Math.max(0, -s) * 0.05 * moveBlend;
+      rightArm.rotation.z = -0.07 - Math.max(0, s) * 0.05 * moveBlend;
+      const elbow = isSprinting ? -1.15 : -0.38;
+      leftForearm.rotation.x = elbow * moveBlend - Math.max(0, s) * 0.25 * moveBlend;
+      rightForearm.rotation.x = elbow * moveBlend - Math.max(0, -s) * 0.25 * moveBlend;
     } else {
+      // Idle breathing, everything eases back to rest
       animPhase += dt * 2.1;
+      const k = Math.min(1, dt * 10);
       rig.position.y = Math.sin(animPhase) * 0.015;
-      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, Math.min(1, dt * 12));
-      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, Math.min(1, dt * 12));
-      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, 0, Math.min(1, dt * 12));
-      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, 0, Math.min(1, dt * 12));
-      rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, 0, Math.min(1, dt * 10));
+      rig.position.x = THREE.MathUtils.lerp(rig.position.x, 0, k);
+      rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, 0, k);
+      rig.rotation.y = THREE.MathUtils.lerp(rig.rotation.y, 0, k);
+      rig.rotation.z = THREE.MathUtils.lerp(rig.rotation.z, 0, k);
+      headGroup.rotation.x = THREE.MathUtils.lerp(headGroup.rotation.x, 0, k);
+      headGroup.rotation.y = Math.sin(animPhase * 0.37) * 0.14; // slow look-around
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, k);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, k);
+      leftShin.rotation.x = THREE.MathUtils.lerp(leftShin.rotation.x, 0.04, k);
+      rightShin.rotation.x = THREE.MathUtils.lerp(rightShin.rotation.x, 0.04, k);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, Math.sin(animPhase) * 0.04, k);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -Math.sin(animPhase) * 0.04, k);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.06, k);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.06, k);
+      leftForearm.rotation.x = THREE.MathUtils.lerp(leftForearm.rotation.x, -0.12, k);
+      rightForearm.rotation.x = THREE.MathUtils.lerp(rightForearm.rotation.x, -0.12, k);
     }
 
     // Weapon swing overrides the right arm
@@ -440,8 +502,7 @@ export function buildPlayerCharacter(
         ? THREE.MathUtils.lerp(0, -2.5, progress / 0.35)
         : THREE.MathUtils.lerp(-2.5, 0.7, (progress - 0.35) / 0.65);
       rightArm.rotation.z = -Math.sin(progress * Math.PI) * 0.35;
-    } else {
-      rightArm.rotation.z = 0;
+      rightForearm.rotation.x = -Math.sin(progress * Math.PI) * 0.6;
     }
   };
 
